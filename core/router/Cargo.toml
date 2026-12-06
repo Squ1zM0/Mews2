@@ -1,0 +1,20 @@
+[package]
+name = "mews2_router"
+version = "0.1.0"
+edition = "2021"
+description = "Model router for Mews2: routes each job to the specialist model client (text, code, vision, embed) behind the shared 40 RPM limiter and the stop token"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+mews2_client = { path = "../client" }
+mews2_coding = { path = "../coding" }
+mews2_vision = { path = "../vision" }
+mews2_embed = { path = "../embed" }
+mews2_limiter = { path = "../limiter" }
+mews2_stop = { path = "../stop" }
+futures-util = "0.3"
+thiserror = "2"
+tokio = { version = "1", features = ["rt", "macros"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

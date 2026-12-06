@@ -1,0 +1,10 @@
+[package]
+name = "mews2_limiter"
+version = "0.1.0"
+edition = "2021"
+description = "Central rate limiter for Mews2: 40 LLM requests per minute, counted per request not per token"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+# Intentionally zero dependencies: std only, so this crate builds offline
+# and stays tiny inside a Vercel Rust function.

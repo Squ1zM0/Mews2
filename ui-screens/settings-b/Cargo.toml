@@ -1,0 +1,22 @@
+[package]
+name = "mews2-settings-b"
+version = "0.1.0"
+edition = "2021"
+description = "Mews2 Settings sub-screens, batch two (captures c13-c22): Redeem, Alarms, App lock, Voice and avatar, Voice list, Browser, Appearance, Messaging channels, Notifications, Permissions. Leptos CSR, self-contained."
+license = "MIT"
+
+[lib]
+name = "mews2_settings_b"
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+
+[[bin]]
+name = "mews2-settings-b"
+path = "src/main.rs"
+
+[dependencies]
+leptos = { version = "0.8", features = ["csr"] }
+
+[profile.release]
+lto = true
+opt-level = "z"

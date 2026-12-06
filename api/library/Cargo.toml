@@ -1,0 +1,40 @@
+[package]
+name = "mews2-library-api"
+version = "0.1.0"
+edition = "2021"
+description = "Mews2 Library and Artifacts API routes: GET /api/library, POST /api/files/upload, POST /api/artifacts/{slug}/share, POST /api/artifacts/{slug}/unshare"
+license = "MIT"
+
+# One Vercel Function binary per route, per MASTER.xml api_surface:
+# one handler per file in api/, vercel_runtime v2, tokio, stateless.
+[[bin]]
+name = "library"
+path = "src/bin/library.rs"
+
+[[bin]]
+name = "upload"
+path = "src/bin/upload.rs"
+
+[[bin]]
+name = "share"
+path = "src/bin/share.rs"
+
+[[bin]]
+name = "unshare"
+path = "src/bin/unshare.rs"
+
+[lib]
+name = "mews2_library_api"
+path = "src/lib.rs"
+
+[dependencies]
+vercel_runtime = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+http = "1"
+http-body-util = "0.1"
+url = "2"
+base64 = "0.22"
+uuid = { version = "1", features = ["v4"] }

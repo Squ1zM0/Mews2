@@ -1,0 +1,6 @@
+[package]
+name = "mews2_stop"
+version = "0.1.0"
+edition = "2021"
+description = "Mews2 stop token: a first-class server-side cancellation token, checked before every dispatch (MASTER.xml stop_token_design)"
+license = "MIT OR Apache-2.0"

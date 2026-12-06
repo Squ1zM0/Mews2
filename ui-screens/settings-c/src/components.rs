@@ -1,0 +1,195 @@
+//! Small self-contained UI primitives for the settings-c batch.
+//! These mirror the iOS dark-mode Muse captures c23-c28: dark sheet,
+//! rounded cards, chevron rows, blue pills, iOS-style toggles.
+//! Kept local to this crate because the shared component set from
+//! the S5 UI core agent may not exist yet.
+
+use leptos::prelude::*;
+
+/// Colours taken from the dark-mode captures.
+pub const BG: &str = "#000000";
+pub const SHEET: &str = "#111111";
+pub const CARD: &str = "#2c2c2e";
+pub const CARD_SOFT: &str = "#262626";
+pub const TEXT: &str = "#ffffff";
+pub const MUTED: &str = "#8e8e93";
+pub const BLUE: &str = "#0a84ff";
+pub const GREEN: &str = "#30d158";
+pub const DIVIDER: &str = "#38383a";
+
+/// Top bar of a sub-screen: back chevron in a circle at left, centred
+/// title, optional plus button in a circle at right (c23, c25).
+#[component]
+pub fn ScreenHeader(title: &'static str, plus: bool) -> impl IntoView {
+    view! {
+        <div style="display:flex; align-items:center; justify-content:space-between; padding:12px 16px 4px 16px;">
+            <span style="width:44px; height:44px; border-radius:50%; background:#2c2c2e; display:flex; align-items:center; justify-content:center; font-size:26px; color:#ffffff;">"‹"</span>
+            <h1 style="margin:0; font-size:22px; font-weight:700; color:#ffffff; text-align:center;">{title}</h1>
+            {if plus {
+                view! { <span style="width:44px; height:44px; border-radius:50%; background:#2c2c2e; display:flex; align-items:center; justify-content:center; font-size:28px; color:#ffffff;">"+"</span> }.into_any()
+            } else {
+                view! { <span style="width:44px; height:44px;"></span> }.into_any()
+            }}
+        </div>
+    }
+}
+
+/// One dark rounded card that groups rows (c23-c26).
+#[component]
+pub fn SectionCard(children: Children) -> impl IntoView {
+    view! {
+        <div style="background:#2c2c2e; border-radius:24px; margin:12px 16px; overflow:hidden;">
+            {children()}
+        </div>
+    }
+}
+
+/// A plain list row: primary label, optional grey subtitle below it,
+/// chevron at right. Used by the credentials store (c23).
+#[component]
+pub fn Row(label: &'static str, sub: Option<&'static str>, chevron: bool) -> impl IntoView {
+    view! {
+        <div style="display:flex; align-items:center; justify-content:space-between; padding:18px 20px; border-bottom:1px solid #38383a;">
+            <div>
+                <div style="font-size:19px; color:#ffffff;">{label}</div>
+                {if let Some(s) = sub {
+                    view! { <div style="font-size:15px; color:#8e8e93; margin-top:2px;">{s}</div> }.into_any()
+                } else {
+                    view! { <span></span> }.into_any()
+                }}
+            </div>
+            {if chevron {
+                view! { <span style="font-size:22px; color:#8e8e93;">"›"</span> }.into_any()
+            } else {
+                view! { <span></span> }.into_any()
+            }}
+        </div>
+    }
+}
+
+/// A list row with a glyph icon at left and a chevron at right.
+/// Used by the Settings top screen (c26).
+#[component]
+pub fn IconRow(icon: &'static str, label: &'static str) -> impl IntoView {
+    view! {
+        <div style="display:flex; align-items:center; padding:16px 20px; border-bottom:1px solid #38383a;">
+            <span style="font-size:24px; width:34px; text-align:center; margin-right:10px;">{icon}</span>
+            <span style="flex:1; font-size:19px; color:#ffffff;">{label}</span>
+            <span style="font-size:22px; color:#8e8e93;">"›"</span>
+        </div>
+    }
+}
+
+/// Blue pill button, full width (Continue on c27).
+#[component]
+pub fn BluePill(label: &'static str) -> impl IntoView {
+    view! {
+        <button style="width:100%; background:#0a84ff; color:#ffffff; border:none; border-radius:999px; padding:16px 0; font-size:19px; font-weight:600; cursor:pointer;">{label}</button>
+    }
+}
+
+/// Dark grey pill button, full width (Buy more tokens on c27, Deny style).
+#[component]
+pub fn DarkPill(label: &'static str) -> impl IntoView {
+    view! {
+        <button style="width:100%; background:#2c2c2e; color:#ffffff; border:none; border-radius:999px; padding:16px 0; font-size:19px; font-weight:600; cursor:pointer;">{label}</button>
+    }
+}
+
+/// iOS-style toggle. `initial` is its starting position; tapping flips it.
+/// The capture state is the initial value (e.g. Allow community devices
+/// starts OFF on c25).
+#[component]
+pub fn Toggle(initial: bool) -> impl IntoView {
+    let (on, set_on) = signal(initial);
+    let track = move || {
+        if on.get() {
+            "width:56px; height:34px; border-radius:999px; background:#30d158; border:none; padding:2px; cursor:pointer; display:flex; justify-content:flex-end; align-items:center;"
+        } else {
+            "width:56px; height:34px; border-radius:999px; background:#636366; border:none; padding:2px; cursor:pointer; display:flex; justify-content:flex-start; align-items:center;"
+        }
+    };
+    view! {
+        <button
+            style=track
+            on:click=move |_| set_on.update(|v| *v = !*v)
+            aria-label="toggle"
+        >
+            <span style="width:30px; height:30px; border-radius:50%; background:#ffffff; display:block;"></span>
+        </button>
+    }
+}
+
+/// Blue progress bar like the plan usage bars on c26.
+#[component]
+pub fn ProgressBar(pct: u8) -> impl IntoView {
+    view! {
+        <div style="height:8px; border-radius:999px; background:#38383a; overflow:hidden; margin-top:10px;">
+            <div style=format!("height:100%; width:{}%; background:#0a84ff; border-radius:999px;", pct)></div>
+        </div>
+    }
+}
+
+/// Grey section label above a card (This device, Developer mode on c25).
+#[component]
+pub fn SectionLabel(label: &'static str) -> impl IntoView {
+    view! {
+        <div style="padding:20px 20px 0 20px; font-size:16px; color:#8e8e93;">{label}</div>
+    }
+}
+
+/// Small grey explainer text under a card (c25 developer mode note).
+#[component]
+pub fn Explainer(text: &'static str) -> impl IntoView {
+    view! {
+        <div style="padding:10px 22px 0 22px; font-size:16px; line-height:1.4; color:#8e8e93;">{text}</div>
+    }
+}
+
+/// Segmented two-option toggle pill (Power / Maximum on c27).
+/// `selected` is 0 for the left option, 1 for the right.
+#[component]
+pub fn Segmented(left: &'static str, right: &'static str) -> impl IntoView {
+    let (selected, set_selected) = signal(0u8);
+    view! {
+        <div style="display:flex; background:#2c2c2e; border-radius:999px; padding:4px; margin:16px;">
+            <button
+                style=move || {
+                    if selected.get() == 0 {
+                        "flex:1; background:#3a3a3c; color:#ffffff; border:none; border-radius:999px; padding:12px 0; font-size:18px; font-weight:600; cursor:pointer;"
+                    } else {
+                        "flex:1; background:transparent; color:#8e8e93; border:none; border-radius:999px; padding:12px 0; font-size:18px; font-weight:600; cursor:pointer;"
+                    }
+                }
+                on:click=move |_| set_selected.set(0)
+            >{left}</button>
+            <button
+                style=move || {
+                    if selected.get() == 1 {
+                        "flex:1; background:#3a3a3c; color:#ffffff; border:none; border-radius:999px; padding:12px 0; font-size:18px; font-weight:600; cursor:pointer;"
+                    } else {
+                        "flex:1; background:transparent; color:#8e8e93; border:none; border-radius:999px; padding:12px 0; font-size:18px; font-weight:600; cursor:pointer;"
+                    }
+                }
+                on:click=move |_| set_selected.set(1)
+            >{right}</button>
+        </div>
+    }
+}
+
+// Snake-case aliases for the PascalCase components above. Leptos 0.7
+// defines components in PascalCase and the view! macro resolves a tag
+// like <Row /> to the PascalCase identifier, so the screens import the
+// PascalCase names; these aliases keep the snake_case spellings the
+// screens originally imported working too.
+pub use self::BluePill as blue_pill;
+pub use self::DarkPill as dark_pill;
+pub use self::Explainer as explainer;
+pub use self::IconRow as icon_row;
+pub use self::ProgressBar as progress_bar;
+pub use self::Row as row;
+pub use self::ScreenHeader as screen_header;
+pub use self::SectionCard as section_card;
+pub use self::SectionLabel as section_label;
+pub use self::Segmented as segmented;
+pub use self::Toggle as toggle;

@@ -1,0 +1,20 @@
+[package]
+name = "mews2_client"
+version = "0.1.0"
+edition = "2021"
+description = "Mews2 Nemotron 3.5 Lightning client, OpenAI-compatible, server-side only (MASTER.xml llm)"
+license = "MIT OR Apache-2.0"
+
+[features]
+# Default: the real HTTPS transport is built. Tests run with
+# --no-default-features so the test binaries do not link the whole TLS
+# stack (ureq, rustls, ring, webpki, idna, icu); the integration tests only
+# ever use mock transports, and `cargo check` with default features verifies
+# the real transport compiles.
+default = ["real-transport"]
+real-transport = ["dep:ureq"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "2", features = ["json"], optional = true }

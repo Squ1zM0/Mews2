@@ -1,0 +1,10 @@
+[package]
+name = "mews2_stop"
+version = "0.1.0"
+edition = "2021"
+description = "Mews2 stop token: one first-class server-side stop token per unit of work"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+
+[dev-dependencies]

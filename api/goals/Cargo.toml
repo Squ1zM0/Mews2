@@ -1,0 +1,38 @@
+[package]
+name = "mews2-goals-api"
+version = "0.1.0"
+edition = "2021"
+description = "Mews2 goals API routes as Rust Vercel Functions (MASTER.xml api_surface)"
+license = "MIT"
+
+# Vercel Functions convention: one handler per file in api/.
+# Each [[bin]] below is one route file, deployed as api/<name>.rs.
+[[bin]]
+name = "goals"
+path = "api/goals.rs"
+
+[[bin]]
+name = "goal_entries"
+path = "api/goal_entries.rs"
+
+[[bin]]
+name = "goal_complete"
+path = "api/goal_complete.rs"
+
+[lib]
+name = "mews2_goals_api"
+path = "src/lib.rs"
+
+[dependencies]
+vercel_runtime = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+chrono = { version = "0.4", features = ["serde"] }
+bytes = "1"
+http = "1"
+http-body-util = "0.1"
+
+[profile.release]
+lto = true

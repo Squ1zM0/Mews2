@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Mews2</title>
+<link data-trunk rel="rust" data-wasm-opt="z" />
+<style>
+  /* Mews2 app shell theme, from capture c1 (Muse iOS chat, Dec 5 2026):
+     dark, near-black background, dark grey surfaces, white text. */
+  :root {
+    --mews2-bg: #000000;
+    --mews2-surface: #1c1c1e;
+    --mews2-surface-selected: #3a3a3c;
+    --mews2-text: #ffffff;
+    --mews2-text-muted: #8e8e93;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--mews2-bg);
+    color: var(--mews2-text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mews2-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    width: 100%;
+    background: var(--mews2-bg);
+  }
+  .mews2-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  /* Bottom navbar: dark pill bar with five icons only, no labels (capture c1).
+     Chat first, selected with a lighter dark pill behind it. */
+  .mews2-navbar {
+    flex: 0 0 auto;
+    display: flex;
+    justify-content: space-evenly;
+    align-items: center;
+    margin: 0 16px calc(12px + env(safe-area-inset-bottom, 0px));
+    padding: 8px 10px;
+    background: var(--mews2-surface);
+    border-radius: 999px;
+  }
+  .mews2-nav-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 48px;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--mews2-text);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .mews2-nav-button[aria-current="page"] {
+    background: var(--mews2-surface-selected);
+  }
+  .mews2-nav-button svg {
+    width: 28px;
+    height: 28px;
+    display: block;
+  }
+  .mews2-nav-button:focus-visible {
+    outline: 2px solid var(--mews2-text);
+    outline-offset: 2px;
+  }
+</style>
+</head>
+<body></body>
+</html>

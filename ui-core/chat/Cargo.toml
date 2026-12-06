@@ -1,0 +1,23 @@
+[package]
+name = "mews2-chat-ui"
+version = "0.1.0"
+edition = "2021"
+description = "Mews2 chat UI and composer, cloned from Muse iOS capture c1 (MASTER.xml ui_capture, Muse v18.3.0, iPhone 17 Pro)"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+leptos = { version = "0.8", features = ["csr"] }
+wasm-bindgen = "0.2"
+
+[features]
+default = []
+# Standalone Trunk demo entry point (src/lib.rs `start`). Off by default so
+# the assembled app in ui/app owns the single wasm start function.
+standalone-demo = []
+
+[profile.release]
+lto = true
+opt-level = "z"

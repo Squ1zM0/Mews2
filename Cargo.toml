@@ -1,0 +1,61 @@
+# Mews2 — Cargo workspace (virtual)
+# Phase 1, assembled Dec 5, 2026 from the 28 micro-builder crates in
+# workspace/mews2/build/. Rust only, no React. See REPO-LAYOUT.md for
+# how this tree maps to the MASTER.xml build plan and for the two
+# deliberate deviations from the A1/A2 scaffolds (web/ and api/).
+#
+# Members are the real crates. The API crates each declare one [[bin]]
+# per Vercel Function route in their own Cargo.toml (one handler per
+# file, vercel_runtime v2, tokio, stateless); the root stays virtual so
+# no handler is duplicated between a crate bin and a top-level api/ file.
+# The top-level api/ -> Vercel route mapping is a deploy-time step, see
+# REPO-LAYOUT.md ("Vercel function mapping, open item").
+
+[workspace]
+resolver = "2"
+members = [
+    # API: one crate per route group, one [[bin]] per route (D1-D7).
+    "api/approvals",
+    "api/chat",
+    "api/feed",
+    "api/goals",
+    "api/library",
+    "api/phase2",
+    "api/schedules",
+    # Core: LLM clients, limiter, stop token, router (C1-C4, R1).
+    "core/client",
+    "core/coding",
+    "core/embed",
+    "core/limiter",
+    "core/router",
+    "core/stop",
+    "core/vision",
+    # UI: assembled Leptos 0.8 CSR app + the nine crates it mounts (E1-E4, F1-F5, I1).
+    "ui/app",
+    "ui-core/approval",
+    "ui-core/chat",
+    "ui-core/shared",
+    "ui-core/shell",
+    "ui-screens/feed-panel",
+    "ui-screens/settings-a",
+    "ui-screens/settings-b",
+    "ui-screens/settings-c",
+    "ui-screens/tabs",
+]
+exclude = [
+    # Standalone workspace by design: it vendors its own copies of the
+    # client/limiter/stop crates so the integration tests run against a
+    # frozen dependency set. Its [workspace] table would collide with
+    # this root if it were listed as a member. Check it separately:
+    #   cargo check -p mews2_core_tests --manifest-path core/tests/Cargo.toml
+    "core/tests",
+    # Verification harness only, not a shipped function: a verbatim copy
+    # of the pure scheduling math from api/schedules/src/lib.rs, kept so
+    # the next-occurrence unit tests run against a chrono-only tree.
+    "api/schedules/math-check",
+]
+
+[profile.release]
+lto = true
+opt-level = "z"
+codegen-units = 1

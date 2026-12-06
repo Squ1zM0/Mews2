@@ -1,0 +1,21 @@
+[package]
+name = "mews2-approval-card"
+version = "0.1.0"
+edition = "2021"
+description = "Mews2 approval card, cloned from Muse iOS capture c47 (Dec 5, 2026). Leptos CSR via Trunk."
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "mews2-approval-card"
+path = "src/main.rs"
+
+[dependencies]
+leptos = { version = "0.8", features = ["csr"] }
+wasm-bindgen = "0.2"
+
+[profile.release]
+lto = true
+opt-level = "s"

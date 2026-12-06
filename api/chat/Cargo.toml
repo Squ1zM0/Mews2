@@ -1,0 +1,64 @@
+[package]
+name = "mews2-chat-api"
+version = "0.1.0"
+edition = "2021"
+description = "Mews2 chat and memory API routes: POST /api/chat plus chats and memory CRUD"
+license = "MIT"
+
+[lib]
+name = "mews2_chat_api"
+path = "src/lib.rs"
+
+[[bin]]
+name = "chat"
+path = "src/bin/chat.rs"
+
+[[bin]]
+name = "chats-list"
+path = "src/bin/chats_list.rs"
+
+[[bin]]
+name = "chats-create"
+path = "src/bin/chats_create.rs"
+
+[[bin]]
+name = "chats-archive"
+path = "src/bin/chats_archive.rs"
+
+[[bin]]
+name = "chats-unarchive"
+path = "src/bin/chats_unarchive.rs"
+
+[[bin]]
+name = "chats-delete"
+path = "src/bin/chats_delete.rs"
+
+[[bin]]
+name = "memory-list"
+path = "src/bin/memory_list.rs"
+
+[[bin]]
+name = "memory-create"
+path = "src/bin/memory_create.rs"
+
+[dependencies]
+vercel_runtime = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", features = ["json", "stream"] }
+futures-util = "0.3"
+sha2 = "0.10"
+chrono = { version = "0.4", features = ["serde"] }
+http-body-util = "0.1"
+http = "1"
+hyper = "1"
+bytes = "1"
+tokio-stream = "0.1"
+# Canonical S3 core crates, converged Dec 5, 2026 (integration I2):
+# the chat routes use their budgets, outcomes, and stop-token gate.
+# The limiter and stop modules are the Supabase-backed adapters for
+# them; the canonical in-memory limiter is not the store, because a
+# stateless function cannot hold the count across invocations.
+mews2_limiter = { path = "../../core/limiter" }
+mews2_stop = { path = "../../core/stop" }

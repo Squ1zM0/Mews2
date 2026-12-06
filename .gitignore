@@ -1,0 +1,46 @@
+# Rust build output
+/target/
+**/target/
+
+# Cargo lock for libraries is not committed by convention here; keep the
+# workspace lockfile committed for reproducible builds, so Cargo.lock is
+# NOT ignored.
+
+# Trunk build output
+dist/
+ui/app/dist/
+**/dist/
+
+# Local Rust toolchains and per-crate cargo homes (build-machine only).
+# The repo builds with the Rust toolchain on the machine or CI image;
+# never commit a toolchain directory or a cargo home.
+toolchain/
+toolchain-dl/
+.rust-local/
+.rust-dl/
+.toolchain/
+.cargo-home/
+**/.cargo-home/
+
+# Build and check logs
+*.log
+
+# Trunk and WASM artifacts
+*.wasm
+*.wasm.gz
+
+# Environment files and secrets - never commit these
+.env
+.env.*
+!.env.example
+
+# Editor and OS files
+.DS_Store
+*.swp
+*.swo
+.idea/
+.vscode/
+*.iml
+
+# Vercel
+.vercel

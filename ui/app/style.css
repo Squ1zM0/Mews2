@@ -1,0 +1,852 @@
+/* Assembled Mews2 stylesheet: shell theme + chat + approval + settings-a styles,
+   concatenated from the member crates. No rules changed. Tabs, feed-panel,
+   settings-b and settings-c render their own inline styles; shared renders
+   its theme from its index.html. */
+
+/* --- app shell theme, from ui-core/shell/index.html (capture c1) --- */
+  /* Mews2 app shell theme, from capture c1 (Muse iOS chat, Dec 5 2026):
+     dark, near-black background, dark grey surfaces, white text. */
+  :root {
+    --mews2-bg: #000000;
+    --mews2-surface: #1c1c1e;
+    --mews2-surface-selected: #3a3a3c;
+    --mews2-text: #ffffff;
+    --mews2-text-muted: #8e8e93;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--mews2-bg);
+    color: var(--mews2-text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mews2-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    width: 100%;
+    background: var(--mews2-bg);
+  }
+  .mews2-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  /* Bottom navbar: dark pill bar with five icons only, no labels (capture c1).
+     Chat first, selected with a lighter dark pill behind it. */
+  .mews2-navbar {
+    flex: 0 0 auto;
+    display: flex;
+    justify-content: space-evenly;
+    align-items: center;
+    margin: 0 16px calc(12px + env(safe-area-inset-bottom, 0px));
+    padding: 8px 10px;
+    background: var(--mews2-surface);
+    border-radius: 999px;
+  }
+  .mews2-nav-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 48px;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--mews2-text);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .mews2-nav-button[aria-current="page"] {
+    background: var(--mews2-surface-selected);
+  }
+  .mews2-nav-button svg {
+    width: 28px;
+    height: 28px;
+    display: block;
+  }
+  .mews2-nav-button:focus-visible {
+    outline: 2px solid var(--mews2-text);
+    outline-offset: 2px;
+  }
+
+/* --- chat, from ui-core/chat/style.css (capture c1) --- */
+/* Mews2 chat UI, cloned from Muse iOS capture c1 (MASTER.xml ui_capture).
+   Dark theme, near-black background, dark grey surfaces, white text.
+   Exact pixel values are NOT in the source docs; these are the closest
+   approximation from the capture. Phase 1 is a clone, Phase 3 is the
+   clean rebuild. */
+
+:root {
+  --mews-bg: #000000;
+  --mews-surface: #1c1c1e;
+  --mews-surface-light: #2c2c2e;
+  --mews-pill: #1f1f1f;
+  --mews-text: #ffffff;
+  --mews-muted: #a1a1a6;
+  --mews-dash: rgba(255, 255, 255, 0.45);
+  --mews-accent: #0a84ff;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--mews-bg);
+  color: var(--mews-text);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.mews-chat {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  max-width: 430px;
+  margin: 0 auto;
+  background: var(--mews-bg);
+}
+
+/* Header: hamburger in dark circle left, avatar centered with name pill
+   below it, phone plus three dots in a pill at right. */
+.mews-chat-header {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 12px 16px 0 16px;
+  min-height: 96px;
+}
+
+.mews-header-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--mews-pill);
+  border-radius: 999px;
+  border: none;
+  color: var(--mews-text);
+  cursor: pointer;
+}
+
+.mews-header-pill.menu {
+  width: 48px;
+  height: 48px;
+  flex: 0 0 auto;
+}
+
+.mews-header-pill.actions {
+  gap: 20px;
+  padding: 0 18px;
+  height: 48px;
+  flex: 0 0 auto;
+}
+
+.mews-header-pill svg { display: block; }
+
+.mews-header-avatar {
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+}
+
+.mews-avatar {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #3a3a3c, #101012 70%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.mews-avatar-name {
+  margin-top: 6px;
+  background: var(--mews-pill);
+  border-radius: 999px;
+  padding: 4px 14px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+/* Message list */
+.mews-messages {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 8px 16px 16px 16px;
+}
+
+/* Assistant messages: dark grey rounded bubbles, white text, large radius. */
+.mews-bubble-assistant {
+  background: var(--mews-surface);
+  color: var(--mews-text);
+  border-radius: 24px;
+  padding: 18px 20px;
+  font-size: 17px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  align-self: stretch;
+}
+
+.mews-bubble-assistant p { margin: 0 0 1em 0; }
+.mews-bubble-assistant p:last-child { margin-bottom: 0; }
+
+/* User messages: same dark theme, right aligned. Not visible in c1;
+   styled from the dark theme rather than from a capture. */
+.mews-bubble-user {
+  background: var(--mews-surface-light);
+  color: var(--mews-text);
+  border-radius: 24px;
+  padding: 14px 18px;
+  font-size: 17px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  align-self: flex-end;
+  max-width: 85%;
+}
+
+/* Options widget: dashed rounded rectangle buttons, white text. */
+.mews-options {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-self: stretch;
+}
+
+.mews-option {
+  background: transparent;
+  color: var(--mews-text);
+  border: 1.5px dashed var(--mews-dash);
+  border-radius: 12px;
+  padding: 14px 16px;
+  font-size: 17px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.mews-option:active { background: var(--mews-surface); }
+
+/* Composer: dark pill, plus icon left, microphone right. */
+.mews-composer-wrap {
+  padding: 8px 16px calc(12px + env(safe-area-inset-bottom));
+}
+
+.mews-composer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--mews-pill);
+  border-radius: 999px;
+  padding: 6px 8px 6px 14px;
+  min-height: 52px;
+}
+
+.mews-composer-icon {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  color: var(--mews-text);
+  cursor: pointer;
+  padding: 4px;
+}
+
+.mews-composer input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--mews-text);
+  font-size: 17px;
+  font-family: inherit;
+  padding: 0;
+}
+
+.mews-composer input::placeholder {
+  color: var(--mews-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- approval card, from ui-core/approval/style.css (capture c47) --- */
+/* Mews2 approval card styles, cloned from Muse iOS capture c47.
+   Dark mode, Muse v18.3.0, iPhone 17 Pro. Colors are read off the
+   capture: near-black chat background, dark grey card, lighter grey
+   detail box, blue gradient Allow pill, dark grey Deny pill. */
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #000;
+  color: #fff;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Demo host only: the avatar + name + Needs approval header fragment. */
+.approval-demo {
+  max-width: 430px;
+  margin: 0 auto;
+  padding: 12px 16px 32px;
+}
+
+.approval-demo-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 0 16px;
+}
+
+.approval-demo-avatar {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: #2c2c2e;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 32px;
+  font-weight: 600;
+}
+
+.approval-demo-name {
+  margin: 8px 0 2px;
+  padding: 4px 14px;
+  background: #2c2c2e;
+  border-radius: 999px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.approval-demo-record {
+  margin: 16px 4px 0;
+  color: #8e8e93;
+  font-size: 14px;
+  text-align: center;
+}
+
+/* Blue "Needs approval" link under the avatar/name in the header (c47). */
+.needs-approval-link {
+  background: none;
+  border: none;
+  padding: 2px 6px;
+  color: #0a84ff;
+  font-size: 17px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+/* The card itself, as it sits in the chat flow in c47. */
+.approval-card {
+  background: #1c1c1e;
+  border-radius: 24px;
+  padding: 22px 20px;
+  color: #fff;
+}
+
+.approval-heading-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0;
+}
+
+.approval-icon {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  margin-top: 2px;
+  color: #fff;
+}
+
+.approval-heading {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.approval-body {
+  margin: 20px 0 0;
+  font-size: 17px;
+  line-height: 1.45;
+  color: #f2f2f7;
+}
+
+/* Grey detail box: Space and Visibility rows. */
+.approval-details {
+  margin: 20px 0 0;
+  padding: 16px 18px;
+  background: #2c2c2e;
+  border-radius: 16px;
+}
+
+.approval-detail-row {
+  display: flex;
+  gap: 16px;
+  align-items: baseline;
+}
+
+.approval-detail-row + .approval-detail-row {
+  margin-top: 10px;
+}
+
+.approval-detail-label {
+  flex: 0 0 92px;
+  margin: 0;
+  color: #8e8e93;
+  font-size: 17px;
+}
+
+.approval-detail-value {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* Full-width pills: blue Allow, dark grey Deny below it. */
+.approval-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 22px;
+}
+
+.approval-allow,
+.approval-deny {
+  width: 100%;
+  border: none;
+  border-radius: 999px;
+  padding: 16px;
+  font-size: 17px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.approval-allow {
+  background: linear-gradient(180deg, #0a84ff 0%, #0057ff 100%);
+  color: #fff;
+}
+
+.approval-deny {
+  background: #2c2c2e;
+  color: #fff;
+}
+
+.approval-allow:disabled,
+.approval-deny:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Outcome line, shown only after a decision. */
+.approval-outcome {
+  margin: 14px 0 0;
+  min-height: 0;
+  color: #8e8e93;
+  font-size: 15px;
+  text-align: center;
+}
+
+.approval-outcome:empty {
+  display: none;
+}
+
+/* --- settings batch one, from ui-screens/settings-a/style.css (captures c3-c12) --- */
+/* Mews2 Settings batch one (captures c3-c12). Light mode sheet styling. */
+
+.settings-batch {
+  background: #f2f2f7;
+  color: #000;
+  font-family: -apple-system, system-ui, sans-serif;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+
+.sheet {
+  position: relative;
+  background: #f2f2f7;
+  border-radius: 16px;
+  padding: 16px;
+}
+
+.sheet-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  border: none;
+  background: transparent;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.sheet-title {
+  font-size: 20px;
+  font-weight: 700;
+  margin: 8px 0 16px;
+}
+
+.screen {
+  position: relative;
+  background: #f2f2f7;
+  border-radius: 16px;
+  padding: 16px;
+}
+
+.back-header {
+  display: flex;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.back-circle {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: none;
+  background: #fff;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.back-title {
+  flex: 1;
+  text-align: center;
+  font-size: 17px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.back-spacer {
+  width: 32px;
+}
+
+.card {
+  background: #fff;
+  border-radius: 12px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+}
+
+.card-title {
+  font-weight: 600;
+  margin: 0 0 4px;
+}
+
+.card-body {
+  color: #3c3c43;
+  font-size: 15px;
+  line-height: 1.4;
+  margin: 4px 0;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid #e5e5ea;
+  padding: 12px 0;
+  cursor: pointer;
+  text-align: left;
+  font-size: 16px;
+}
+
+.settings-row:last-child {
+  border-bottom: none;
+}
+
+.row-icon {
+  width: 28px;
+  margin-right: 8px;
+}
+
+.row-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.row-label {
+  color: #000;
+}
+
+.row-label.danger {
+  color: #ff3b30;
+}
+
+.row-detail {
+  color: #8e8e93;
+  font-size: 13px;
+}
+
+.row-chevron,
+.row-external {
+  color: #c7c7cc;
+  font-size: 20px;
+}
+
+.toggle-row {
+  cursor: default;
+}
+
+.toggle {
+  width: 51px;
+  height: 31px;
+  border-radius: 16px;
+  border: none;
+  background: #e9e9ea;
+  position: relative;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.toggle.on {
+  background: #007aff;
+}
+
+.toggle-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  transition: left 0.15s;
+}
+
+.toggle.on .toggle-knob {
+  left: 22px;
+}
+
+.progress-track {
+  height: 6px;
+  border-radius: 3px;
+  background: #e5e5ea;
+  overflow: hidden;
+  margin: 8px 0;
+}
+
+.progress-fill {
+  height: 100%;
+  background: #007aff;
+  border-radius: 3px;
+}
+
+.plan-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 16px;
+}
+
+.plan-name {
+  font-weight: 600;
+}
+
+.plan-note {
+  color: #8e8e93;
+  font-size: 14px;
+  margin: 2px 0;
+}
+
+.link-blue {
+  color: #007aff;
+  background: none;
+  border: none;
+  font-size: 16px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.link-blue.inline {
+  font-size: 15px;
+}
+
+.link-blue.block {
+  display: block;
+  margin: 12px auto 0;
+}
+
+.pill-button {
+  display: block;
+  width: 100%;
+  border: none;
+  border-radius: 999px;
+  padding: 14px;
+  font-size: 17px;
+  font-weight: 600;
+  cursor: pointer;
+  margin: 12px 0;
+}
+
+.pill-blue {
+  background: #007aff;
+  color: #fff;
+}
+
+.pill-light-blue {
+  background: #cce4ff;
+  color: #007aff;
+}
+
+.pill-grey {
+  background: #e5e5ea;
+  color: #000;
+}
+
+.section-label {
+  color: #8e8e93;
+  font-size: 13px;
+  text-transform: none;
+  margin: 20px 0 8px;
+}
+
+.logout-row,
+.reset-row {
+  width: 100%;
+  background: transparent;
+  border: none;
+  color: #ff3b30;
+  font-size: 17px;
+  padding: 8px 0;
+  cursor: pointer;
+}
+
+.version-footer {
+  text-align: center;
+  color: #8e8e93;
+  font-size: 13px;
+}
+
+.dialog-heading {
+  font-size: 20px;
+  font-weight: 700;
+  margin: 16px 0;
+}
+
+.danger-note {
+  color: #3c3c43;
+  font-size: 14px;
+  margin: 0 4px 16px;
+}
+
+.grey-label {
+  color: #8e8e93;
+  font-size: 14px;
+  margin: 0 0 8px;
+}
+
+.plain-list {
+  background: #fff;
+  border-radius: 12px;
+  padding: 4px 16px;
+}
+
+.plain-list-item {
+  padding: 12px 0;
+  border-bottom: 1px solid #e5e5ea;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.plain-list-item:last-child {
+  border-bottom: none;
+}
+
+.paste-field {
+  width: 100%;
+  box-sizing: border-box;
+  border: none;
+  border-radius: 12px;
+  padding: 12px;
+  font-size: 16px;
+  font-family: inherit;
+  resize: vertical;
+  margin: 8px 0;
+}
+
+.copy-button {
+  background: #e5e5ea;
+  border: none;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.dialog-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16px;
+}
+
+.dialog-card {
+  background: #fff;
+  border-radius: 16px;
+  padding: 20px;
+  margin: 24px;
+  max-width: 420px;
+}
+
+.dialog-buttons {
+  display: flex;
+  gap: 12px;
+}
+
+/* --- assembly scaffolding nav (not part of the Muse UI) --- */
+.mews2-assembly-nav {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 16px;
+  font-size: 13px;
+  color: #8e8e93;
+  background: #1c1c1e;
+}
+.mews2-assembly-nav button {
+  background: #2c2c2e;
+  color: #fff;
+  border: none;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.mews2-assembly-nav button.active {
+  background: #3a3a3c;
+}

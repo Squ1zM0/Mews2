@@ -1,0 +1,14 @@
+[package]
+name = "mews2-schedules-math-check"
+version = "0.1.0"
+edition = "2021"
+
+# Verification harness only, not part of the shipped functions.
+# Contains a verbatim copy of the pure scheduling logic from ../src/lib.rs
+# (next_occurrence, next_interval, next_cron, parse_field, looks_like_timestamp)
+# so the unit tests can run against the small chrono-only dependency tree
+# while the full crate's 168-package tree compiles under heavy load.
+
+[dependencies]
+chrono = { version = "0.4", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }

@@ -1,0 +1,15 @@
+[package]
+name = "mews2_tabs"
+version = "0.1.0"
+edition = "2021"
+description = "Mews2 F4: Library, Goals, and Ideas tabs, cloned from Muse iOS captures c29-c34 (Dec 5, 2026)"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Pinned to 0.8: 0.9 exists only as a prerelease (0.9.0-rc2) on crates.io,
+# and a prerelease is not what Phase 1 should build on. Revisit when 0.9
+# ships stable.
+leptos = { version = "0.8", features = ["csr"] }

@@ -1,0 +1,6 @@
+[package]
+name = "mews2_limiter"
+version = "0.1.0"
+edition = "2021"
+description = "Mews2 central rate limiter: 40 requests per minute, requests not tokens (MASTER.xml llm and request_budget)"
+license = "MIT OR Apache-2.0"

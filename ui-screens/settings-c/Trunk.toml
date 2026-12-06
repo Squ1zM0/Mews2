@@ -1,0 +1,5 @@
+# Trunk build config for the settings-c Leptos CSR bundle.
+# Build with: trunk build --release
+[build]
+target = "index.html"
+dist = "dist"

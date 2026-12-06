@@ -1,0 +1,18 @@
+[package]
+name = "mews2_client"
+version = "0.1.0"
+edition = "2021"
+description = "Server-side-only Nemotron 3.5 Lightning client for Mews2 (NVIDIA NIM, OpenAI-compatible chat completions, streaming)"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+bytes = "1"
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt", "macros"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

@@ -1,0 +1,25 @@
+[package]
+name = "mews2-phase2-stubs"
+version = "0.1.0"
+edition = "2021"
+description = "Mews2 Phase 2 stubs: voice TTS and outbound calls return not implemented"
+license = "MIT"
+
+[lib]
+name = "mews2_phase2_stubs"
+path = "src/lib.rs"
+
+[[bin]]
+name = "voice-tts"
+path = "src/bin/voice_tts.rs"
+
+[[bin]]
+name = "calls-place"
+path = "src/bin/calls_place.rs"
+
+[dependencies]
+vercel_runtime = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+http = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

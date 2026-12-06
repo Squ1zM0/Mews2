@@ -1,0 +1,24 @@
+[package]
+name = "mews2_core_tests"
+version = "0.1.0"
+edition = "2021"
+description = "Mews2 core integration tests: limiter plus stop token plus Nemotron client wired together (MASTER.xml llm, stop_token_design, request_budget)"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+# default-features = false is load-bearing: without it, the dependency edge
+# re-enables mews2_client's default features (and with them the whole ureq /
+# rustls / ring TLS stack) even under `cargo test --no-default-features`,
+# because Cargo unifies features across the dependency edge. With it, the
+# test build links only serde and serde_json.
+mews2_client = { path = "vendor/mews2_client", default-features = false }
+mews2_limiter = { path = "vendor/mews2_limiter" }
+mews2_stop = { path = "vendor/mews2_stop" }
+
+[dev-dependencies]
+serde_json = "1"
+
+# Standalone crate: anchor this as its own workspace root so a workspace
+# Cargo.toml created elsewhere in the build tree never swallows it.
+[workspace]
+members = ["vendor/mews2_client", "vendor/mews2_limiter", "vendor/mews2_stop"]

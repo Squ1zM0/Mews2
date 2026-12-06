@@ -1,0 +1,27 @@
+[package]
+name = "mews2-ui-app"
+version = "0.1.0"
+edition = "2021"
+description = "Mews2 assembled UI app: the app shell as root, mounting every UI crate built Dec 5, 2026. Leptos 0.8 CSR via Trunk, builds to dist/."
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+leptos = { version = "0.8", features = ["csr"] }
+wasm-bindgen = "0.2"
+console_error_panic_hook = "0.1"
+mews2-shell = { path = "../../ui-core/shell" }
+mews2-chat-ui = { path = "../../ui-core/chat" }
+mews2-approval-card = { path = "../../ui-core/approval" }
+mews2-shared = { path = "../../ui-core/shared" }
+mews2-settings-a = { path = "../../ui-screens/settings-a" }
+mews2-settings-b = { path = "../../ui-screens/settings-b" }
+settings_c = { path = "../../ui-screens/settings-c" }
+mews2_tabs = { path = "../../ui-screens/tabs" }
+mews2-feed-panel = { path = "../../ui-screens/feed-panel" }
+
+[profile.release]
+lto = true
+opt-level = "z"

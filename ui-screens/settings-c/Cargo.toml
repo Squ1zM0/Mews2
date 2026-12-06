@@ -1,0 +1,16 @@
+[package]
+name = "settings_c"
+version = "0.1.0"
+edition = "2021"
+description = "Mews2 Settings batch three (captures c23-c28): Secure credentials store, Wallet, Devices, Settings top dark mode, Upgrade, Connectors list. Leptos CSR components, self-contained."
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+leptos = { version = "0.8", features = ["csr"] }
+
+[profile.release]
+lto = true
+opt-level = "z"

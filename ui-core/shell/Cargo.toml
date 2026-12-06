@@ -1,0 +1,24 @@
+[package]
+name = "mews2-shell"
+version = "0.1.0"
+edition = "2021"
+description = "Mews2 app shell and bottom navbar, Leptos CSR. Clone of the Muse iOS chat screen (capture c1, Dec 5 2026)."
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+leptos = { version = "0.8", features = ["csr"] }
+wasm-bindgen = "0.2"
+console_error_panic_hook = "0.1"
+
+[features]
+default = []
+# Standalone Trunk demo entry point (src/lib.rs `main`). Off by default so
+# the assembled app in ui/app owns the single wasm start function.
+standalone-demo = []
+
+[profile.release]
+lto = true
+opt-level = "z"

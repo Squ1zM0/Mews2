@@ -1,0 +1,17 @@
+[package]
+name = "mews2-feed-panel"
+version = "0.1.0"
+edition = "2021"
+description = "Mews2 Feed, side panel, and long-press menu screens, cloned from live Muse iOS captures c35-c39 and c48-c49 (Muse v18.3.0, iPhone 17 Pro, Dec 5 2026)"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+leptos = { version = "0.8", features = ["csr"] }
+wasm-bindgen = "0.2"
+
+[profile.release]
+lto = true
+opt-level = "s"
