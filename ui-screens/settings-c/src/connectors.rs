@@ -179,7 +179,12 @@ fn connector_row(conn: &Connector) -> impl IntoView {
 }
 
 #[component]
-pub fn connectors_screen() -> impl IntoView {
+pub fn connectors_screen(
+    #[prop(optional)] on_close: Option<Callback<()>>,
+) -> impl IntoView {
+    // No close control on this screen (c28 has no header); the prop is
+    // accepted so the screen matches the settings-c interface.
+    let _ = on_close;
     let (tab, set_tab) = signal(0u8); // 0 = Available, 1 = Connected
     let tab_style = move |which: u8| {
         if tab.get() == which {
@@ -191,8 +196,12 @@ pub fn connectors_screen() -> impl IntoView {
     view! {
         <div style="background:#000000; min-height:100vh; font-family:-apple-system, sans-serif;">
             <div style="padding:16px;">
-                <div style="background:#2c2c2e; border-radius:12px; padding:12px 16px; font-size:17px; color:#8e8e93;">
-                    "⌕  Search connectors"
+                <div style="background:#2c2c2e; border-radius:12px; padding:12px 16px; font-size:17px; color:#8e8e93; display:flex; align-items:center; gap:10px;">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#e5e5ea" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="8" />
+                        <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                    </svg>
+                    <span>"Search connectors"</span>
                 </div>
                 <div style="display:flex; margin-top:8px;">
                     <button style=move || tab_style(0) on:click=move |_| set_tab.set(0)>"Available"</button>

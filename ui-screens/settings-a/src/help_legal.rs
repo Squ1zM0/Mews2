@@ -5,13 +5,16 @@ use leptos::prelude::*;
 
 /// Capture c6: Help and support.
 #[component]
-pub fn HelpSupport() -> impl IntoView {
+pub fn HelpSupport(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+) -> impl IntoView {
+    let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
         <div class="screen">
-            <BackHeader title="Help & support" />
+            <BackHeader title="Help & support" on_navigate=nav />
             <Card>
                 <ExternalRow label="Muse Help Center" />
-                <SettingsRow icon="✉" label="Submit feedback" />
+                <SettingsRow icon="feedback" label="Submit feedback" />
             </Card>
             <Card>
                 <ToggleRow
@@ -25,10 +28,13 @@ pub fn HelpSupport() -> impl IntoView {
 
 /// Capture c7: Legal info.
 #[component]
-pub fn LegalInfo() -> impl IntoView {
+pub fn LegalInfo(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+) -> impl IntoView {
+    let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
         <div class="screen">
-            <BackHeader title="Legal info" />
+            <BackHeader title="Legal info" on_navigate=nav />
             <Card>
                 <p class="card-title">"About AI messages"</p>
                 <p class="card-body">

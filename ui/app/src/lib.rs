@@ -27,8 +27,13 @@ use leptos::prelude::*;
 use mews2_approval_card::{share::share_space_request, ApprovalCard, NeedsApprovalLink};
 use mews2_chat_ui::ChatView;
 use mews2_feed_panel::FeedScreen;
-use mews2_settings_a::SettingsBatchOne;
-use mews2_settings_b::SettingsB;
+use mews2_settings_a::{
+    archived::{ArchivedChats, ImportMemory},
+    help_legal::{HelpSupport, LegalInfo},
+    report_data::{DataControls, ReportIssue},
+    SettingsBatchOne,
+};
+use mews2_settings_b::{SettingsB, SettingsBScreen};
 use mews2_shared::StatusScreen;
 use mews2_shell::{BottomNavbar, Tab};
 use mews2_tabs::{GoalsTab, IdeasTab, LibraryTab};
@@ -70,6 +75,22 @@ impl From<Tab> for Screen {
     }
 }
 
+impl Screen {
+    /// The bottom tab this screen corresponds to, if it is one.
+    /// Status and Settings are not tabs, so they return `None` and leave
+    /// the navbar's active tab untouched.
+    fn tab(self) -> Option<Tab> {
+        match self {
+            Screen::Chat => Some(Tab::Chat),
+            Screen::Feed => Some(Tab::Feed),
+            Screen::Ideas => Some(Tab::Ideas),
+            Screen::Goals => Some(Tab::Goals),
+            Screen::Library => Some(Tab::Library),
+            Screen::Status | Screen::Settings => None,
+        }
+    }
+}
+
 /// Which Settings batch the Settings screen shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SettingsSection {
@@ -79,6 +100,13 @@ enum SettingsSection {
     SubScreens,
     /// Batch three, captures c23-c28.
     WalletMore,
+    /// Single settings-a screens, reached from Main rows (F32/F33).
+    DataControls,
+    Report,
+    Help,
+    Legal,
+    Archived,
+    ImportMemory,
 }
 
 /// Which batch-three screen the Settings screen shows.
@@ -92,30 +120,165 @@ enum SettingsCScreen {
     Wallet,
 }
 
+/// F28: reset scroll to the top on tab navigation and screen changes.
+/// Both the window scroll and the shell `.mews2-content` scroll position
+/// are reset, so a new tab never inherits the previous page's offset.
+fn reset_scroll() {
+    if let Some(window) = web_sys::window() {
+        // No-arg scroll_to() scrolls to the top-left corner.
+        window.scroll_to();
+        if let Some(document) = window.document() {
+            if let Ok(Some(content)) = document.query_selector(".mews2-content") {
+                content.set_scroll_top(0);
+            }
+        }
+    }
+}
+
+/// Switch to `next`, remembering the current screen as the previous one
+/// (F34: Settings Close returns there), and reset scroll to top (F28).
+/// Navigating to the screen already shown leaves `prev` untouched.
+fn go_to(screen: RwSignal<Screen>, prev: RwSignal<Option<Screen>>, next: Screen) {
+    if screen.get() != next {
+        prev.set(Some(screen.get()));
+    }
+    screen.set(next);
+    reset_scroll();
+}
+
 /// The assembled app: shell layout, bottom navbar, switchable content.
 #[component]
 pub fn Mews2App() -> impl IntoView {
     let active = RwSignal::new(Tab::Chat);
     let screen = RwSignal::new(Screen::Chat);
+    // F34: the screen shown before the current one, so Settings Close can
+    // return to the previous tab. Set by `go_to` on every screen change.
+    let prev = RwSignal::new(None::<Screen>);
     let settings_section = RwSignal::new(SettingsSection::Main);
     let settings_c_screen = RwSignal::new(SettingsCScreen::Connectors);
+    // Which settings-b screen a Main row asked for; SettingsB mounts on it.
+    let settings_b_screen = RwSignal::new(SettingsBScreen::Redeem);
     let on_select = Callback::new(move |tab: Tab| {
         active.set(tab);
-        screen.set(Screen::from(tab));
+        go_to(screen, prev, Screen::from(tab));
     });
     // X on the status screen returns to the chat tab.
     let close_status = Callback::new(move |_| {
         active.set(Tab::Chat);
-        screen.set(Screen::Chat);
+        go_to(screen, prev, Screen::Chat);
+    });
+    // F34: Settings Close returns to the previous tab (or Chat if none).
+    // Syncs the navbar when the previous screen is a tab; Status/Settings
+    // as a previous screen leave the navbar on its last tab.
+    let close_settings = Callback::new(move |_| {
+        let target = prev.get().unwrap_or(Screen::Chat);
+        if let Some(tab) = target.tab() {
+            active.set(tab);
+        }
+        go_to(screen, prev, target);
+    });
+    // Navigation contract shared with the settings screens: a screen key
+    // from a settings row selects the matching batch/section, and always
+    // lands on the Settings screen. Unknown keys land on Main.
+    let navigate_settings = Callback::new(move |key: &'static str| {
+        match key {
+            "main" => settings_section.set(SettingsSection::Main),
+            "sub" => {
+                settings_section.set(SettingsSection::SubScreens);
+                settings_b_screen.set(SettingsBScreen::Redeem);
+            }
+            "data-controls" => settings_section.set(SettingsSection::DataControls),
+            "report" => settings_section.set(SettingsSection::Report),
+            "help" => settings_section.set(SettingsSection::Help),
+            "about" => settings_section.set(SettingsSection::Legal),
+            "archived" => settings_section.set(SettingsSection::Archived),
+            "memory" => settings_section.set(SettingsSection::ImportMemory),
+            "alarms" => {
+                settings_section.set(SettingsSection::SubScreens);
+                settings_b_screen.set(SettingsBScreen::Alarms);
+            }
+            "voice" => {
+                settings_section.set(SettingsSection::SubScreens);
+                settings_b_screen.set(SettingsBScreen::VoiceAvatar);
+            }
+            "appearance" => {
+                settings_section.set(SettingsSection::SubScreens);
+                settings_b_screen.set(SettingsBScreen::Appearance);
+            }
+            "notifications" => {
+                settings_section.set(SettingsSection::SubScreens);
+                settings_b_screen.set(SettingsBScreen::Notifications);
+            }
+            "messaging" => {
+                settings_section.set(SettingsSection::SubScreens);
+                settings_b_screen.set(SettingsBScreen::MessagingChannels);
+            }
+            "permissions" => {
+                settings_section.set(SettingsSection::SubScreens);
+                settings_b_screen.set(SettingsBScreen::Permissions);
+            }
+            "browser" => {
+                settings_section.set(SettingsSection::SubScreens);
+                settings_b_screen.set(SettingsBScreen::Browser);
+            }
+            "applock" => {
+                settings_section.set(SettingsSection::SubScreens);
+                settings_b_screen.set(SettingsBScreen::AppLock);
+            }
+            "redeem" => {
+                settings_section.set(SettingsSection::SubScreens);
+                settings_b_screen.set(SettingsBScreen::Redeem);
+            }
+            "connectors" => {
+                settings_section.set(SettingsSection::WalletMore);
+                settings_c_screen.set(SettingsCScreen::Connectors);
+            }
+            "credentials" => {
+                settings_section.set(SettingsSection::WalletMore);
+                settings_c_screen.set(SettingsCScreen::Credentials);
+            }
+            "devices" => {
+                settings_section.set(SettingsSection::WalletMore);
+                settings_c_screen.set(SettingsCScreen::Devices);
+            }
+            "settings-top" => {
+                settings_section.set(SettingsSection::WalletMore);
+                settings_c_screen.set(SettingsCScreen::SettingsTop);
+            }
+            "upgrade" => {
+                settings_section.set(SettingsSection::WalletMore);
+                settings_c_screen.set(SettingsCScreen::Upgrade);
+            }
+            "wallet" => {
+                settings_section.set(SettingsSection::WalletMore);
+                settings_c_screen.set(SettingsCScreen::Wallet);
+            }
+            _ => settings_section.set(SettingsSection::Main),
+        }
+        go_to(screen, prev, Screen::Settings);
     });
 
     view! {
         <div class="mews2-shell">
             <main class="mews2-content">
-                <nav class="mews2-assembly-nav" aria-label="Assembly scaffolding">
+                // F19: every tab renders inside the same centred 430px
+                // column (Chat's measured width); on a phone it is
+                // full-width anyway.
+                <div class="mews2-content-column">
+                // F40: the scaffolding bar renders on every tab (it is how
+                // Status/Settings are reached) and sticks to the top of the
+                // scroll area, so it stays visible while scrolling.
+                <nav class="mews2-assembly-nav mews2-assembly-nav-top" aria-label="Assembly scaffolding">
                     <span>"Assembly: "</span>
-                    <button on:click=move |_| screen.set(Screen::Status)>"Status"</button>
-                    <button on:click=move |_| screen.set(Screen::Settings)>"Settings"</button>
+                    <button on:click=move |_| go_to(screen, prev, Screen::Status)>"Status"</button>
+                    <button on:click=move |_| {
+                        // F41: reopening Settings always lands on Main /
+                        // Connectors, never on the last batch screen.
+                        settings_section.set(SettingsSection::Main);
+                        settings_c_screen.set(SettingsCScreen::Connectors);
+                        settings_b_screen.set(SettingsBScreen::Redeem);
+                        go_to(screen, prev, Screen::Settings);
+                    }>"Settings"</button>
                 </nav>
                 {move || match screen.get() {
                     Screen::Chat => view! {
@@ -136,54 +299,60 @@ pub fn Mews2App() -> impl IntoView {
                         <nav class="mews2-assembly-nav" aria-label="Settings batches">
                             <button
                                 class:active=move || settings_section.get() == SettingsSection::Main
-                                on:click=move |_| settings_section.set(SettingsSection::Main)
+                                on:click=move |_| { settings_section.set(SettingsSection::Main); reset_scroll(); }
                             >"Main"</button>
                             <button
                                 class:active=move || settings_section.get() == SettingsSection::SubScreens
-                                on:click=move |_| settings_section.set(SettingsSection::SubScreens)
+                                on:click=move |_| { settings_section.set(SettingsSection::SubScreens); settings_b_screen.set(SettingsBScreen::Redeem); reset_scroll(); }
                             >"Sub-screens"</button>
                             <button
                                 class:active=move || settings_section.get() == SettingsSection::WalletMore
-                                on:click=move |_| settings_section.set(SettingsSection::WalletMore)
+                                on:click=move |_| { settings_section.set(SettingsSection::WalletMore); reset_scroll(); }
                             >"Wallet and more"</button>
                         </nav>
                         {move || match settings_section.get() {
-                            SettingsSection::Main => view! { <SettingsBatchOne /> }.into_any(),
-                            SettingsSection::SubScreens => view! { <SettingsB /> }.into_any(),
+                            SettingsSection::Main => view! { <SettingsBatchOne on_navigate=navigate_settings on_close=close_settings /> }.into_any(),
+                            SettingsSection::SubScreens => view! { <SettingsB on_navigate=navigate_settings on_close=close_settings initial_screen=settings_b_screen.get() /> }.into_any(),
+                            SettingsSection::DataControls => view! { <DataControls on_navigate=navigate_settings /> }.into_any(),
+                            SettingsSection::Report => view! { <ReportIssue on_close=close_settings /> }.into_any(),
+                            SettingsSection::Help => view! { <HelpSupport on_navigate=navigate_settings /> }.into_any(),
+                            SettingsSection::Legal => view! { <LegalInfo on_navigate=navigate_settings /> }.into_any(),
+                            SettingsSection::Archived => view! { <ArchivedChats on_navigate=navigate_settings /> }.into_any(),
+                            SettingsSection::ImportMemory => view! { <ImportMemory on_navigate=navigate_settings /> }.into_any(),
                             SettingsSection::WalletMore => view! {
                                 <nav class="mews2-assembly-nav" aria-label="Settings batch three screens">
                                     <button
                                         class:active=move || settings_c_screen.get() == SettingsCScreen::Connectors
-                                        on:click=move |_| settings_c_screen.set(SettingsCScreen::Connectors)
+                                        on:click=move |_| { settings_c_screen.set(SettingsCScreen::Connectors); reset_scroll(); }
                                     >"Connectors"</button>
                                     <button
                                         class:active=move || settings_c_screen.get() == SettingsCScreen::Credentials
-                                        on:click=move |_| settings_c_screen.set(SettingsCScreen::Credentials)
+                                        on:click=move |_| { settings_c_screen.set(SettingsCScreen::Credentials); reset_scroll(); }
                                     >"Credentials"</button>
                                     <button
                                         class:active=move || settings_c_screen.get() == SettingsCScreen::Devices
-                                        on:click=move |_| settings_c_screen.set(SettingsCScreen::Devices)
+                                        on:click=move |_| { settings_c_screen.set(SettingsCScreen::Devices); reset_scroll(); }
                                     >"Devices"</button>
                                     <button
                                         class:active=move || settings_c_screen.get() == SettingsCScreen::SettingsTop
-                                        on:click=move |_| settings_c_screen.set(SettingsCScreen::SettingsTop)
+                                        on:click=move |_| { settings_c_screen.set(SettingsCScreen::SettingsTop); reset_scroll(); }
                                     >"Settings top"</button>
                                     <button
                                         class:active=move || settings_c_screen.get() == SettingsCScreen::Upgrade
-                                        on:click=move |_| settings_c_screen.set(SettingsCScreen::Upgrade)
+                                        on:click=move |_| { settings_c_screen.set(SettingsCScreen::Upgrade); reset_scroll(); }
                                     >"Upgrade"</button>
                                     <button
                                         class:active=move || settings_c_screen.get() == SettingsCScreen::Wallet
-                                        on:click=move |_| settings_c_screen.set(SettingsCScreen::Wallet)
+                                        on:click=move |_| { settings_c_screen.set(SettingsCScreen::Wallet); reset_scroll(); }
                                     >"Wallet"</button>
                                 </nav>
                                 {move || match settings_c_screen.get() {
-                                    SettingsCScreen::Connectors => view! { <ConnectorsScreen /> }.into_any(),
-                                    SettingsCScreen::Credentials => view! { <SecureCredentialsStore /> }.into_any(),
-                                    SettingsCScreen::Devices => view! { <DevicesScreen /> }.into_any(),
-                                    SettingsCScreen::SettingsTop => view! { <SettingsTopDark /> }.into_any(),
-                                    SettingsCScreen::Upgrade => view! { <UpgradeScreen /> }.into_any(),
-                                    SettingsCScreen::Wallet => view! { <WalletScreen /> }.into_any(),
+                                    SettingsCScreen::Connectors => view! { <ConnectorsScreen on_close=close_settings /> }.into_any(),
+                                    SettingsCScreen::Credentials => view! { <SecureCredentialsStore on_close=close_settings /> }.into_any(),
+                                    SettingsCScreen::Devices => view! { <DevicesScreen on_close=close_settings /> }.into_any(),
+                                    SettingsCScreen::SettingsTop => view! { <SettingsTopDark on_close=close_settings /> }.into_any(),
+                                    SettingsCScreen::Upgrade => view! { <UpgradeScreen on_close=close_settings /> }.into_any(),
+                                    SettingsCScreen::Wallet => view! { <WalletScreen on_close=close_settings /> }.into_any(),
                                 }}
                             }
                             .into_any(),
@@ -191,6 +360,7 @@ pub fn Mews2App() -> impl IntoView {
                     }
                     .into_any(),
                 }}
+                </div>
             </main>
             <BottomNavbar active=active.read_only() on_select=on_select />
         </div>

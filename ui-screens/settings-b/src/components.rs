@@ -6,57 +6,68 @@
 
 use leptos::prelude::*;
 
-/// The full stylesheet for this crate's screens. Light theme is the default;
-/// a screen that is dark in its capture renders inside `.theme-dark`.
+/// The full stylesheet for this crate's screens. Dark theme throughout
+/// (F37): the screens render on the app shell's dark theme, so the
+/// light defaults are gone; `.theme-dark` rules now match the defaults
+/// and are kept for compatibility.
 pub const SETTINGS_B_CSS: &str = r#"
-.sb-screen { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; min-height: 100vh; background: #f2f2f7; color: #000; padding: 0 0 48px; }
+.sb-screen { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; min-height: 100vh; background: #000; color: #fff; padding: 0 0 48px; display: flex; flex-direction: column; }
 .sb-screen.theme-dark { background: #000; color: #fff; }
 .sb-back { display: flex; align-items: center; gap: 12px; padding: 28px 20px 8px; }
-.sb-back-btn { width: 44px; height: 44px; border-radius: 50%; border: none; background: #fff; color: #000; font-size: 28px; line-height: 1; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.12); display: flex; align-items: center; justify-content: center; }
+.sb-back-btn, .sb-close-btn { width: 44px; height: 44px; border-radius: 50%; border: none; background: #2c2c2e; color: #fff; font-size: 28px; line-height: 1; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.12); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.sb-close-btn { font-size: 22px; }
 .theme-dark .sb-back-btn { background: #2c2c2e; color: #fff; }
-.sb-back-title { flex: 1; text-align: center; font-size: 22px; font-weight: 700; margin-right: 44px; }
-.sb-card { background: #fff; border-radius: 24px; margin: 16px; padding: 4px 20px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.sb-back-title { flex: 1; text-align: center; font-size: 22px; font-weight: 700; }
+.sb-card { background: #2c2c2e; border-radius: 24px; margin: 16px; padding: 4px 20px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
 .theme-dark .sb-card { background: #2c2c2e; box-shadow: none; }
 .sb-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 0; font-size: 19px; }
-.sb-row + .sb-row { border-top: 1px solid #e5e5ea; }
+.sb-row + .sb-row { border-top: 1px solid #3a3a3c; }
 .theme-dark .sb-row + .sb-row { border-top-color: #3a3a3c; }
 .sb-row-label { font-weight: 400; }
 .sb-row-value { color: #8e8e93; display: flex; align-items: center; gap: 8px; }
 .sb-chevron { color: #c7c7cc; font-size: 26px; line-height: 1; }
-.sb-section { margin: 28px 20px 0; font-size: 17px; color: #6e6e73; }
+.sb-section { margin: 28px 20px 0; font-size: 17px; color: #98989d; }
 .theme-dark .sb-section { color: #98989d; }
-.sb-footnote { margin: 12px 20px 0; font-size: 16px; line-height: 1.4; color: #6e6e73; }
+.sb-footnote { margin: 12px 20px 0; font-size: 16px; line-height: 1.4; color: #98989d; }
 .theme-dark .sb-footnote { color: #98989d; }
-.sb-toggle { width: 56px; height: 34px; border-radius: 17px; border: none; background: #d1d1d6; cursor: pointer; position: relative; flex-shrink: 0; padding: 0; transition: background .15s; }
-.sb-toggle.on { background: #0a7aff; }
+.sb-toggle { width: 56px; height: 34px; border-radius: 17px; border: none; background: #636366; cursor: pointer; position: relative; flex-shrink: 0; padding: 0; transition: background .15s; }
+.sb-toggle.on { background: #0a84ff; }
 .sb-toggle-knob { position: absolute; top: 2px; left: 2px; width: 30px; height: 30px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: left .15s; }
 .sb-toggle.on .sb-toggle-knob { left: 24px; }
-.sb-pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #e5e5ea; background: #fff; border-radius: 999px; padding: 10px 18px; font-size: 18px; cursor: pointer; color: #000; }
+.sb-pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #3a3a3c; background: #2c2c2e; border-radius: 999px; padding: 10px 18px; font-size: 18px; cursor: pointer; color: #fff; }
 .theme-dark .sb-pill { background: #2c2c2e; border-color: #3a3a3c; color: #fff; }
-.sb-pill.active { border-color: #0a7aff; color: #0a7aff; }
-.sb-search { display: flex; align-items: center; gap: 10px; background: #fff; border-radius: 999px; margin: 16px; padding: 14px 20px; font-size: 19px; color: #8e8e93; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
-.sb-search input { border: none; outline: none; font-size: 19px; flex: 1; background: transparent; color: #000; }
+.sb-pill.active { border-color: #0a84ff; color: #0a84ff; }
+.sb-filter { position: relative; display: inline-flex; }
+.sb-filter-backdrop { position: fixed; inset: 0; z-index: 40; background: transparent; border: none; padding: 0; cursor: default; }
+.sb-filter-menu { position: absolute; top: calc(100% + 8px); left: 0; z-index: 41; min-width: 180px; background: #2c2c2e; border: 1px solid #3a3a3c; border-radius: 16px; padding: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+.sb-filter-option { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; background: transparent; border: none; color: #fff; font-size: 18px; text-align: left; padding: 12px 14px; border-radius: 10px; cursor: pointer; }
+.sb-filter-option:hover { background: #3a3a3c; }
+.sb-filter-option.selected { color: #0a84ff; }
+.sb-filter-option .sb-check { font-size: 20px; }
+.sb-filter-option.selected .sb-check { color: #0a84ff; }
+.sb-search { display: flex; align-items: center; gap: 10px; background: #2c2c2e; border-radius: 999px; margin: 16px; padding: 14px 20px; font-size: 19px; color: #8e8e93; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.sb-search input { border: none; outline: none; font-size: 19px; flex: 1; background: transparent; color: #fff; }
 .sb-search input::placeholder { color: #b0b0b5; }
-.sb-empty { text-align: center; color: #6e6e73; font-size: 20px; line-height: 1.5; margin: 45vh 32px 0; }
+.sb-empty { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; color: #98989d; font-size: 20px; line-height: 1.5; margin: 0 32px; }
 .sb-center-title { text-align: center; font-size: 30px; font-weight: 700; margin: 24px 24px 0; }
-.sb-center-sub { text-align: center; color: #6e6e73; font-size: 19px; margin: 16px 24px 0; }
+.sb-center-sub { text-align: center; color: #98989d; font-size: 19px; margin: 16px 24px 0; }
 .sb-danger { color: #d70015; }
 .sb-red-card { color: #d70015; font-size: 19px; cursor: pointer; }
 .sb-radio-title { font-size: 19px; }
 .sb-radio-sub { font-size: 16px; color: #8e8e93; margin-top: 4px; line-height: 1.35; }
-.sb-check { font-size: 26px; color: #000; }
+.sb-check { font-size: 26px; color: #fff; }
 .theme-dark .sb-check { color: #fff; }
-.sb-play { width: 40px; height: 40px; border: none; background: transparent; color: #000; font-size: 26px; cursor: pointer; flex-shrink: 0; }
+.sb-play { width: 40px; height: 40px; border: none; background: transparent; color: #fff; font-size: 26px; cursor: pointer; flex-shrink: 0; }
 .theme-dark .sb-play { color: #fff; }
 .sb-voice-name { font-size: 20px; font-weight: 600; }
 .sb-voice-traits { font-size: 17px; color: #8e8e93; margin-top: 3px; }
-.sb-theme-row { display: flex; gap: 18px; overflow-x: auto; padding: 20px; background: #fff; border-radius: 24px; margin: 16px; }
-.sb-theme-circle { width: 64px; height: 64px; border-radius: 50%; flex-shrink: 0; border: 3px solid transparent; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; color: #555; }
+.sb-theme-row { display: flex; gap: 18px; overflow-x: auto; padding: 20px; background: #2c2c2e; border-radius: 24px; margin: 16px; }
+.sb-theme-circle { width: 72px; height: 72px; border-radius: 50%; flex-shrink: 0; border: 3px solid transparent; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; color: #555; }
 .sb-theme-circle.selected { border-color: #a3a3ad; }
-.sb-stepper { display: flex; align-items: center; gap: 6px; color: #8e8e93; }
-.sb-stepper-btn { border: none; background: transparent; font-size: 18px; color: #8e8e93; cursor: pointer; padding: 2px 4px; }
+.sb-stepper { display: flex; align-items: center; gap: 10px; color: #8e8e93; }
+.sb-stepper-btn { border: none; background: transparent; font-size: 26px; color: #8e8e93; cursor: pointer; padding: 6px 10px; }
 .sb-mockup { width: 280px; margin: 24px auto 0; border: 3px solid #c9c9d1; border-radius: 36px; background: #fff; padding: 28px 20px 40px; }
-.sb-mockup-avatar { width: 72px; height: 72px; border-radius: 50%; margin: 0 auto; background: #ececf1; display: flex; align-items: center; justify-content: center; font-size: 12px; color: #666; text-align: center; }
+.sb-mockup-avatar { width: 72px; height: 72px; border-radius: 50%; margin: 0 auto; background: #ececf1; display: flex; align-items: center; justify-content: center; font-size: 13px; color: #666; text-align: center; }
 .sb-mockup-name { text-align: center; font-weight: 700; font-size: 15px; margin-top: 6px; }
 .sb-mockup-bar { height: 44px; border-radius: 14px; background: #c9c9d6; margin-top: 16px; }
 .sb-mockup-bar.light { background: #e8e8ec; }
@@ -71,13 +82,41 @@ pub const SETTINGS_B_CSS: &str = r#"
 .sb-nav button.active { background: #0a7aff; color: #fff; border-color: #0a7aff; }
 "#;
 
-/// Back button plus centered title, as in every capture c13-c22.
+/// Back button plus centered title, as in every capture c13-c22, plus
+/// an X close button at the right. The back arrow navigates to Main
+/// via `on_navigate("main")` and the X closes via `on_close` when
+/// provided (F34); without them the buttons are inert, as before.
 #[component]
-pub fn BackHeader(#[prop(into)] title: String) -> impl IntoView {
+pub fn BackHeader(
+    #[prop(into)] title: String,
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+    #[prop(optional)] on_close: Option<Callback<()>>,
+) -> impl IntoView {
     view! {
         <div class="sb-back">
-            <button class="sb-back-btn" aria-label="Back">"‹"</button>
+            <button
+                class="sb-back-btn"
+                aria-label="Back"
+                on:click=move |_| {
+                    if let Some(cb) = on_navigate {
+                        cb.run("main");
+                    }
+                }
+            >
+                "‹"
+            </button>
             <div class="sb-back-title">{title}</div>
+            <button
+                class="sb-close-btn"
+                aria-label="Close"
+                on:click=move |_| {
+                    if let Some(cb) = on_close {
+                        cb.run(());
+                    }
+                }
+            >
+                "✕"
+            </button>
         </div>
     }
 }
@@ -137,21 +176,92 @@ pub fn ValueRow(
     }
 }
 
-/// A pill-shaped filter button, e.g. "Gender", "Accent", "Tone".
+/// Sample options for the Voice list filter pills (F46), drawn from the
+/// trait lines in `data::VOICES` — nothing here is invented. "Any" means
+/// no filter on that dimension.
+pub const GENDER_OPTIONS: &[&str] = &["Any", "Feminine", "Masculine"];
+pub const ACCENT_OPTIONS: &[&str] = &[
+    "Any",
+    "American",
+    "British",
+    "Southern American",
+    "Kenyan",
+    "Finnish",
+];
+pub const TONE_OPTIONS: &[&str] = &[
+    "Any", "Clear", "Friendly", "Warm", "Gentle", "Soothing", "Deep", "Light",
+];
+
+/// A pill-shaped filter button, e.g. "Gender", "Accent", "Tone" (F46).
+/// Tapping the pill opens an anchored dropdown with the dimension's
+/// options; selecting one updates the pill label ("Gender: Feminine")
+/// and closes the menu. The menu also closes on Escape and on backdrop
+/// click. The pill reads blue while the menu is open or a non-"Any"
+/// option is selected. Selecting an option updates the label only; it
+/// does not filter the voice list (no backend behaviour).
 #[component]
 pub fn FilterPill(
     #[prop(into)] label: String,
-    #[prop(into)] initial_active: bool,
+    options: &'static [&'static str],
 ) -> impl IntoView {
-    let (active, set_active) = signal(initial_active);
+    let (open, set_open) = signal(false);
+    let (selected, set_selected) = signal("Any");
     view! {
-        <button
-            class="sb-pill"
-            class:active=move || active.get()
-            on:click=move |_| set_active.update(|v| *v = !*v)
+        <div
+            class="sb-filter"
+            on:keydown=move |ev| {
+                if ev.key() == "Escape" {
+                    set_open.set(false);
+                }
+            }
         >
-            {label}<span>"⌄"</span>
-        </button>
+            <button
+                class="sb-pill"
+                class:active=move || open.get() || selected.get() != "Any"
+                aria-haspopup="listbox"
+                aria-expanded=move || open.get().to_string()
+                on:click=move |_| set_open.update(|v| *v = !*v)
+            >
+                {move || {
+                    let choice = selected.get();
+                    if choice == "Any" {
+                        label.clone()
+                    } else {
+                        format!("{label}: {choice}")
+                    }
+                }}
+                <span>"⌄"</span>
+            </button>
+            {move || open.get().then(|| view! {
+                <>
+                    <button
+                        class="sb-filter-backdrop"
+                        aria-label="Close filter options"
+                        tabindex="-1"
+                        on:click=move |_| set_open.set(false)
+                    ></button>
+                    <div class="sb-filter-menu" role="listbox">
+                        <For each=move || options.to_vec() key=|o| *o let:choice>
+                            <button
+                                class="sb-filter-option"
+                                class:selected=move || selected.get() == choice
+                                role="option"
+                                aria-selected=move || (selected.get() == choice).to_string()
+                                on:click=move |_| {
+                                    set_selected.set(choice);
+                                    set_open.set(false);
+                                }
+                            >
+                                {choice}
+                                {move || (selected.get() == choice).then(|| view! {
+                                    <span class="sb-check">"✓"</span>
+                                })}
+                            </button>
+                        </For>
+                    </div>
+                </>
+            })}
+        </div>
     }
 }
 

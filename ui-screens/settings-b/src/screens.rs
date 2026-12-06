@@ -1,20 +1,25 @@
 //! The ten Settings sub-screens of batch two, captures c13-c22.
 //! Each screen is one component, named after its capture, and renders the
 //! exact content of that capture: same titles, same rows, same values, same
-//! toggle states. Light screens (c13-c19) render on the light theme; dark
-//! screens (c20-c22) render inside `.theme-dark`.
+//! toggle states. All screens render on the dark theme (F37); the
+//! `.theme-dark` wrapper on c20-c22 is kept for compatibility.
 
 use crate::components::*;
 use crate::data::*;
 use leptos::prelude::*;
 
-/// c13. Redeem invite code. Light. No input field and no button: the code
+/// c13. Redeem invite code. Dark. No input field and no button: the code
 /// was already redeemed, so the screen only says so.
 #[component]
-pub fn RedeemScreen() -> impl IntoView {
+pub fn RedeemScreen(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+    #[prop(optional)] on_close: Option<Callback<()>>,
+) -> impl IntoView {
+    let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
+    let close = on_close.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
         <div class="sb-screen">
-            <BackHeader title="Redeem invite code" />
+            <BackHeader title="Redeem invite code" on_navigate=nav on_close=close />
             <div class="sb-gift" aria-hidden="true">
                 <div class="sb-gift-bow"></div>
                 <div class="sb-gift-box"></div>
@@ -27,12 +32,17 @@ pub fn RedeemScreen() -> impl IntoView {
     }
 }
 
-/// c14. Alarms. Light. Empty state only.
+/// c14. Alarms. Dark. Empty state only.
 #[component]
-pub fn AlarmsScreen() -> impl IntoView {
+pub fn AlarmsScreen(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+    #[prop(optional)] on_close: Option<Callback<()>>,
+) -> impl IntoView {
+    let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
+    let close = on_close.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
         <div class="sb-screen">
-            <BackHeader title="Alarms" />
+            <BackHeader title="Alarms" on_navigate=nav on_close=close />
             <div class="sb-empty">
                 "No alarms or timers yet. Ask Muse to set one and it will show up here."
             </div>
@@ -40,12 +50,17 @@ pub fn AlarmsScreen() -> impl IntoView {
     }
 }
 
-/// c15. App lock. Light. Require Face ID toggle OFF.
+/// c15. App lock. Dark. Require Face ID toggle OFF.
 #[component]
-pub fn AppLockScreen() -> impl IntoView {
+pub fn AppLockScreen(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+    #[prop(optional)] on_close: Option<Callback<()>>,
+) -> impl IntoView {
+    let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
+    let close = on_close.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
         <div class="sb-screen">
-            <BackHeader title="App lock" />
+            <BackHeader title="App lock" on_navigate=nav on_close=close />
             <Card>
                 <Toggle label="Require Face ID" initial=false />
             </Card>
@@ -54,13 +69,18 @@ pub fn AppLockScreen() -> impl IntoView {
     }
 }
 
-/// c16. Voice and avatar. Light. Voice is Firm Stamp; Live avatar and
+/// c16. Voice and avatar. Dark. Voice is Firm Stamp; Live avatar and
 /// Background calling are both ON.
 #[component]
-pub fn VoiceAvatarScreen() -> impl IntoView {
+pub fn VoiceAvatarScreen(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+    #[prop(optional)] on_close: Option<Callback<()>>,
+) -> impl IntoView {
+    let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
+    let close = on_close.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
         <div class="sb-screen">
-            <BackHeader title="Voice & avatar" />
+            <BackHeader title="Voice & avatar" on_navigate=nav on_close=close />
             <Card>
                 <ValueRow label="Voice" value="Firm Stamp" />
             </Card>
@@ -75,11 +95,16 @@ pub fn VoiceAvatarScreen() -> impl IntoView {
     }
 }
 
-/// c17. Voice list. Light. Search bar, Gender / Accent / Tone filter pills,
+/// c17. Voice list. Dark. Search bar, Gender / Accent / Tone filter pills,
 /// and the voice rows in capture order. Search filters by name or traits.
 /// Tapping a row selects that voice; the checkmark moves to it.
 #[component]
-pub fn VoiceListScreen() -> impl IntoView {
+pub fn VoiceListScreen(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+    #[prop(optional)] on_close: Option<Callback<()>>,
+) -> impl IntoView {
+    let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
+    let close = on_close.unwrap_or_else(|| Callback::new(|_| {}));
     let (query, set_query) = signal(String::new());
     let (selected, set_selected) = signal(SELECTED_VOICE);
     let visible = Memo::new(move |_| {
@@ -96,9 +121,12 @@ pub fn VoiceListScreen() -> impl IntoView {
     });
     view! {
         <div class="sb-screen">
-            <BackHeader title="Voice" />
+            <BackHeader title="Voice" on_navigate=nav on_close=close />
             <div class="sb-search">
-                <span>"⌕"</span>
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#e5e5ea" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="8" />
+                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
                 <input
                     type="search"
                     placeholder="Search voices"
@@ -107,9 +135,9 @@ pub fn VoiceListScreen() -> impl IntoView {
                 />
             </div>
             <div style="display:flex; gap:10px; padding: 0 16px;">
-                <FilterPill label="Gender" initial_active=false />
-                <FilterPill label="Accent" initial_active=false />
-                <FilterPill label="Tone" initial_active=false />
+                <FilterPill label="Gender" options=GENDER_OPTIONS />
+                <FilterPill label="Accent" options=ACCENT_OPTIONS />
+                <FilterPill label="Tone" options=TONE_OPTIONS />
             </div>
             <Card>
                 <For each=move || visible.get() key=|v| v.name let:voice>
@@ -132,12 +160,17 @@ pub fn VoiceListScreen() -> impl IntoView {
     }
 }
 
-/// c18. Browser. Light. One section, one red row.
+/// c18. Browser. Dark. One section, one red row.
 #[component]
-pub fn BrowserScreen() -> impl IntoView {
+pub fn BrowserScreen(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+    #[prop(optional)] on_close: Option<Callback<()>>,
+) -> impl IntoView {
+    let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
+    let close = on_close.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
         <div class="sb-screen">
-            <BackHeader title="Browser" />
+            <BackHeader title="Browser" on_navigate=nav on_close=close />
             <SectionLabel text="Cookies" />
             <Card>
                 <div class="sb-row">
@@ -148,10 +181,15 @@ pub fn BrowserScreen() -> impl IntoView {
     }
 }
 
-/// c19. Appearance. Light. Phone mockup, chat-theme circles, avatar
+/// c19. Appearance. Dark. Phone mockup, chat-theme circles, avatar
 /// appearance steppers, and the Mode list with System checked.
 #[component]
-pub fn AppearanceScreen() -> impl IntoView {
+pub fn AppearanceScreen(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+    #[prop(optional)] on_close: Option<Callback<()>>,
+) -> impl IntoView {
+    let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
+    let close = on_close.unwrap_or_else(|| Callback::new(|_| {}));
     let (theme, set_theme) = signal(0usize);
     let (mode, set_mode) = signal("System");
     let (size_idx, set_size_idx) = signal(3usize);
@@ -161,7 +199,7 @@ pub fn AppearanceScreen() -> impl IntoView {
     };
     view! {
         <div class="sb-screen">
-            <BackHeader title="Appearance" />
+            <BackHeader title="Appearance" on_navigate=nav on_close=close />
             <div class="sb-mockup" aria-hidden="true">
                 <div class="sb-mockup-avatar">"Cobalt"</div>
                 <div class="sb-mockup-name">"Cobalt"</div>
@@ -241,10 +279,15 @@ pub fn AppearanceScreen() -> impl IntoView {
 
 /// c20. Messaging channels. Dark. WhatsApp is the only available channel.
 #[component]
-pub fn MessagingChannelsScreen() -> impl IntoView {
+pub fn MessagingChannelsScreen(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+    #[prop(optional)] on_close: Option<Callback<()>>,
+) -> impl IntoView {
+    let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
+    let close = on_close.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
         <div class="sb-screen theme-dark">
-            <BackHeader title="Messaging channels" />
+            <BackHeader title="Messaging channels" on_navigate=nav on_close=close />
             <SectionLabel text="Chat with Cobalt in other messaging apps." />
             <SectionLabel text="Available" />
             <Card>
@@ -267,10 +310,15 @@ pub fn MessagingChannelsScreen() -> impl IntoView {
 
 /// c21. Notifications. Dark. One toggle, ON.
 #[component]
-pub fn NotificationsScreen() -> impl IntoView {
+pub fn NotificationsScreen(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+    #[prop(optional)] on_close: Option<Callback<()>>,
+) -> impl IntoView {
+    let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
+    let close = on_close.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
         <div class="sb-screen theme-dark">
-            <BackHeader title="Notifications" />
+            <BackHeader title="Notifications" on_navigate=nav on_close=close />
             <Card>
                 <Toggle label="Allow notifications" initial=true />
             </Card>
@@ -283,12 +331,17 @@ pub fn NotificationsScreen() -> impl IntoView {
 /// sit on "Ask for some actions"; Manage permissions counts are 18, 28, 8,
 /// 6, 0; Reset approvals to defaults is red.
 #[component]
-pub fn PermissionsScreen() -> impl IntoView {
+pub fn PermissionsScreen(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+    #[prop(optional)] on_close: Option<Callback<()>>,
+) -> impl IntoView {
+    let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
+    let close = on_close.unwrap_or_else(|| Callback::new(|_| {}));
     let (connector_default, set_connector_default) = signal(0usize);
     let (web_default, set_web_default) = signal(0usize);
     view! {
         <div class="sb-screen theme-dark">
-            <BackHeader title="Permissions" />
+            <BackHeader title="Permissions" on_navigate=nav on_close=close />
             <SectionLabel text="Connector defaults" />
             <Card>
                 <div class="sb-row" on:click=move |_| set_connector_default.set(0)>

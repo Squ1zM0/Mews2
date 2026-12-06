@@ -32,9 +32,23 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
+    /* F2: scroll content must end ABOVE the bottom nav pill. Pill is
+       ~67px tall (labelled buttons) + 12px bottom margin, so 96px clears
+       it with room to spare on every long page. */
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
   }
-  /* Bottom navbar: dark pill bar with five icons only, no labels (capture c1).
-     Chat first, selected with a lighter dark pill behind it. */
+  /* F19: ONE content-width policy on wide viewports — a centred column
+     matching Chat's column width, measured from ui-core/chat/style.css:
+     `.mews-chat { max-width: 430px; }`. On a 390px phone every tab is
+     full-width anyway (width: 100% + max-width). */
+  .mews2-content-column {
+    width: 100%;
+    max-width: 430px;
+    margin: 0 auto;
+  }
+  /* Bottom navbar: dark pill bar with five SVG icons and text labels
+     under each icon (F3). Chat first, selected with a lighter dark pill
+     behind it. Icons render at 24px, matching their 24x24 viewBox (F6). */
   .mews2-navbar {
     flex: 0 0 auto;
     display: flex;
@@ -47,10 +61,14 @@
   }
   .mews2-nav-button {
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
+    gap: 2px;
     width: 56px;
-    height: 48px;
+    height: auto;
+    min-height: 52px;
+    padding: 6px 0;
     border: none;
     border-radius: 999px;
     background: transparent;
@@ -62,9 +80,18 @@
     background: var(--mews2-surface-selected);
   }
   .mews2-nav-button svg {
-    width: 28px;
-    height: 28px;
+    width: 24px;
+    height: 24px;
     display: block;
+  }
+  .mews2-nav-label {
+    font-size: 11px;
+    line-height: 1.2;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .mews2-nav-button[aria-current="page"] .mews2-nav-label {
+    font-weight: 600;
   }
   .mews2-nav-button:focus-visible {
     outline: 2px solid var(--mews2-text);
@@ -101,6 +128,7 @@ html, body {
 }
 
 .mews-chat {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100dvh;
@@ -288,6 +316,152 @@ html, body {
   white-space: nowrap;
 }
 
+/* Frame overlays (fix pass 6, F43/F44/F45): drawer, menus and dialogs
+   open over the chat column (positioned against .mews-chat, which is
+   position: relative). Backdrop click, picking an item, the Close
+   button, and Escape all dismiss them. The actions inside that need
+   backend data are function phase and stay inert. */
+.mews-overlay-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  border: none;
+  cursor: pointer;
+  z-index: 20;
+}
+
+.mews-drawer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: min(320px, 85%);
+  background: var(--mews-surface);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  z-index: 21;
+}
+
+.mews-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.mews-drawer-title {
+  font-size: 20px;
+  font-weight: 700;
+  padding: 8px 12px;
+}
+
+.mews-drawer-close {
+  background: transparent;
+  border: none;
+  color: var(--mews-text);
+  font-size: 20px;
+  cursor: pointer;
+  padding: 8px;
+  font-family: inherit;
+}
+
+.mews-drawer-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  background: transparent;
+  border: none;
+  color: var(--mews-text);
+  font-size: 17px;
+  text-align: left;
+  padding: 14px 12px;
+  border-radius: 12px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.mews-drawer-item:active { background: var(--mews-surface-light); }
+
+/* "⋯" options menu, anchored under the header actions pill. */
+.mews-more-menu {
+  position: absolute;
+  top: 68px;
+  right: 16px;
+  min-width: 220px;
+  background: var(--mews-surface);
+  border-radius: 16px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  z-index: 21;
+}
+
+.mews-menu-item {
+  background: transparent;
+  border: none;
+  color: var(--mews-text);
+  font-size: 17px;
+  text-align: left;
+  padding: 12px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.mews-menu-item:active { background: var(--mews-surface-light); }
+
+/* Centred dialogs: voice call, attachment picker, dictate, and the
+   message actions menu. */
+.mews-dialog {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: var(--mews-surface);
+  border-radius: 24px;
+  padding: 22px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  z-index: 21;
+}
+
+.mews-dialog-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.mews-dialog-body {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.45;
+  color: var(--mews-muted);
+}
+
+.mews-dialog-mic {
+  display: flex;
+  justify-content: center;
+  color: var(--mews-text);
+  padding: 8px 0;
+}
+
+.mews-dialog-close {
+  border: none;
+  border-radius: 999px;
+  padding: 14px;
+  font-size: 17px;
+  font-weight: 600;
+  background: var(--mews-surface-light);
+  color: var(--mews-text);
+  cursor: pointer;
+  font-family: inherit;
+}
+
 /* --- approval card, from ui-core/approval/style.css (capture c47) --- */
 /* Mews2 approval card styles, cloned from Muse iOS capture c47.
    Dark mode, Muse v18.3.0, iPhone 17 Pro. Colors are read off the
@@ -349,19 +523,30 @@ body {
   text-align: center;
 }
 
-/* Blue "Needs approval" link under the avatar/name in the header (c47). */
+/* Blue "Needs approval" link under the avatar/name in the header (c47).
+   Aligned with the chat column: same 430px max-width as .mews-chat,
+   centred, text flush with the column's 16px left padding (F18). */
 .needs-approval-link {
+  display: block;
+  width: 100%;
+  max-width: 430px;
+  margin: 0 auto;
   background: none;
   border: none;
-  padding: 2px 6px;
+  padding: 2px 6px 2px 16px;
+  text-align: left;
   color: #0a84ff;
   font-size: 17px;
   font-weight: 500;
   cursor: pointer;
 }
 
-/* The card itself, as it sits in the chat flow in c47. */
+/* The card itself, as it sits in the chat flow in c47. Capped to the
+   chat column width (430px, same as .mews-chat) and centred, so it no
+   longer renders full-width against the ~392px column (F16). */
 .approval-card {
+  max-width: 430px;
+  margin: 0 auto;
   background: #1c1c1e;
   border-radius: 24px;
   padding: 22px 20px;
@@ -478,11 +663,12 @@ body {
 }
 
 /* --- settings batch one, from ui-screens/settings-a/style.css (captures c3-c12) --- */
-/* Mews2 Settings batch one (captures c3-c12). Light mode sheet styling. */
+/* Mews2 Settings batch one (captures c3-c12). Dark mode sheet styling (F37):
+   one dark theme throughout Settings, matching the app shell. */
 
 .settings-batch {
-  background: #f2f2f7;
-  color: #000;
+  background: #000;
+  color: #fff;
   font-family: -apple-system, system-ui, sans-serif;
   padding: 16px;
   display: flex;
@@ -492,7 +678,7 @@ body {
 
 .sheet {
   position: relative;
-  background: #f2f2f7;
+  background: #000;
   border-radius: 16px;
   padding: 16px;
 }
@@ -503,6 +689,7 @@ body {
   right: 12px;
   border: none;
   background: transparent;
+  color: #fff;
   font-size: 20px;
   cursor: pointer;
 }
@@ -515,7 +702,7 @@ body {
 
 .screen {
   position: relative;
-  background: #f2f2f7;
+  background: #000;
   border-radius: 16px;
   padding: 16px;
 }
@@ -531,7 +718,8 @@ body {
   height: 32px;
   border-radius: 50%;
   border: none;
-  background: #fff;
+  background: #2c2c2e;
+  color: #fff;
   font-size: 18px;
   cursor: pointer;
 }
@@ -549,7 +737,7 @@ body {
 }
 
 .card {
-  background: #fff;
+  background: #2c2c2e;
   border-radius: 12px;
   padding: 12px 16px;
   margin-bottom: 16px;
@@ -561,7 +749,7 @@ body {
 }
 
 .card-body {
-  color: #3c3c43;
+  color: #d1d1d6;
   font-size: 15px;
   line-height: 1.4;
   margin: 4px 0;
@@ -573,7 +761,7 @@ body {
   width: 100%;
   background: transparent;
   border: none;
-  border-bottom: 1px solid #e5e5ea;
+  border-bottom: 1px solid #38383a;
   padding: 12px 0;
   cursor: pointer;
   text-align: left;
@@ -586,7 +774,23 @@ body {
 
 .row-icon {
   width: 28px;
-  margin-right: 8px;
+  height: 28px;
+  margin-right: 12px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+}
+
+.row-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.row-initial {
+  font-size: 20px;
+  font-weight: 700;
 }
 
 .row-text {
@@ -596,7 +800,7 @@ body {
 }
 
 .row-label {
-  color: #000;
+  color: #fff;
 }
 
 .row-label.danger {
@@ -610,7 +814,7 @@ body {
 
 .row-chevron,
 .row-external {
-  color: #c7c7cc;
+  color: #8e8e93;
   font-size: 20px;
 }
 
@@ -623,14 +827,14 @@ body {
   height: 31px;
   border-radius: 16px;
   border: none;
-  background: #e9e9ea;
+  background: #636366;
   position: relative;
   cursor: pointer;
   flex-shrink: 0;
 }
 
 .toggle.on {
-  background: #007aff;
+  background: #0a84ff;
 }
 
 .toggle-knob {
@@ -652,14 +856,14 @@ body {
 .progress-track {
   height: 6px;
   border-radius: 3px;
-  background: #e5e5ea;
+  background: #38383a;
   overflow: hidden;
   margin: 8px 0;
 }
 
 .progress-fill {
   height: 100%;
-  background: #007aff;
+  background: #0a84ff;
   border-radius: 3px;
 }
 
@@ -680,7 +884,7 @@ body {
 }
 
 .link-blue {
-  color: #007aff;
+  color: #0a84ff;
   background: none;
   border: none;
   font-size: 16px;
@@ -710,18 +914,18 @@ body {
 }
 
 .pill-blue {
-  background: #007aff;
+  background: #0a84ff;
   color: #fff;
 }
 
 .pill-light-blue {
-  background: #cce4ff;
-  color: #007aff;
+  background: #2c2c2e;
+  color: #0a84ff;
 }
 
 .pill-grey {
-  background: #e5e5ea;
-  color: #000;
+  background: #2c2c2e;
+  color: #fff;
 }
 
 .section-label {
@@ -755,7 +959,7 @@ body {
 }
 
 .danger-note {
-  color: #3c3c43;
+  color: #d1d1d6;
   font-size: 14px;
   margin: 0 4px 16px;
 }
@@ -767,17 +971,16 @@ body {
 }
 
 .plain-list {
-  background: #fff;
+  background: #2c2c2e;
   border-radius: 12px;
   padding: 4px 16px;
 }
 
 .plain-list-item {
   padding: 12px 0;
-  border-bottom: 1px solid #e5e5ea;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  border-bottom: 1px solid #38383a;
+  color: #fff;
+  overflow-wrap: break-word;
 }
 
 .plain-list-item:last-child {
@@ -794,10 +997,13 @@ body {
   font-family: inherit;
   resize: vertical;
   margin: 8px 0;
+  background: #2c2c2e;
+  color: #fff;
 }
 
 .copy-button {
-  background: #e5e5ea;
+  background: #3a3a3c;
+  color: #fff;
   border: none;
   border-radius: 999px;
   padding: 6px 14px;
@@ -816,7 +1022,8 @@ body {
 }
 
 .dialog-card {
-  background: #fff;
+  background: #2c2c2e;
+  color: #fff;
   border-radius: 16px;
   padding: 20px;
   margin: 24px;
@@ -849,4 +1056,14 @@ body {
 }
 .mews2-assembly-nav button.active {
   background: #3a3a3c;
+}
+/* F40: the top scaffolding bar sticks to the top of the scroll area, so
+   it is visible on every tab (Feed's initial view lacked it because the
+   page loaded scrolled down — see F28 — and the bar scrolled away).
+   Only the top bar sticks; the inner Settings batch navs do not, so they
+   never pile up over it. */
+.mews2-assembly-nav-top {
+  position: sticky;
+  top: 0;
+  z-index: 5;
 }

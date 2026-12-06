@@ -1411,6 +1411,7 @@ dependencies = [
  "mews2_tabs",
  "settings_c",
  "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]

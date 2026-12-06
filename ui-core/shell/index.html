@@ -34,9 +34,13 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
+    /* F2: scroll content must end ABOVE the bottom nav pill (~67px tall
+       labelled buttons + 12px bottom margin), so 96px clears it. */
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
   }
-  /* Bottom navbar: dark pill bar with five icons only, no labels (capture c1).
-     Chat first, selected with a lighter dark pill behind it. */
+  /* Bottom navbar: dark pill bar with five SVG icons and text labels
+     under each icon (F3). Chat first, selected with a lighter dark pill
+     behind it. Icons render at 24px, matching their 24x24 viewBox (F6). */
   .mews2-navbar {
     flex: 0 0 auto;
     display: flex;
@@ -49,10 +53,14 @@
   }
   .mews2-nav-button {
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
+    gap: 2px;
     width: 56px;
-    height: 48px;
+    height: auto;
+    min-height: 52px;
+    padding: 6px 0;
     border: none;
     border-radius: 999px;
     background: transparent;
@@ -64,9 +72,18 @@
     background: var(--mews2-surface-selected);
   }
   .mews2-nav-button svg {
-    width: 28px;
-    height: 28px;
+    width: 24px;
+    height: 24px;
     display: block;
+  }
+  .mews2-nav-label {
+    font-size: 11px;
+    line-height: 1.2;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .mews2-nav-button[aria-current="page"] .mews2-nav-label {
+    font-weight: 600;
   }
   .mews2-nav-button:focus-visible {
     outline: 2px solid var(--mews2-text);

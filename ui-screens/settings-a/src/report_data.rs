@@ -1,15 +1,30 @@
 //! Report an issue (c8) and Data controls (c9).
 
+use crate::archived::DownloadDataDialog;
 use crate::components::*;
 use leptos::prelude::*;
 
 /// Capture c8: Report an issue, logs and diagnostics.
+/// The X calls `on_close` when provided (F34); without it the button
+/// is inert, as before.
 #[component]
-pub fn ReportIssue() -> impl IntoView {
+pub fn ReportIssue(
+    #[prop(optional)] on_close: Option<Callback<()>>,
+) -> impl IntoView {
     view! {
         <div class="screen">
             <section class="sheet">
-                <button class="sheet-close" aria-label="Close">"✕"</button>
+                <button
+                    class="sheet-close"
+                    aria-label="Close"
+                    on:click=move |_| {
+                        if let Some(cb) = on_close {
+                            cb.run(());
+                        }
+                    }
+                >
+                    "✕"
+                </button>
                 <h1 class="sheet-title">"Report an issue"</h1>
                 <h2 class="dialog-heading">
                     "Would you like to include additional logs and diagnostics?"
@@ -30,11 +45,20 @@ pub fn ReportIssue() -> impl IntoView {
 }
 
 /// Capture c9: Data controls. Reset is named after the agent, Cobalt.
+/// The "Download your agent data" row opens the download dialog (F35);
+/// the dialog renders only while triggered and dismisses on Cancel,
+/// backdrop click, or Escape.
 #[component]
-pub fn DataControls() -> impl IntoView {
+pub fn DataControls(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+) -> impl IntoView {
+    let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
+    let (show_download, set_show_download) = signal(false);
+    let open_download = Callback::new(move |_| set_show_download.set(true));
+    let close_download = Callback::new(move |_| set_show_download.set(false));
     view! {
         <div class="screen">
-            <BackHeader title="Data controls" />
+            <BackHeader title="Data controls" on_navigate=nav />
             <Card>
                 <p class="card-title">"Your privacy is important to us"</p>
                 <p class="card-body">
@@ -50,9 +74,9 @@ pub fn DataControls() -> impl IntoView {
                 />
             </Card>
             <Card>
-                <SettingsRow icon="" label="Archived chats" />
-                <SettingsRow icon="" label="Import memory" />
-                <SettingsRow icon="" label="Download your agent data" />
+                <SettingsRow icon="archive" label="Archived chats" destination="archived" on_navigate=nav />
+                <SettingsRow icon="upload" label="Import memory" destination="memory" on_navigate=nav />
+                <SettingsRow icon="download" label="Download your agent data" on_click=open_download />
             </Card>
             <Card>
                 <button class="reset-row">"Reset Cobalt"</button>
@@ -60,6 +84,7 @@ pub fn DataControls() -> impl IntoView {
             <p class="danger-note">
                 "Permanently deletes your Muse data, including chat history, files and active tasks."
             </p>
+            {move || show_download.get().then(|| view! { <DownloadDataDialog on_close=close_download /> })}
         </div>
     }
 }

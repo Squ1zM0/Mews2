@@ -11,4 +11,4 @@ pub mod status;
 pub mod theme;
 
 pub use components::{Card, ListRow, Pill, TabPill, Toggle};
-pub use status::{StatusScreen, StatusTab};
+pub use status::{StatusScreen, StatusStyles, StatusTab};

@@ -15,7 +15,8 @@ pub struct FeedPost {
     pub body: &'static str,
     /// The source name inside the body, rendered as a blue link.
     pub source: &'static str,
-    /// Small icon shown at the left of the title, from the capture.
+    /// Icon key shown at the left of the title, rendered as inline SVG
+    /// by `FeedIcon` in feed.rs ("mic" or "film"); no emoji.
     pub icon: &'static str,
     /// Deadline card, present when the unit has a deadline.
     pub deadline: Option<Deadline>,
@@ -54,7 +55,7 @@ pub const POST_NARRATOR: FeedPost = FeedPost {
     title: "Submit application for AI company narrator role December 8",
     body: " is paying $500 flat for one narrator to carry its two-minute launch film for an AI company, with submissions closing December 8, 2026. The picture is photoreal AI-generated footage, while the listing calls the narration 100% human and the heart of the film.",
     source: "Big Ma Pictures",
-    icon: "🎙️",
+    icon: "mic",
     deadline: Some(Deadline {
         month: "Dec",
         day: "8",
@@ -74,7 +75,7 @@ pub const POST_ALL_TOGETHER_NOW: FeedPost = FeedPost {
     title: "Check fit and draft note for All Together Now casting",
     body: " posted a rush call for the animated children's show All Together Now!, open to adult actors.",
     source: "DirectSubmit / NYCastings",
-    icon: "🎬",
+    icon: "film",
     deadline: None,
     age: "14m",
 };

@@ -10,8 +10,10 @@ use leptos::prelude::*;
 
 /// One wallet provider row.
 pub struct WalletProvider {
-    /// Short mark shown in the coloured icon square.
-    pub mark: &'static str,
+    /// Mark shown in the coloured icon square: the Link mark is a real
+    /// link icon (F13), anything else is short text kept small with
+    /// padding inside the tile so it never fills it edge-to-edge.
+    pub mark: WalletMark,
     /// Icon background colour.
     pub colour: &'static str,
     pub name: &'static str,
@@ -19,16 +21,25 @@ pub struct WalletProvider {
     pub connected: bool,
 }
 
+/// The mark inside a wallet provider's icon tile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WalletMark {
+    /// A link icon, drawn as SVG.
+    Link,
+    /// Short text, rendered small with padding.
+    Text(&'static str),
+}
+
 /// Exactly the providers on c24. PayPal is deliberately absent.
 pub const PROVIDERS: &[WalletProvider] = &[
     WalletProvider {
-        mark: "›",
+        mark: WalletMark::Link,
         colour: "#00d26a",
         name: "Link",
         connected: false,
     },
     WalletProvider {
-        mark: "shop",
+        mark: WalletMark::Text("shop"),
         colour: "#5e2bff",
         name: "Shop Pay",
         connected: false,
@@ -36,11 +47,24 @@ pub const PROVIDERS: &[WalletProvider] = &[
 ];
 
 #[component]
-pub fn wallet_screen() -> impl IntoView {
+pub fn wallet_screen(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+    #[prop(optional)] on_close: Option<Callback<()>>,
+) -> impl IntoView {
+    // No close control on this screen; the prop is accepted so the
+    // screen matches the settings-c interface.
+    let _ = on_close;
+    let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
         <div style="background:#000000; min-height:100vh; font-family:-apple-system, sans-serif;">
             <div style="padding:12px 16px;">
-                <span style="width:44px; height:44px; border-radius:50%; background:#2c2c2e; display:flex; align-items:center; justify-content:center; font-size:26px; color:#ffffff;">"‹"</span>
+                <button
+                    style="width:44px; height:44px; border-radius:50%; background:#2c2c2e; border:none; display:flex; align-items:center; justify-content:center; font-size:26px; color:#ffffff; cursor:pointer;"
+                    aria-label="Back"
+                    on:click=move |_| nav.run("main")
+                >
+                    "‹"
+                </button>
             </div>
             <div style="text-align:center; padding:48px 32px 8px 32px;">
                 <div style="width:96px; height:96px; border-radius:24px; background:#2c2c2e; margin:0 auto; display:flex; align-items:center; justify-content:center; font-size:44px; color:#ffffff;">
@@ -57,8 +81,20 @@ pub fn wallet_screen() -> impl IntoView {
                     .map(|p| {
                         view! {
                             <div style="display:flex; align-items:center; padding:16px 20px; border-bottom:1px solid #38383a;">
-                                <span style=format!("width:48px; height:48px; border-radius:14px; background:{}; color:#ffffff; display:flex; align-items:center; justify-content:center; font-size:20px; font-weight:700; margin-right:14px;", p.colour)>
-                                    {p.mark}
+                                <span style=format!("width:48px; height:48px; border-radius:14px; background:{}; color:#ffffff; display:flex; align-items:center; justify-content:center; margin-right:14px; padding:0 6px; box-sizing:border-box; flex-shrink:0;", p.colour)>
+                                    {match p.mark {
+                                        WalletMark::Link => view! {
+                                            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                                                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                                            </svg>
+                                        }
+                                        .into_any(),
+                                        WalletMark::Text(text) => view! {
+                                            <span style="font-size:15px; font-weight:700; line-height:1;">{text}</span>
+                                        }
+                                        .into_any(),
+                                    }}
                                 </span>
                                 <span style="flex:1; font-size:20px; color:#ffffff;">{p.name}</span>
                                 <span style="font-size:19px; color:#0a84ff; font-weight:600;">

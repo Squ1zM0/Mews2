@@ -1,8 +1,8 @@
 //! Mews2 app shell and bottom navbar.
 //!
 //! Clone of the Muse iOS chat screen, capture c1 (Dec 5 2026, Muse v18.3.0,
-//! iPhone 17 Pro). The bottom navbar is a dark pill bar with five icons only,
-//! no labels, in this fixed order: Chat, Feed, Ideas, Goals, Library.
+//! iPhone 17 Pro). The bottom navbar is a dark pill bar with five SVG icons
+//! and text labels, in this fixed order: Chat, Feed, Ideas, Goals, Library.
 //! Chat stays first and cannot be moved or removed. The selected tab gets a
 //! lighter dark pill behind its icon.
 //!

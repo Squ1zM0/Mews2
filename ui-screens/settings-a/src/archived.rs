@@ -1,10 +1,12 @@
 //! Archived chats (c10), Import memory (c11), Download dialog (c12).
 
 use crate::components::*;
+use leptos::ev;
 use leptos::prelude::*;
 
 /// The archived chat titles as captured in c10, in order.
-/// Titles truncate with an ellipsis, exactly as shown on screen.
+/// The titles are recorded as captured (some carry the "…" the capture
+/// itself showed); the list no longer truncates them in CSS (F36).
 pub const ARCHIVED_CHATS: [&str; 12] = [
     "MOTDHVACR backend vs Price Cal",
     "Test character animation with Leo",
@@ -20,12 +22,16 @@ pub const ARCHIVED_CHATS: [&str; 12] = [
     "Pirate Animation Project",
 ];
 
-/// Capture c10: Archived chats. A plain white list, no icons, no dates.
+/// Capture c10: Archived chats. A plain list, no icons, no dates.
+/// Titles wrap and use the available width (F36).
 #[component]
-pub fn ArchivedChats() -> impl IntoView {
+pub fn ArchivedChats(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+) -> impl IntoView {
+    let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
         <div class="screen">
-            <BackHeader title="Archived chats" />
+            <BackHeader title="Archived chats" on_navigate=nav />
             <p class="grey-label">"Archived chats"</p>
             <div class="plain-list">
                 {ARCHIVED_CHATS
@@ -41,10 +47,13 @@ pub fn ArchivedChats() -> impl IntoView {
 
 /// Capture c11: Import memory.
 #[component]
-pub fn ImportMemory() -> impl IntoView {
+pub fn ImportMemory(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+) -> impl IntoView {
+    let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
         <div class="screen">
-            <BackHeader title="Import memory" />
+            <BackHeader title="Import memory" on_navigate=nav />
             <p class="card-body">
                 "Copy this prompt into a chat with your other AI provider, then paste the response below."
             </p>
@@ -73,23 +82,41 @@ pub fn ImportMemory() -> impl IntoView {
     }
 }
 
-/// Capture c12: Download your agent data dialog, over a dimmed
-/// Data controls screen.
+/// Capture c12: Download your agent data dialog (F35). This is ONLY the
+/// dialog, rendered by `DataControls` while triggered; it no longer
+/// renders permanently over the page. Cancel, the backdrop, and Escape
+/// all dismiss it via `on_close`.
 #[component]
-pub fn DownloadDataDialog() -> impl IntoView {
+pub fn DownloadDataDialog(
+    #[prop(optional)] on_close: Option<Callback<()>>,
+) -> impl IntoView {
+    if let Some(cb) = on_close {
+        let handle = window_event_listener(ev::keydown, move |ev| {
+            if ev.key() == "Escape" {
+                cb.run(());
+            }
+        });
+        on_cleanup(move || handle.remove());
+    }
+    let close = on_close.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
-        <div class="screen dimmed-behind">
-            <BackHeader title="Data controls" />
-            <div class="dialog-overlay">
-                <div class="dialog-card" role="dialog" aria-label="Download your agent data">
-                    <h2 class="dialog-heading">"Download your agent data?"</h2>
-                    <p class="card-body">
-                        "This will download a copy of your chats, files and other agent data."
-                    </p>
-                    <div class="dialog-buttons">
-                        <PillButton label="Cancel" kind="grey" />
-                        <PillButton label="Download" kind="grey" />
-                    </div>
+        <div
+            class="dialog-overlay"
+            on:click=move |_| close.run(())
+        >
+            <div
+                class="dialog-card"
+                role="dialog"
+                aria-label="Download your agent data"
+                on:click=move |ev| ev.stop_propagation()
+            >
+                <h2 class="dialog-heading">"Download your agent data?"</h2>
+                <p class="card-body">
+                    "This will download a copy of your chats, files and other agent data."
+                </p>
+                <div class="dialog-buttons">
+                    <PillButton label="Cancel" kind="grey" on_click=close />
+                    <PillButton label="Download" kind="grey" />
                 </div>
             </div>
         </div>

@@ -134,6 +134,93 @@ pub const SAMPLE_BROWSER_TASKS: &[BrowserTaskItem] = &[BrowserTaskItem {
     domain: "motdhvacr.vercel.app",
 }];
 
+/// Renders the stylesheet for the status screen, following the
+/// `TabsStyles` pattern: one inline `<style>` block, so the screen is
+/// self-contained and needs no external CSS file.
+///
+/// The assembled app (`ui/app`) loads only its own `style.css`, which
+/// carries zero `.mews-status` rules; the status rules used to live only
+/// in this crate's standalone-demo `index.html`, so the screen rendered
+/// completely unstyled in the live app (F1: unstyled SVGs and the avatar
+/// placeholder blew up to viewport size and hid all content). These
+/// rules are copied verbatim from that `index.html`, plus scoped base
+/// rules and size caps: every graphic is capped (avatar 150px, badge
+/// 48px, header/tab icons 28px, email icon 96px), the avatar wrap stays
+/// at `z-index: 0`, and the header, name, connected line and body sit
+/// at `z-index: 1` above it, so content renders above the graphics on
+/// all five tabs.
+#[component]
+pub fn StatusStyles() -> impl IntoView {
+    view! {
+        <style>
+            ".mews-status{max-width:480px;margin:0 auto;padding:20px 20px 40px;min-height:100vh;position:relative;isolation:isolate;background:#000;color:#fff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
+            .mews-status *{box-sizing:border-box}
+            .mews-status button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+            .mews-status svg{display:block;max-width:100%;transform:none}
+            .mews-status img{max-width:100%;transform:none}
+            .mews-status-header,.mews-status-name,.mews-status-connected,.mews-status-body{position:relative;z-index:1}
+            .mews-pill{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#1c1c1e;color:#fff;border-radius:999px;padding:12px 20px;font-weight:600}
+            .mews-pill svg{width:20px;height:20px}
+            .mews-toggle{width:52px;height:32px;border-radius:999px;background:#3a3a3c;position:relative;flex:none;transition:background .15s}
+            .mews-toggle.on{background:#0a84ff}
+            .mews-toggle-knob{position:absolute;top:2px;left:2px;width:28px;height:28px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+            .mews-toggle.on .mews-toggle-knob{left:22px}
+            .mews-list-row{display:flex;align-items:flex-start;gap:16px;padding:16px 0}
+            .mews-list-row-icon{flex:none;width:56px;height:56px;border-radius:50%;background:#6b6b78;color:#fff;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700}
+            .mews-list-row-text{display:flex;flex-direction:column;gap:4px;min-width:0}
+            .mews-list-row-title{font-size:19px;font-weight:600;line-height:1.3}
+            .mews-list-row-subtitle{font-size:17px;color:#8e8e93;line-height:1.35}
+            .mews-list-row-meta{font-size:17px;color:#8e8e93}
+            .mews-list-row-chevron{margin-left:auto;font-size:28px;color:#8e8e93;line-height:1}
+            .mews-list-row.danger .mews-list-row-title{color:#ff453a}
+            .mews-card{background:#1c1c1e;border-radius:20px;padding:20px}
+            .mews-tab-pill{display:flex;background:#1c1c1e;border-radius:999px;padding:6px;gap:4px}
+            .mews-tab-pill-button{flex:1;display:flex;align-items:center;justify-content:center;padding:12px 0;border-radius:999px;color:#fff}
+            .mews-tab-pill-button svg{width:28px;height:28px}
+            .mews-tab-pill-button.selected{background:#2c2c2e}
+            .mews-status-header{display:flex;align-items:flex-start;justify-content:space-between}
+            .mews-status-icon-button{width:56px;height:56px;border-radius:50%;background:#1c1c1e;display:flex;align-items:center;justify-content:center}
+            .mews-status-icon-button svg{width:28px;height:28px}
+            .mews-status-avatar-wrap{position:relative;width:150px;height:150px;z-index:0}
+            .mews-status-avatar{width:150px;height:150px;border-radius:50%;object-fit:cover;background:#1c1c1e}
+            .mews-status-avatar-placeholder{display:flex;align-items:center;justify-content:center;font-size:64px;font-weight:700}
+            .mews-status-avatar-badge{position:absolute;right:0;bottom:6px;width:48px;height:48px;border-radius:50%;background:#1c1c1e;border:2px solid #000;display:flex;align-items:center;justify-content:center}
+            .mews-status-avatar-badge svg{width:24px;height:24px}
+            .mews-status-name{text-align:center;font-size:36px;font-weight:700;margin-top:20px}
+            .mews-status-connected{display:flex;align-items:center;justify-content:center;gap:8px;font-size:20px;margin-top:8px;color:#fff}
+            .mews-status-lightning{width:28px;height:28px;border-radius:50%;background:#30d158;color:#000;display:inline-flex;align-items:center;justify-content:center}
+            .mews-status-lightning svg{width:18px;height:18px}
+            .mews-status .mews-tab-pill{margin-top:28px}
+            .mews-status-body{margin-top:28px}
+            .mews-status-section-head{display:flex;align-items:center;justify-content:space-between;width:100%;font-size:22px;font-weight:600;padding:8px 0}
+            .mews-status-section-title{font-size:22px;font-weight:600;margin:24px 0 8px}
+            .mews-status-chevron{font-size:22px;color:#fff}
+            .mews-status-add-button{width:44px;height:44px;border-radius:50%;background:#1c1c1e;font-size:28px;line-height:1}
+            .mews-status-list{display:flex;flex-direction:column}
+            .mews-identity-head{display:flex;justify-content:space-between;align-items:flex-start}
+            .mews-identity-name{font-size:32px;font-weight:700}
+            .mews-identity-vibe{font-size:18px;color:#8e8e93;margin-top:6px}
+            .mews-identity-label{font-size:15px;font-weight:700;letter-spacing:.08em;color:#8e8e93;margin-top:20px}
+            .mews-identity-toggle{flex:none;width:56px;height:56px;border-radius:50%;background:#2c2c2e;position:relative}
+            .mews-identity-toggle::after{content:\"\";position:absolute;inset:0;margin:auto;width:22px;height:22px;border-radius:50%;background:#fff}
+            .mews-identity-edit{width:100%;margin-top:28px;background:#2c2c2e;padding:16px;font-size:18px}
+            .mews-identity-cards{display:flex;gap:16px;margin-top:24px}
+            .mews-identity-card{flex:1;aspect-ratio:1;display:flex;flex-direction:column;padding:20px}
+            .mews-identity-card-soul{background:linear-gradient(135deg,#7b5ea7,#a06bb8 55%,#c07fc0)}
+            .mews-identity-card-memory{background:linear-gradient(135deg,#0a8a3a,#22c55e 55%,#4ade80)}
+            .mews-identity-card-title{font-size:28px;font-weight:800;letter-spacing:.02em}
+            .mews-identity-card-care{font-size:13px;font-weight:700;letter-spacing:.12em;color:rgba(255,255,255,.75);margin-top:6px}
+            .mews-identity-card-foot{margin-top:auto;display:flex;justify-content:space-between;align-items:center;font-size:18px;color:rgba(255,255,255,.85)}
+            .mews-email{display:flex;flex-direction:column;align-items:center;text-align:center;padding-top:25vh}
+            .mews-email-icon svg{width:96px;height:96px}
+            .mews-email-title{font-size:24px;font-weight:700;margin-top:28px}
+            .mews-email-body{font-size:18px;color:#8e8e93;margin-top:10px}
+            .mews-email-create{background:#0a84ff;margin-top:28px;padding:16px 32px;font-size:18px}
+            "
+        </style>
+    }
+}
+
 /// The status screen. `avatar_src` is the avatar image URL; when empty
 /// a placeholder circle is rendered instead. `on_close` and `on_share`
 /// are the X and share button actions.
@@ -146,6 +233,7 @@ pub fn StatusScreen(
     let tab = RwSignal::new(StatusTab::Activity);
     view! {
         <div class="mews-status">
+            <StatusStyles />
             <header class="mews-status-header">
                 <button
                     type="button"

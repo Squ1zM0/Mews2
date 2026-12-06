@@ -84,8 +84,18 @@ impl SettingsBScreen {
 /// one Trunk run. The switcher is scaffolding for verification, not part of
 /// the Muse UI being cloned.
 #[component]
-pub fn SettingsB() -> impl IntoView {
-    let (screen, set_screen) = signal(SettingsBScreen::Redeem);
+pub fn SettingsB(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+    #[prop(optional)] on_close: Option<Callback<()>>,
+    /// Which screen to mount on; defaults to Redeem. The app passes the
+    /// screen a Main row asked for, so rows land on their screen (F33).
+    #[prop(optional)] initial_screen: Option<SettingsBScreen>,
+) -> impl IntoView {
+    // The switcher mounts on `initial_screen` (Redeem by default) on
+    // every remount: nothing persists a previous screen (F41).
+    let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
+    let close = on_close.unwrap_or_else(|| Callback::new(|_| {}));
+    let (screen, set_screen) = signal(initial_screen.unwrap_or(SettingsBScreen::Redeem));
     view! {
         <style>{SETTINGS_B_CSS}</style>
         <nav class="sb-nav" aria-label="Settings batch two screens">
@@ -99,16 +109,16 @@ pub fn SettingsB() -> impl IntoView {
             </For>
         </nav>
         {move || match screen.get() {
-            SettingsBScreen::Redeem => view! { <RedeemScreen /> }.into_any(),
-            SettingsBScreen::Alarms => view! { <AlarmsScreen /> }.into_any(),
-            SettingsBScreen::AppLock => view! { <AppLockScreen /> }.into_any(),
-            SettingsBScreen::VoiceAvatar => view! { <VoiceAvatarScreen /> }.into_any(),
-            SettingsBScreen::VoiceList => view! { <VoiceListScreen /> }.into_any(),
-            SettingsBScreen::Browser => view! { <BrowserScreen /> }.into_any(),
-            SettingsBScreen::Appearance => view! { <AppearanceScreen /> }.into_any(),
-            SettingsBScreen::MessagingChannels => view! { <MessagingChannelsScreen /> }.into_any(),
-            SettingsBScreen::Notifications => view! { <NotificationsScreen /> }.into_any(),
-            SettingsBScreen::Permissions => view! { <PermissionsScreen /> }.into_any(),
+            SettingsBScreen::Redeem => view! { <RedeemScreen on_navigate=nav on_close=close /> }.into_any(),
+            SettingsBScreen::Alarms => view! { <AlarmsScreen on_navigate=nav on_close=close /> }.into_any(),
+            SettingsBScreen::AppLock => view! { <AppLockScreen on_navigate=nav on_close=close /> }.into_any(),
+            SettingsBScreen::VoiceAvatar => view! { <VoiceAvatarScreen on_navigate=nav on_close=close /> }.into_any(),
+            SettingsBScreen::VoiceList => view! { <VoiceListScreen on_navigate=nav on_close=close /> }.into_any(),
+            SettingsBScreen::Browser => view! { <BrowserScreen on_navigate=nav on_close=close /> }.into_any(),
+            SettingsBScreen::Appearance => view! { <AppearanceScreen on_navigate=nav on_close=close /> }.into_any(),
+            SettingsBScreen::MessagingChannels => view! { <MessagingChannelsScreen on_navigate=nav on_close=close /> }.into_any(),
+            SettingsBScreen::Notifications => view! { <NotificationsScreen on_navigate=nav on_close=close /> }.into_any(),
+            SettingsBScreen::Permissions => view! { <PermissionsScreen on_navigate=nav on_close=close /> }.into_any(),
         }}
     }
 }

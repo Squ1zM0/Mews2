@@ -17,11 +17,24 @@ pub const BENEFITS: &[(&str, &str)] = &[
 ];
 
 #[component]
-pub fn upgrade_screen() -> impl IntoView {
+pub fn upgrade_screen(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+    #[prop(optional)] on_close: Option<Callback<()>>,
+) -> impl IntoView {
+    // No close control on this screen; the prop is accepted so the
+    // screen matches the settings-c interface.
+    let _ = on_close;
+    let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
         <div style="background:#000000; min-height:100vh; font-family:-apple-system, sans-serif; display:flex; flex-direction:column;">
             <div style="padding:12px 16px;">
-                <span style="width:44px; height:44px; border-radius:50%; background:#2c2c2e; display:flex; align-items:center; justify-content:center; font-size:26px; color:#ffffff;">"‹"</span>
+                <button
+                    style="width:44px; height:44px; border-radius:50%; background:#2c2c2e; border:none; display:flex; align-items:center; justify-content:center; font-size:26px; color:#ffffff; cursor:pointer;"
+                    aria-label="Back"
+                    on:click=move |_| nav.run("main")
+                >
+                    "‹"
+                </button>
             </div>
             <div style="text-align:center; padding:24px 16px 0 16px;">
                 <div style="font-size:72px; font-weight:800; font-style:italic; color:#0a84ff; line-height:1;">"M"</div>
@@ -44,10 +57,10 @@ pub fn upgrade_screen() -> impl IntoView {
                     })
                     .collect_view()}
             </div>
-            <div style="flex:1;"></div>
-            <div style="padding:0 16px 24px 16px;">
+            <div style="padding:24px 16px 24px 16px;">
                 <p style="text-align:center; font-size:15px; line-height:1.45; color:#8e8e93; margin:0 0 16px 0;">
-                    "By continuing, you agree to the " <span style="color:#0a84ff;">"Terms of Service"</span>
+                    "By continuing, you agree to the" {" "}
+                    <span style="color:#0a84ff;">"Terms of Service"</span>
                     ". Subscription renews until canceled. Prices may include taxes. "
                     <span style="color:#0a84ff;">"Learn more"</span>
                 </p>

@@ -68,10 +68,17 @@ pub const CREDENTIALS: &[Credential] = &[
 ];
 
 #[component]
-pub fn secure_credentials_store() -> impl IntoView {
+pub fn secure_credentials_store(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+    #[prop(optional)] on_close: Option<Callback<()>>,
+) -> impl IntoView {
+    // No close control on this screen; the prop is accepted so the
+    // screen matches the settings-c interface.
+    let _ = on_close;
+    let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
         <div style="background:#000000; min-height:100vh; font-family:-apple-system, sans-serif;">
-            <ScreenHeader title="Secure credentials store" plus=true />
+            <ScreenHeader title="Secure credentials store" plus=true on_navigate=nav />
             <div>
                 {CREDENTIALS
                     .iter()

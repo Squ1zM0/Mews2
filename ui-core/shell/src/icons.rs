@@ -1,9 +1,11 @@
 //! Tab icons for the bottom navbar, drawn as inline SVG.
 //!
-//! Icons only, no labels, matching capture c1: Chat is a rounded speech
-//! bubble, Feed a newspaper, Ideas a lightbulb, Goals a check in a square,
-//! Library four shapes. All icons use `currentColor` so the button color
-//! controls them, and a 24x24 viewBox with a 2px stroke.
+//! Labels are rendered under the icons by the navbar; this module only
+//! draws the glyphs. Chat is a squared speech bubble with a pronounced
+//! bottom-left tail: the round bubble read as a bell at 24px. Feed a
+//! newspaper, Ideas a lightbulb, Goals a check in a square, Library four
+//! shapes. All icons use `currentColor` so the button color controls
+//! them, and a 24x24 viewBox with a 2px stroke.
 
 use leptos::prelude::*;
 
@@ -21,8 +23,8 @@ impl Tab {
     /// All tabs, in navbar order.
     pub const ALL: [Tab; 5] = [Tab::Chat, Tab::Feed, Tab::Ideas, Tab::Goals, Tab::Library];
 
-    /// Accessible label for the tab button. The navbar shows icons only, so
-    /// the label lives on `aria-label`, never as visible text.
+    /// Label for the tab button. The navbar shows it as visible text
+    /// under the icon (F3) and also sets it as `aria-label`.
     pub fn label(self) -> &'static str {
         match self {
             Tab::Chat => "Chat",
@@ -39,8 +41,10 @@ impl Tab {
 pub fn TabIcon(tab: Tab) -> impl IntoView {
     match tab {
         Tab::Chat => view! {
+            // Squared speech bubble with a pronounced bottom-left tail:
+            // reads as a speech bubble, not a bell, at 24px (F6).
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
             </svg>
         }
         .into_any(),
