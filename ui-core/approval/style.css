@@ -86,6 +86,28 @@ body {
   border-radius: 24px;
   padding: 22px 20px;
   color: #fff;
+  /* Fix pass 9 (Dec 6, 2026): the leave animation. Once decided the
+     card gains .approval-leaving and fades, slides up a little, and
+     collapses over ~250ms; the caller removes it from the view after
+     that. Flat solid style, no bounce, no glass. */
+  overflow: hidden;
+  max-height: 720px;
+  transition:
+    opacity 250ms ease,
+    transform 250ms ease,
+    max-height 250ms ease,
+    margin 250ms ease,
+    padding 250ms ease;
+}
+
+.approval-card.approval-leaving {
+  opacity: 0;
+  transform: translateY(-8px);
+  max-height: 0;
+  margin-top: 0;
+  margin-bottom: 0;
+  padding-top: 0;
+  padding-bottom: 0;
 }
 
 .approval-heading-row {

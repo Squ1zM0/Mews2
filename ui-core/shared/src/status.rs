@@ -236,8 +236,15 @@ pub fn StatusScreen(
     #[prop(default = "")] avatar_src: &'static str,
     #[prop(optional)] on_close: Option<Callback<()>>,
     #[prop(optional)] on_share: Option<Callback<()>>,
+    /// Approvals history rows. When the caller passes a signal (the
+    /// assembled app does), the Approvals tab reads it live, so a
+    /// decision made on the chat approval card appears in history.
+    /// When absent (standalone demo), it seeds from SAMPLE_APPROVALS.
+    #[prop(optional)] approvals: Option<RwSignal<Vec<ApprovalItem>>>,
 ) -> impl IntoView {
     let tab = RwSignal::new(StatusTab::Activity);
+    let approvals =
+        approvals.unwrap_or_else(|| RwSignal::new(SAMPLE_APPROVALS.to_vec()));
     view! {
         <div class="mews-status">
             <StatusStyles />
@@ -284,7 +291,7 @@ pub fn StatusScreen(
             <div class="mews-status-body">
                 {move || match tab.get() {
                     StatusTab::Activity => view! { <ActivityTab /> }.into_any(),
-                    StatusTab::Approvals => view! { <ApprovalsTab /> }.into_any(),
+                    StatusTab::Approvals => view! { <ApprovalsTab approvals=approvals /> }.into_any(),
                     StatusTab::BrowserTasks => view! { <BrowserTasksTab /> }.into_any(),
                     StatusTab::Identity => view! { <IdentityTab /> }.into_any(),
                     StatusTab::Email => view! { <EmailTab /> }.into_any(),
@@ -326,13 +333,15 @@ fn ActivityTab() -> impl IntoView {
 }
 
 /// Approvals tab (c41): history of past decisions, outcome and age.
+/// Reads the rows live from the signal, newest first, so a decision
+/// made in chat shows up here without a reload.
 #[component]
-fn ApprovalsTab() -> impl IntoView {
+fn ApprovalsTab(approvals: RwSignal<Vec<ApprovalItem>>) -> impl IntoView {
     view! {
         <section aria-label="Approvals history">
             <h2 class="mews-status-section-title">"Approvals history"</h2>
             <div class="mews-status-list">
-                {SAMPLE_APPROVALS.iter().map(|item| {
+                {move || approvals.get().into_iter().map(|item| {
                     let icon = match item.icon {
                         ApprovalIcon::Space => "S".to_string(),
                         ApprovalIcon::Browser => "\u{1f310}".to_string(),

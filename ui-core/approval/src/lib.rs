@@ -16,8 +16,11 @@
 //! - The approval is the explicit-permission gate: nothing consequential
 //!   happens until the user says yes. A decision is recorded with its
 //!   outcome (see capture c41, approvals history) and is final for that
-//!   request: once decided, the buttons go dead and the card shows the
-//!   outcome instead of asking again.
+//!   request. Fix pass 9 (Freddy's word, Dec 6, 2026): after a decision
+//!   the card does not sit there showing the outcome, it animates out
+//!   (fade plus a slight slide and collapse, ~250ms) and is removed from
+//!   the chat view; the decision is recorded in approvals history first,
+//!   by the caller, through `on_decide`.
 
 pub mod share;
 
@@ -152,8 +155,12 @@ pub fn NeedsApprovalLink(
 ///
 /// Layout, top to bottom: heading row (share icon left, heading right),
 /// warning body, grey detail box, full-width blue Allow pill, dark grey
-/// Deny pill below it. After a decision the buttons disable and the card
-/// shows the outcome, because a decided request is history, not a question.
+/// Deny pill below it. After a decision the buttons disable, the card
+/// shows the outcome briefly, and it animates out: the section gains the
+/// `approval-leaving` class, which fades it, slides it up a little, and
+/// collapses it over ~250ms, and the caller then removes it from the
+/// view. A decided request is history, not a question, so it does not
+/// stay in the chat.
 #[component]
 pub fn ApprovalCard(
     request: ApprovalRequest,
@@ -184,6 +191,7 @@ pub fn ApprovalCard(
         <section
             class="approval-card"
             class:approval-decided=move || decision.get() != ApprovalDecision::Pending
+            class:approval-leaving=move || decision.get() != ApprovalDecision::Pending
             role="group"
             aria-label="Approval request"
         >

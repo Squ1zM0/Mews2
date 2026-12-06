@@ -11,7 +11,9 @@
 //! because the integration brief forbids rewriting the original crates.
 //!
 //! Screens mounted, all from the Dec 5, 2026 micro-builders:
-//! - Chat tab: approval card (c47 request, pending) above the chat view.
+//! - Chat tab: approval card (c47 request, pending) above the chat view;
+//!   after Allow or Deny it animates out over ~250ms and leaves, and the
+//!   decision is recorded in the live Approvals history (fix pass 9).
 //! - Feed tab: FeedScreen. Ideas tab: IdeasTab. Goals tab: GoalsTab.
 //!   Library tab: LibraryTab.
 //! - Status screen (tap-avatar destination, c40-c44) and Settings (all
@@ -23,8 +25,13 @@
 //!   callbacks the screen crates do not expose yet; wiring them is
 //!   follow-up work, not a rewrite of the screen crates.
 
+use std::time::Duration;
+
+use leptos::leptos_dom::helpers::set_timeout_with_handle;
 use leptos::prelude::*;
-use mews2_approval_card::{share::share_space_request, ApprovalCard, NeedsApprovalLink};
+use mews2_approval_card::{
+    share::share_space_request, ApprovalCard, ApprovalDecision, NeedsApprovalLink,
+};
 use mews2_chat_ui::ChatView;
 use mews2_feed_panel::FeedScreen;
 use mews2_settings_a::{
@@ -35,7 +42,7 @@ use mews2_settings_a::{
     SettingsBatchOne,
 };
 use mews2_settings_b::{SettingsB, SettingsBScreen};
-use mews2_shared::StatusScreen;
+use mews2_shared::{ApprovalIcon, ApprovalItem, StatusScreen, SAMPLE_APPROVALS};
 use mews2_shell::{BottomNavbar, Tab};
 use mews2_tabs::{GoalsTab, IdeasTab, LibraryTab};
 use settings_c::{
@@ -161,6 +168,45 @@ pub fn Mews2App() -> impl IntoView {
     let settings_c_screen = RwSignal::new(SettingsCScreen::Connectors);
     // Which settings-b screen a Main row asked for; SettingsB mounts on it.
     let settings_b_screen = RwSignal::new(SettingsBScreen::Redeem);
+    // Fix pass 9 (Dec 6, 2026): the chat approval card's dismiss state.
+    // `approvals` is the live Approvals history the Status screen reads:
+    // a decision on the card is recorded here first, newest row on top,
+    // so the record survives the card leaving. `approval_visible` gates
+    // the card and its "Needs approval" link in the chat view.
+    let approvals = RwSignal::new(SAMPLE_APPROVALS.to_vec());
+    let approval_visible = RwSignal::new(true);
+    let on_approval_decide = Callback::new(move |decision: ApprovalDecision| {
+        // Record first, before the card leaves. Allow and Deny both get
+        // a history row; the outcome wording matches the c41 rows.
+        let outcome = match decision {
+            ApprovalDecision::Allowed => "Approved sharing",
+            ApprovalDecision::Denied => "Declined",
+            ApprovalDecision::Pending => return,
+        };
+        approvals.update(|rows| {
+            rows.insert(
+                0,
+                ApprovalItem {
+                    icon: ApprovalIcon::Space,
+                    title: "Share \u{201c}Two Story House Framing Model\u{201d}?",
+                    body: "This shares the approved version using the access shown below. Later code changes req\u{2026}",
+                    outcome,
+                    age: "Just now",
+                },
+            );
+        });
+        // Then let the card's 250ms leave animation play before removing
+        // it from the chat view. If the timer cannot be set, remove it
+        // at once rather than leaving a decided card stuck on screen.
+        if set_timeout_with_handle(
+            move || approval_visible.set(false),
+            Duration::from_millis(250),
+        )
+        .is_err()
+        {
+            approval_visible.set(false);
+        }
+    });
     let on_select = Callback::new(move |tab: Tab| {
         active.set(tab);
         go_to(screen, prev, Screen::from(tab));
@@ -322,11 +368,26 @@ pub fn Mews2App() -> impl IntoView {
                 </nav>
                 {move || match screen.get() {
                     Screen::Chat => view! {
-                        <NeedsApprovalLink />
-                        <ApprovalCard request=share_space_request(
-                            "Two Story House Framing Model",
-                            "two-story-house-framing-model",
-                        ) />
+                        // Fix pass 9: the card and its link leave the chat
+                        // view once decided (after the 250ms leave
+                        // animation), so the chat returns to its normal
+                        // state with the composer visible.
+                        {move || {
+                            if approval_visible.get() {
+                                Some(view! {
+                                    <NeedsApprovalLink />
+                                    <ApprovalCard
+                                        request=share_space_request(
+                                            "Two Story House Framing Model",
+                                            "two-story-house-framing-model",
+                                        )
+                                        on_decide=on_approval_decide
+                                    />
+                                })
+                            } else {
+                                None
+                            }
+                        }}
                         <ChatView />
                     }
                     .into_any(),
@@ -334,7 +395,7 @@ pub fn Mews2App() -> impl IntoView {
                     Screen::Ideas => view! { <IdeasTab on_navigate=navigate_drawer /> }.into_any(),
                     Screen::Goals => view! { <GoalsTab on_navigate=navigate_drawer /> }.into_any(),
                     Screen::Library => view! { <LibraryTab on_navigate=navigate_drawer /> }.into_any(),
-                    Screen::Status => view! { <StatusScreen on_close=close_status /> }.into_any(),
+                    Screen::Status => view! { <StatusScreen on_close=close_status approvals=approvals /> }.into_any(),
                     Screen::Settings => view! {
                         <nav class="mews2-assembly-nav" aria-label="Settings batches">
                             <button
