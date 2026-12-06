@@ -30,6 +30,10 @@ html, body {
   position: relative;
   display: flex;
   flex-direction: column;
+  /* Fix pass 11 (Dec 6, 2026): 100vh fallback for webviews that do
+     not know dvh yet; 100dvh wins where supported. Standalone demo
+     only; the assembled app overrides the height (see FP8). */
+  height: 100vh;
   height: 100dvh;
   max-width: 430px;
   margin: 0 auto;

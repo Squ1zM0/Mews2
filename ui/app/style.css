@@ -24,6 +24,11 @@
   .mews2-shell {
     display: flex;
     flex-direction: column;
+    /* Fix pass 11 (Dec 6, 2026): 100vh fallback for webviews that do
+       not know dvh yet; 100dvh wins where supported. The shell fills
+       the viewport (verified: the nav pill sits at the bottom of the
+       phone sheet, so dvh itself was never the defect). */
+    height: 100vh;
     height: 100dvh;
     width: 100%;
     background: var(--mews2-bg);
@@ -32,10 +37,20 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
-    /* F2: scroll content must end ABOVE the bottom nav pill. Pill is
-       ~67px tall (labelled buttons) + 12px bottom margin, so 96px clears
-       it with room to spare on every long page. */
-    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+    /* Fix pass 11 (Dec 6, 2026): NO bottom padding. The F2-era
+       padding-bottom (96px + safe-area) cleared a bottom nav that was
+       a fixed overlay; the navbar is now an in-flow flex child of the
+       shell, so nothing overlays the content and the padding was pure
+       dead space. Worse, it shrank the box the FP8 content column
+       measures its min-height: 100% against, so the chat column (and
+       the composer pinned at its bottom) ended 96px above the navbar
+       and the message list lost 96px of height: on Freddy's phone the
+       composer sat ~108 CSS px above the nav pill with the second
+       bubble clipped at its top edge. Reproduced headlessly before
+       the fix (gap 108px); 0 after. Long pages need no clearance
+       either: they end at the content-area bottom, directly above
+       the in-flow navbar. */
+    padding-bottom: 0;
   }
   /* F19: ONE content-width policy on wide viewports — a centred column
      matching Chat's column width, measured from ui-core/chat/style.css:
@@ -1070,7 +1085,19 @@ body {
   z-index: 5;
 }
 
-/* --- fix pass 8: bottom-bar overlaps (Dec 6, 2026) --- */
+/* --- fix pass 11: full-height chat, no dead gap (Dec 6, 2026) --- */
+/* FP11: the composer-wrap's bottom padding carried
+   env(safe-area-inset-bottom) on top of its 12px. In the assembled app
+   the bottom navbar already carries the safe area in its own bottom
+   margin, so the composer counted it twice and floated one safe-area
+   above the nav in real Safari (0 in the in-app sheet, ~34px in
+   Safari proper). The navbar is the one element at the screen bottom,
+   so it alone owns the safe area; the composer keeps its 12px of
+   spacing and sits directly above the nav. The standalone chat demo
+   keeps its own rule in ui-core/chat/style.css (no navbar there). */
+.mews-composer-wrap {
+  padding-bottom: 12px;
+}
 /* FP8-3: the chat column claimed a full viewport height (100dvh) while
    it renders inside the shell content area, which is a viewport minus
    the bottom navbar, so the composer (and the quick-reply chips above
