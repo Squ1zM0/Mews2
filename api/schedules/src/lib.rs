@@ -14,7 +14,7 @@
 //!   occurrence after re-enable: no immediate fire, no backfill.
 //! - A runonce stopped mid-run is consumed and cannot resume.
 
-use chrono::{DateTime, Datelike, Duration, Timelike, Utc};
+use time::{format_description::well_known::Rfc3339, Duration, OffsetDateTime};
 use http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -32,8 +32,8 @@ pub struct Schedule {
     pub schedule: String,
     pub body: String,
     pub enabled: bool,
-    pub next_run_at: Option<DateTime<Utc>>,
-    pub last_run_at: Option<DateTime<Utc>>,
+    pub next_run_at: Option<OffsetDateTime>,
+    pub last_run_at: Option<OffsetDateTime>,
     pub last_status: Option<String>,
     pub error_text: Option<String>,
 }
@@ -52,8 +52,8 @@ pub struct CreateSchedule {
 pub struct ScheduleRun {
     pub id: uuid::Uuid,
     pub schedule_id: uuid::Uuid,
-    pub started_at: DateTime<Utc>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub started_at: OffsetDateTime,
+    pub finished_at: Option<OffsetDateTime>,
     pub status: String, // pending | running | completed | cancelled | failed
     pub result: Option<String>,
 }
@@ -264,7 +264,7 @@ pub async fn running_run(
 /// Compute the next occurrence strictly after `from`.
 /// Returns None when the schedule text cannot be parsed, or when a runonce
 /// schedule has already fired (it has no next occurrence).
-pub fn next_occurrence(schedule: &str, kind: &str, from: DateTime<Utc>) -> Option<DateTime<Utc>> {
+pub fn next_occurrence(schedule: &str, kind: &str, from: OffsetDateTime) -> Option<OffsetDateTime> {
     let text = schedule.trim();
     if let Some(interval) = text.strip_prefix("every ") {
         return next_interval(interval.trim(), from);
@@ -272,7 +272,7 @@ pub fn next_occurrence(schedule: &str, kind: &str, from: DateTime<Utc>) -> Optio
     // A runonce schedule is a single ISO timestamp: it fires once, then it
     // is consumed. If that time is in the past, there is no next occurrence.
     if kind == "runonce" || looks_like_timestamp(text) {
-        let when: DateTime<Utc> = text.parse().ok()?;
+        let when = OffsetDateTime::parse(text, &Rfc3339).ok()?;
         return if when > from { Some(when) } else { None };
     }
     next_cron(text, from)
@@ -282,7 +282,7 @@ fn looks_like_timestamp(text: &str) -> bool {
     text.contains('T') && text.len() >= 20
 }
 
-fn next_interval(text: &str, from: DateTime<Utc>) -> Option<DateTime<Utc>> {
+fn next_interval(text: &str, from: OffsetDateTime) -> Option<OffsetDateTime> {
     let (num, unit) = text.split_at(text.len().saturating_sub(1));
     let n: i64 = num.trim().parse().ok()?;
     if n <= 0 {
@@ -303,7 +303,7 @@ fn next_interval(text: &str, from: DateTime<Utc>) -> Option<DateTime<Utc>> {
 /// Day-of-month and day-of-week both use AND semantics when both are
 /// restricted (the simple, documented reading; full cron OR semantics
 /// are out of scope for Phase 1).
-fn next_cron(expr: &str, from: DateTime<Utc>) -> Option<DateTime<Utc>> {
+fn next_cron(expr: &str, from: OffsetDateTime) -> Option<OffsetDateTime> {
     let fields: Vec<&str> = expr.split_whitespace().collect();
     if fields.len() != 5 {
         return None;
@@ -316,13 +316,13 @@ fn next_cron(expr: &str, from: DateTime<Utc>) -> Option<DateTime<Utc>> {
 
     // Search minute by minute, at most one year out. Strictly after `from`.
     let mut t = from + Duration::minutes(1);
-    t = t.with_second(0).unwrap().with_nanosecond(0).unwrap();
+    t = t.replace_second(0).ok()?.replace_nanosecond(0).ok()?;
     for _ in 0..527_040 {
-        let weekday = t.weekday().num_days_from_sunday();
+        let weekday = t.weekday().number_days_from_sunday();
         if minutes.contains(&(t.minute() as i64))
             && hours.contains(&(t.hour() as i64))
             && dom.contains(&(t.day() as i64))
-            && months.contains(&(t.month() as i64))
+            && months.contains(&(u8::from(t.month()) as i64))
             && dow.contains(&(weekday as i64))
         {
             return Some(t);
@@ -389,8 +389,8 @@ pub async fn notify_owner(sb: &Supabase, jwt: &str, run: &ScheduleRun, schedule_
 mod tests {
     use super::*;
 
-    fn t(s: &str) -> DateTime<Utc> {
-        s.parse().unwrap()
+    fn t(s: &str) -> OffsetDateTime {
+        OffsetDateTime::parse(s, &Rfc3339).unwrap()
     }
 
     #[test]

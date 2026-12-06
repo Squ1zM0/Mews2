@@ -27,7 +27,7 @@ fn query_param(req: &Request, key: &str) -> Option<String> {
         })
 }
 
-async fn handler(mut req: Request) -> Result<Response<ResponseBody>, Error> {
+pub async fn handler(mut req: Request) -> Result<Response<ResponseBody>, Error> {
     let result = handle(&mut req).await;
     match result {
         Ok(resp) => Ok(resp),

@@ -24,7 +24,7 @@ use uuid::Uuid;
 use http::StatusCode;
 use vercel_runtime::{run, service_fn, Error, Request, Response, ResponseBody};
 
-async fn handler(mut req: Request) -> Result<Response<ResponseBody>, Error> {
+pub async fn handler(mut req: Request) -> Result<Response<ResponseBody>, Error> {
     let result = handle(&mut req).await;
     match result {
         Ok(resp) => Ok(resp),

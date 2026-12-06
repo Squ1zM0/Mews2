@@ -6,12 +6,12 @@
 //! API layer never executes the body itself, so a run started here can
 //! still be stopped with POST /api/schedules/{id}/stop.
 
-use chrono::Utc;
+use time::OffsetDateTime;
 use mews2_schedules::{error, get_schedule, json, path_id, require_auth, ScheduleRun};
 use http::StatusCode;
 use vercel_runtime::{run, service_fn, Error, Request, Response, ResponseBody};
 
-async fn handler(req: Request) -> Result<Response<ResponseBody>, Error> {
+pub async fn handler(req: Request) -> Result<Response<ResponseBody>, Error> {
     let (sb, user_id, jwt) = match require_auth(&req).await {
         Ok(v) => v,
         Err(resp) => return Ok(resp),
@@ -31,7 +31,7 @@ async fn handler(req: Request) -> Result<Response<ResponseBody>, Error> {
         );
     }
 
-    let now = Utc::now();
+    let now = OffsetDateTime::now_utc();
     let resp = sb
         .rest(reqwest::Method::POST, "schedule_runs", &jwt)
         .header("Prefer", "return=representation")

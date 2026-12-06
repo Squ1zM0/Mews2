@@ -7,7 +7,7 @@
 //! consumed: enabled=false and next_run_at=null. A recurring schedule keeps
 //! its enabled state and its next run.
 
-use chrono::Utc;
+use time::OffsetDateTime;
 use mews2_schedules::{
     error, get_schedule, json, notify_owner, path_id, require_auth, running_run, Schedule,
     STOPPED_BY_USER,
@@ -16,7 +16,7 @@ use serde_json::Value;
 use http::StatusCode;
 use vercel_runtime::{run, service_fn, Error, Request, Response, ResponseBody};
 
-async fn handler(req: Request) -> Result<Response<ResponseBody>, Error> {
+pub async fn handler(req: Request) -> Result<Response<ResponseBody>, Error> {
     let (sb, user_id, jwt) = match require_auth(&req).await {
         Ok(v) => v,
         Err(resp) => return Ok(resp),
@@ -40,7 +40,7 @@ async fn handler(req: Request) -> Result<Response<ResponseBody>, Error> {
         }
     };
 
-    let now = Utc::now();
+    let now = OffsetDateTime::now_utc();
 
     // 1. Cancel the live run. This is the stop token taking effect.
     let resp = sb

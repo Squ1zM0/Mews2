@@ -12,7 +12,7 @@ use mews2_approvals::auth::require_session;
 use mews2_approvals::store::{is_expired, Store};
 use mews2_approvals::types::ApprovalStatus;
 use mews2_approvals::{error, ok};
-use chrono::Utc;
+use time::OffsetDateTime;
 use serde_json::json;
 use vercel_runtime::{run, service_fn, Error, Request};
 
@@ -28,7 +28,7 @@ fn query_param(req: &Request, name: &str) -> Option<String> {
     })
 }
 
-async fn handler(req: Request) -> Result<Response<serde_json::Value>, Error> {
+pub async fn handler(req: Request) -> Result<Response<serde_json::Value>, Error> {
     if req.method().as_str() != "GET" {
         return error(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
     }
@@ -54,7 +54,7 @@ async fn handler(req: Request) -> Result<Response<serde_json::Value>, Error> {
     };
 
     // Lazy timeout: pending approvals past expires_at become timed_out.
-    let now = Utc::now();
+    let now = OffsetDateTime::now_utc();
     for a in &mut approvals {
         if is_expired(a, now) {
             if let Ok(updated) = store.mark_timed_out(&a.id).await {
@@ -89,7 +89,7 @@ async fn handler(req: Request) -> Result<Response<serde_json::Value>, Error> {
         .map(|a| {
             let age_seconds = a
                 .created_at
-                .map(|c| (now - c).num_seconds())
+                .map(|c| (now - c).whole_seconds())
                 .unwrap_or(0);
             json!({
                 "id": a.id,

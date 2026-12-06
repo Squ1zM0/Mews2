@@ -26,7 +26,7 @@ fn query_param(req: &Request, name: &str) -> Option<String> {
     })
 }
 
-async fn handler(req: Request) -> Result<Response<serde_json::Value>, Error> {
+pub async fn handler(req: Request) -> Result<Response<serde_json::Value>, Error> {
     if req.method().as_str() != "GET" {
         return error(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
     }

@@ -2,7 +2,7 @@
 //! Field names match the `approvals` and `schedule_runs` tables in
 //! MASTER.xml data_model.
 
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use serde::{Deserialize, Serialize};
 
 /// Approval status. `timed_out` is a real terminal state, never a denial.
@@ -26,13 +26,13 @@ pub struct Approval {
     #[serde(default)]
     pub scope: Option<String>,
     #[serde(default)]
-    pub decided_at: Option<DateTime<Utc>>,
+    pub decided_at: Option<OffsetDateTime>,
     #[serde(default)]
     pub decided_by: Option<String>,
     #[serde(default)]
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<OffsetDateTime>,
     #[serde(default)]
-    pub created_at: Option<DateTime<Utc>>,
+    pub created_at: Option<OffsetDateTime>,
 }
 
 /// The decision a user makes on a pending approval.
@@ -56,7 +56,7 @@ pub struct ActivityEntry {
     pub title: String,
     pub detail: String,
     pub status: String,
-    pub at: DateTime<Utc>,
+    pub at: OffsetDateTime,
 }
 
 /// A schedule run row, as read back from PostgREST, used by /api/activity.
@@ -67,9 +67,9 @@ pub struct ScheduleRunRow {
     #[serde(default)]
     pub status: String,
     #[serde(default)]
-    pub started_at: Option<DateTime<Utc>>,
+    pub started_at: Option<OffsetDateTime>,
     #[serde(default)]
-    pub finished_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<OffsetDateTime>,
     #[serde(default)]
     pub result_summary: Option<String>,
     /// Filled in by the store from the schedules table; not a DB column.

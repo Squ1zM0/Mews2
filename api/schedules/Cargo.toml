@@ -6,30 +6,6 @@ edition = "2021"
 # One binary per Vercel Function. Each file in src/bin maps to one route in
 # api_surface: GET /api/schedules, POST /api/schedules, and the four
 # POST /api/schedules/{id}/... actions.
-[[bin]]
-name = "schedules-list"
-path = "src/bin/schedules_list.rs"
-
-[[bin]]
-name = "schedules-create"
-path = "src/bin/schedules_create.rs"
-
-[[bin]]
-name = "schedules-enable"
-path = "src/bin/schedules_enable.rs"
-
-[[bin]]
-name = "schedules-disable"
-path = "src/bin/schedules_disable.rs"
-
-[[bin]]
-name = "schedules-stop"
-path = "src/bin/schedules_stop.rs"
-
-[[bin]]
-name = "schedules-run"
-path = "src/bin/schedules_run.rs"
-
 [lib]
 name = "mews2_schedules"
 path = "src/lib.rs"
@@ -41,9 +17,9 @@ vercel_runtime = "2"
 # http-body-util's BodyExt. Both crates are already transitive deps.
 http = "1"
 http-body-util = "0.1"
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1.51.6", features = ["macros", "rt-multi-thread"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 uuid = { version = "1", features = ["v4", "serde"] }
-chrono = { version = "0.4", features = ["serde"] }
+time = { version = "0.3.55", features = ["serde", "formatting", "parsing"] }

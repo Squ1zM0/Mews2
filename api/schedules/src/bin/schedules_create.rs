@@ -3,7 +3,7 @@
 //! The next run is computed strictly after now, so a schedule never fires
 //! immediately on creation and never backfills.
 
-use chrono::Utc;
+use time::OffsetDateTime;
 use http::StatusCode;
 use http_body_util::BodyExt;
 use mews2_schedules::{error, json, next_occurrence, require_auth, CreateSchedule, Schedule};
@@ -12,7 +12,7 @@ use vercel_runtime::{run, service_fn, Error, Request, Response, ResponseBody};
 
 const KINDS: [&str; 4] = ["cron", "hook", "reminder", "runonce"];
 
-async fn handler(req: Request) -> Result<Response<ResponseBody>, Error> {
+pub async fn handler(req: Request) -> Result<Response<ResponseBody>, Error> {
     let (sb, user_id, jwt) = match require_auth(&req).await {
         Ok(v) => v,
         Err(resp) => return Ok(resp),
@@ -51,7 +51,7 @@ async fn handler(req: Request) -> Result<Response<ResponseBody>, Error> {
         return error(StatusCode::BAD_REQUEST, "body must not be empty");
     }
 
-    let now = Utc::now();
+    let now = OffsetDateTime::now_utc();
     let next = next_occurrence(&input.schedule, &input.kind, now);
     if next.is_none() && input.kind != "runonce" {
         return error(

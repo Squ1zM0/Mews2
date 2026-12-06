@@ -26,6 +26,7 @@ use hyper::body::Frame;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use vercel_runtime::{run, service_fn, Error, Request, Response, ResponseBody};
+use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 #[derive(Debug, Deserialize)]
 struct ChatRequest {
@@ -116,7 +117,7 @@ async fn handle(req: Request) -> Result<Response<ResponseBody>, ApiError> {
         "chats",
         "id",
         &chat.id,
-        &serde_json::json!({"last_message_at": chrono::Utc::now().to_rfc3339()}),
+        &serde_json::json!({"last_message_at": OffsetDateTime::now_utc().format(&Rfc3339).unwrap_or_default()}),
     )
     .await?;
 

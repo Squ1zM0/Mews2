@@ -12,9 +12,9 @@ mews2_vision = { path = "../vision" }
 mews2_embed = { path = "../embed" }
 mews2_limiter = { path = "../limiter" }
 mews2_stop = { path = "../stop" }
-futures-util = "0.3"
+futures-util = "0.3.2"
 thiserror = "2"
-tokio = { version = "1", features = ["rt", "macros"] }
+tokio = { version = "1.51.6", features = ["rt", "macros"] }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1.51.6", features = ["rt-multi-thread", "macros"] }

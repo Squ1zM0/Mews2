@@ -3,13 +3,13 @@
 //! occurrence after re-enable: no immediate fire, no backfill, same id and
 //! schedule. A runonce stopped mid-run is consumed and cannot resume.
 
-use chrono::Utc;
+use time::OffsetDateTime;
 use mews2_schedules::{error, get_schedule, json, next_occurrence, path_id, require_auth, Schedule};
 use serde_json::Value;
 use http::StatusCode;
 use vercel_runtime::{run, service_fn, Error, Request, Response, ResponseBody};
 
-async fn handler(req: Request) -> Result<Response<ResponseBody>, Error> {
+pub async fn handler(req: Request) -> Result<Response<ResponseBody>, Error> {
     let (sb, user_id, jwt) = match require_auth(&req).await {
         Ok(v) => v,
         Err(resp) => return Ok(resp),
@@ -29,7 +29,7 @@ async fn handler(req: Request) -> Result<Response<ResponseBody>, Error> {
         );
     }
 
-    let now = Utc::now();
+    let now = OffsetDateTime::now_utc();
     let next = next_occurrence(&schedule.schedule, &schedule.kind, now);
     if schedule.kind == "runonce" && next.is_none() {
         // A runonce stopped mid-run (or whose time has passed) is consumed.

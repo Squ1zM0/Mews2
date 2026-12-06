@@ -44,3 +44,7 @@ toolchain-dl/
 
 # Vercel
 .vercel
+
+# Node modules and private keys - never commit these
+node_modules/
+*.pem

@@ -21,6 +21,7 @@
 //! looks like success.
 
 use crate::errors::ApiError;
+use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use crate::supabase::Supabase;
 use mews2_stop::{StopToken, StopTokenSnapshot, TerminalState, STOP_REASON_USER_REQUEST};
 
@@ -80,8 +81,8 @@ async fn load_token(
     let stopped_at_unix = row
         .get("stopped_at")
         .and_then(|v| v.as_str())
-        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-        .map(|dt| dt.timestamp() as u64);
+        .and_then(|s| OffsetDateTime::parse(s, &Rfc3339).ok())
+        .map(|dt| dt.unix_timestamp() as u64);
     let reason = row
         .get("reason")
         .and_then(|v| v.as_str())

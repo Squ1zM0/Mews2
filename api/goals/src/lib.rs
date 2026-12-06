@@ -14,7 +14,7 @@
 //!   `completed_at`, reopening clears it. Nothing is deleted by completing.
 
 use bytes::Bytes;
-use chrono::{DateTime, Utc};
+use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use http_body_util::BodyExt;
 use serde::{Deserialize, Serialize};
 use vercel_runtime::{Request, Response, ResponseBody};
@@ -30,8 +30,8 @@ pub struct Goal {
     pub description: Option<String>,
     pub status: GoalStatus,
     pub parent_goal_id: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub completed_at: Option<DateTime<Utc>>,
+    pub created_at: OffsetDateTime,
+    pub completed_at: Option<OffsetDateTime>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub entries: Vec<GoalEntry>,
 }
@@ -42,7 +42,7 @@ pub struct GoalEntry {
     pub id: String,
     pub goal_id: String,
     pub entry: String,
-    pub created_at: DateTime<Utc>,
+    pub created_at: OffsetDateTime,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -428,7 +428,7 @@ impl Supabase {
         let (status, completed_at) = if reopen {
             ("tracking", serde_json::Value::Null)
         } else {
-            ("completed", serde_json::json!(Utc::now().to_rfc3339()))
+            ("completed", serde_json::json!(OffsetDateTime::now_utc().format(&Rfc3339).unwrap_or_default()))
         };
         if goal.status.as_str() == status {
             // Already in the requested state: idempotent, return as-is.

@@ -1,20 +1,30 @@
-# Mews2 — Cargo workspace (virtual)
+# Mews2 — Cargo workspace with a root API package.
 # Phase 1, assembled Dec 5, 2026 from the 28 micro-builder crates in
 # workspace/mews2/build/. Rust only, no React. See REPO-LAYOUT.md for
-# how this tree maps to the MASTER.xml build plan and for the two
-# deliberate deviations from the A1/A2 scaffolds (web/ and api/).
+# how this tree maps to the MASTER.xml build plan.
 #
-# Members are the real crates. The API crates each declare one [[bin]]
-# per Vercel Function route in their own Cargo.toml (one handler per
-# file, vercel_runtime v2, tokio, stateless); the root stays virtual so
-# no handler is duplicated between a crate bin and a top-level api/ file.
-# The top-level api/ -> Vercel route mapping is a deploy-time step, see
-# REPO-LAYOUT.md ("Vercel function mapping, open item").
+# API shape (fixed Dec 5, 2026, fix pass 1): Vercel's Rust runtime turns
+# every top-level `api/*.rs` file into a Serverless Function, and the
+# Hobby plan allows at most 12 functions per deployment while the API
+# surface has 32 routes. The whole API therefore ships as ONE function,
+# the catch-all dispatcher `api/[...route].rs` (declared as the root
+# package's [[bin]] below), which includes the per-route handler sources
+# as modules and dispatches on the request path. The API crates each
+# keep their handler sources (one file per route) and their lib with
+# the shared helpers; they no longer declare [[bin]]s of their own, so
+# the dispatcher is the single entrypoint and nothing is compiled twice.
+
+[package]
+name = "mews2-api"
+version = "0.1.0"
+edition = "2021"
 
 [workspace]
 resolver = "2"
 members = [
-    # API: one crate per route group, one [[bin]] per route (D1-D7).
+    # API: one crate per route group; handler sources live in each
+    # crate (one file per route, D1-D7) and are included by the root
+    # dispatcher bin, which is the only [[bin]] in the workspace.
     "api/approvals",
     "api/chat",
     "api/feed",
@@ -51,9 +61,46 @@ exclude = [
     "core/tests",
     # Verification harness only, not a shipped function: a verbatim copy
     # of the pure scheduling math from api/schedules/src/lib.rs, kept so
-    # the next-occurrence unit tests run against a chrono-only tree.
+    # the next-occurrence unit tests run against a time-only tree.
     "api/schedules/math-check",
 ]
+
+# The API dispatcher bin's dependencies: the union of what the 31 route
+# handler sources use, so their `use` lines resolve in the root package.
+# Path dependencies point at the workspace crates by their lib names.
+[dependencies]
+base64 = "0.22"
+bytes = "1"
+futures-util = "0.3.2"
+http = "1"
+http-body-util = "0.1"
+hyper = "1"
+reqwest = { version = "0.12", features = ["json", "stream", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+time = { version = "0.3.55", features = ["serde", "formatting", "parsing"] }
+tokio = { version = "1.51.6", features = ["macros", "rt-multi-thread"] }
+tokio-stream = "0.1"
+url = "2.5.9"
+uuid = { version = "1", features = ["v4", "serde"] }
+vercel_runtime = "2"
+mews2-approvals = { path = "api/approvals" }
+mews2-chat-api = { path = "api/chat" }
+mews2-feed-api = { path = "api/feed" }
+mews2-goals-api = { path = "api/goals" }
+mews2-library-api = { path = "api/library" }
+mews2-phase2-stubs = { path = "api/phase2" }
+mews2-schedules = { path = "api/schedules" }
+mews2_limiter = { path = "core/limiter" }
+mews2_stop = { path = "core/stop" }
+
+# The whole API as one Vercel Function: api/[...route].rs is a catch-all
+# route file, so every /api/* path lands in this one binary.
+[[bin]]
+name = "api-dispatcher"
+path = "api/[...route].rs"
 
 [profile.release]
 lto = true

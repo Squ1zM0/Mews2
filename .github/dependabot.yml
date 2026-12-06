@@ -1,0 +1,7 @@
+# Dependabot: automated dependency security updates for the Rust workspace.
+version: 2
+updates:
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"

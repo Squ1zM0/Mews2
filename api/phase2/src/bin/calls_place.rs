@@ -30,7 +30,7 @@
 use mews2_phase2_stubs::{not_implemented, require_auth, require_post};
 use vercel_runtime::{run, service_fn, Error, Request, Response, ResponseBody};
 
-async fn handler(req: Request) -> Result<Response<ResponseBody>, Error> {
+pub async fn handler(req: Request) -> Result<Response<ResponseBody>, Error> {
     if let Err(res) = require_post(&req) {
         return Ok(res);
     }

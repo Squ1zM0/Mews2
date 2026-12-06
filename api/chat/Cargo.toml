@@ -9,47 +9,15 @@ license = "MIT"
 name = "mews2_chat_api"
 path = "src/lib.rs"
 
-[[bin]]
-name = "chat"
-path = "src/bin/chat.rs"
-
-[[bin]]
-name = "chats-list"
-path = "src/bin/chats_list.rs"
-
-[[bin]]
-name = "chats-create"
-path = "src/bin/chats_create.rs"
-
-[[bin]]
-name = "chats-archive"
-path = "src/bin/chats_archive.rs"
-
-[[bin]]
-name = "chats-unarchive"
-path = "src/bin/chats_unarchive.rs"
-
-[[bin]]
-name = "chats-delete"
-path = "src/bin/chats_delete.rs"
-
-[[bin]]
-name = "memory-list"
-path = "src/bin/memory_list.rs"
-
-[[bin]]
-name = "memory-create"
-path = "src/bin/memory_create.rs"
-
 [dependencies]
 vercel_runtime = "2"
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1.51.6", features = ["macros", "rt-multi-thread"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.12", features = ["json", "stream"] }
-futures-util = "0.3"
+futures-util = "0.3.2"
 sha2 = "0.10"
-chrono = { version = "0.4", features = ["serde"] }
+time = { version = "0.3.55", features = ["serde", "formatting", "parsing"] }
 http-body-util = "0.1"
 http = "1"
 hyper = "1"

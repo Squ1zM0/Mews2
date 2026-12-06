@@ -5,7 +5,7 @@
 //! ever see their own rows, on top of RLS.
 
 use crate::types::{Approval, ApprovalStatus, ScheduleRunRow};
-use chrono::{DateTime, Utc};
+use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 pub struct Store {
     base: String,
@@ -109,7 +109,7 @@ impl Store {
         let body = serde_json::json!({
             "status": status,
             "scope": scope,
-            "decided_at": Utc::now(),
+            "decided_at": OffsetDateTime::now_utc(),
             "decided_by": decided_by,
         });
         let resp = self
@@ -131,7 +131,7 @@ impl Store {
     pub async fn mark_timed_out(&self, id: &str) -> Result<Approval, String> {
         let body = serde_json::json!({
             "status": ApprovalStatus::TimedOut,
-            "decided_at": Utc::now(),
+            "decided_at": OffsetDateTime::now_utc(),
             "decided_by": "system:timeout",
         });
         let resp = self
@@ -221,7 +221,7 @@ impl Store {
         &self,
         user_id: &str,
         limit: usize,
-    ) -> Result<Vec<(String, DateTime<Utc>, String)>, String> {
+    ) -> Result<Vec<(String, OffsetDateTime, String)>, String> {
         let chats: Vec<serde_json::Value> = {
             let resp = self
                 .table("chats")
@@ -278,7 +278,7 @@ impl Store {
             let at = row
                 .get("created_at")
                 .and_then(|v| v.as_str())
-                .and_then(|s| s.parse::<DateTime<Utc>>().ok());
+                .and_then(|s| OffsetDateTime::parse(s, &Rfc3339).ok());
             let body = row
                 .get("body")
                 .and_then(|v| v.as_str())
@@ -297,7 +297,7 @@ impl Store {
 }
 
 /// An approval is expired when it is still pending and expires_at is past.
-pub fn is_expired(a: &Approval, now: DateTime<Utc>) -> bool {
+pub fn is_expired(a: &Approval, now: OffsetDateTime) -> bool {
     a.status == ApprovalStatus::Pending
         && a.expires_at.map(|e| e < now).unwrap_or(false)
 }

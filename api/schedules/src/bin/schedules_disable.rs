@@ -7,7 +7,7 @@ use serde_json::Value;
 use http::StatusCode;
 use vercel_runtime::{run, service_fn, Error, Request, Response, ResponseBody};
 
-async fn handler(req: Request) -> Result<Response<ResponseBody>, Error> {
+pub async fn handler(req: Request) -> Result<Response<ResponseBody>, Error> {
     let (sb, user_id, jwt) = match require_auth(&req).await {
         Ok(v) => v,
         Err(resp) => return Ok(resp),

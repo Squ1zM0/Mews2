@@ -25,7 +25,7 @@ use mews2_approvals::auth::require_session;
 use mews2_approvals::store::{is_expired, Store};
 use mews2_approvals::types::{ApprovalStatus, Decision};
 use mews2_approvals::{error, ok};
-use chrono::Utc;
+use time::OffsetDateTime;
 use serde::Deserialize;
 use serde_json::json;
 use vercel_runtime::{run, service_fn, Error, Request};
@@ -49,7 +49,7 @@ struct DecideBody {
     id: Option<String>,
 }
 
-async fn handler(req: Request) -> Result<Response<serde_json::Value>, Error> {
+pub async fn handler(req: Request) -> Result<Response<serde_json::Value>, Error> {
     if req.method().as_str() != "POST" {
         return error(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
     }
@@ -101,7 +101,7 @@ async fn handler(req: Request) -> Result<Response<serde_json::Value>, Error> {
     };
 
     // Expired while pending: it becomes timed_out, and it cannot be decided.
-    if is_expired(&approval, Utc::now()) {
+    if is_expired(&approval, OffsetDateTime::now_utc()) {
         let timed_out = match store.mark_timed_out(&approval.id).await {
             Ok(a) => a,
             Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, &e),

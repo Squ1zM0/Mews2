@@ -27,7 +27,7 @@
 
 use crate::errors::ApiError;
 use crate::supabase::Supabase;
-use chrono::{Duration, Utc};
+use time::{format_description::well_known::Rfc3339, Duration, OffsetDateTime};
 use mews2_limiter::{AcquireOutcome, BudgetKind, DEFAULT_LIMIT_PER_MINUTE};
 
 /// Requests allowed per rolling 60 second window, whole app.
@@ -44,7 +44,7 @@ pub fn chat_answer_budget() -> usize {
 /// Claim `n` request slots for this user. Returns Err(RateLimited) with a
 /// retry-after in seconds when the window is full.
 pub async fn claim(db: &Supabase, user_id: &str, n: usize) -> Result<(), ApiError> {
-    let window_start = (Utc::now() - Duration::seconds(60)).to_rfc3339();
+    let window_start = (OffsetDateTime::now_utc() - Duration::seconds(60)).format(&Rfc3339).unwrap_or_default();
     let rows = db
         .select(
             "rate_limit_events",

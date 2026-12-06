@@ -16,7 +16,7 @@ async fn main() -> Result<(), Error> {
     run(service_fn(handler)).await
 }
 
-async fn handler(req: Request) -> Result<Response<ResponseBody>, Error> {
+pub async fn handler(req: Request) -> Result<Response<ResponseBody>, Error> {
     match handle(req).await {
         Ok(resp) => Ok(resp),
         Err(e) => Ok(e.into_response()),
