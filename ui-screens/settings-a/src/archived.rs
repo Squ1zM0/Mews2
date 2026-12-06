@@ -75,9 +75,9 @@ pub fn ImportMemory(
             </p>
             <SectionLabel text="Import chats" />
             <p class="card-body">
-                "Export your chats from a supported AI assistant and upload the .zip file to Muse."
+                "Export your chats from a supported AI assistant and upload the .zip file to Mews2."
             </p>
-            <p class="card-body">"Supported: ChatGPT, Claude, Gemini, Meta AI"</p>
+            <p class="card-body">"Supported: ChatGPT, Claude, Gemini"</p>
         </div>
     }
 }

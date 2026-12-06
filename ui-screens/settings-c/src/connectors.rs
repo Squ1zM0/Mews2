@@ -150,7 +150,7 @@ pub const CATEGORIES: &[Category] = &[
 ];
 
 /// Names shown on the Connected tab that do not appear as category rows.
-pub const CONNECTED_ONLY: &[&str] = &["Browser", "Muse Mail"];
+pub const CONNECTED_ONLY: &[&str] = &["Browser", "Mews2 Mail"];
 
 /// All connected connectors, in the order they appear across categories
 /// plus the Connected-only names, for the Connected tab.

@@ -35,7 +35,7 @@ pub fn ReportIssue(
                     history including messages and their content, app activity, network \
                     information, and crash and device logs. The next screen describes \
                     the problem and adds screenshots or videos. Information chosen \
-                    will be sent to Meta for review and may be used to improve Muse."
+                    will be sent to Mews2 for review and may be used to improve Mews2."
                 </p>
                 <PillButton label="Include and Continue" kind="blue" />
                 <button class="link-blue block">"Don't Include and Continue"</button>
@@ -69,7 +69,7 @@ pub fn DataControls(
             <Card>
                 <ToggleRow
                     label="Help improve our AI models"
-                    detail="Allow us to use your interactions with Muse to develop and improve AI at Meta"
+                    detail="Allow us to use your interactions with Mews2 to develop and improve Mews2"
                     initial=true
                 />
             </Card>
@@ -82,7 +82,7 @@ pub fn DataControls(
                 <button class="reset-row">"Reset Cobalt"</button>
             </Card>
             <p class="danger-note">
-                "Permanently deletes your Muse data, including chat history, files and active tasks."
+                "Permanently deletes your Mews2 data, including chat history, files and active tasks."
             </p>
             {move || show_download.get().then(|| view! { <DownloadDataDialog on_close=close_download /> })}
         </div>

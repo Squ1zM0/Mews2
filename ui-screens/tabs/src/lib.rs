@@ -142,7 +142,7 @@ pub fn sample_goals() -> Vec<Goal> {
             id: "house-framing",
             title: "Two-story house framing model",
             subtitle: "Shadow fixed and labels snap flat in Top and Low Iso; \
-                       Front view phone check and Muse share approval still pending.",
+                       Front view phone check and Mews2 share approval still pending.",
             done: false,
         },
     ]

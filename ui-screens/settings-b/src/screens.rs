@@ -44,7 +44,7 @@ pub fn AlarmsScreen(
         <div class="sb-screen">
             <BackHeader title="Alarms" on_navigate=nav on_close=close />
             <div class="sb-empty">
-                "No alarms or timers yet. Ask Muse to set one and it will show up here."
+                "No alarms or timers yet. Ask Cobalt to set one and it will show up here."
             </div>
         </div>
     }
@@ -64,7 +64,7 @@ pub fn AppLockScreen(
             <Card>
                 <Toggle label="Require Face ID" initial=false />
             </Card>
-            <Footnote text="You’ll need to use Face ID to open the Muse app." />
+            <Footnote text="You’ll need to use Face ID to open the Mews2 app." />
         </div>
     }
 }

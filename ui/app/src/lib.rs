@@ -28,6 +28,7 @@ use mews2_approval_card::{share::share_space_request, ApprovalCard, NeedsApprova
 use mews2_chat_ui::ChatView;
 use mews2_feed_panel::FeedScreen;
 use mews2_settings_a::{
+    account::Mews2Account,
     archived::{ArchivedChats, ImportMemory},
     help_legal::{HelpSupport, LegalInfo},
     report_data::{DataControls, ReportIssue},
@@ -107,6 +108,8 @@ enum SettingsSection {
     Legal,
     Archived,
     ImportMemory,
+    /// Mews2 Account screen, reached from the "Mews2 Account" Main row.
+    Account,
 }
 
 /// Which batch-three screen the Settings screen shows.
@@ -193,6 +196,7 @@ pub fn Mews2App() -> impl IntoView {
             "about" => settings_section.set(SettingsSection::Legal),
             "archived" => settings_section.set(SettingsSection::Archived),
             "memory" => settings_section.set(SettingsSection::ImportMemory),
+            "account" => settings_section.set(SettingsSection::Account),
             "alarms" => {
                 settings_section.set(SettingsSection::SubScreens);
                 settings_b_screen.set(SettingsBScreen::Alarms);
@@ -319,6 +323,7 @@ pub fn Mews2App() -> impl IntoView {
                             SettingsSection::Legal => view! { <LegalInfo on_navigate=navigate_settings /> }.into_any(),
                             SettingsSection::Archived => view! { <ArchivedChats on_navigate=navigate_settings /> }.into_any(),
                             SettingsSection::ImportMemory => view! { <ImportMemory on_navigate=navigate_settings /> }.into_any(),
+                            SettingsSection::Account => view! { <Mews2Account on_navigate=navigate_settings /> }.into_any(),
                             SettingsSection::WalletMore => view! {
                                 <nav class="mews2-assembly-nav" aria-label="Settings batch three screens">
                                     <button

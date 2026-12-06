@@ -46,7 +46,7 @@ pub fn devices_screen(
                     <Toggle initial=false />
                 </div>
             </SectionCard>
-            <Explainer text="Community devices aren't verified by Meta and get full access to your agent." />
+            <Explainer text="Community devices aren't verified by Mews2 and get full access to your agent." />
         </div>
     }
 }

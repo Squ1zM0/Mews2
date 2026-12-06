@@ -13,7 +13,7 @@ pub fn HelpSupport(
         <div class="screen">
             <BackHeader title="Help & support" on_navigate=nav />
             <Card>
-                <ExternalRow label="Muse Help Center" />
+                <ExternalRow label="Mews2 Help Center" />
                 <SettingsRow icon="feedback" label="Submit feedback" />
             </Card>
             <Card>
@@ -42,16 +42,10 @@ pub fn LegalInfo(
                     <button class="link-blue inline">"Learn more"</button>
                 </p>
             </Card>
-            <SectionLabel text="Muse" />
+            <SectionLabel text="Mews2" />
             <Card>
-                <ExternalRow label="Muse Privacy Policy" />
-                <ExternalRow label="Muse Terms of Service" />
-            </Card>
-            <SectionLabel text="Meta" />
-            <Card>
-                <ExternalRow label="Meta Privacy Policy" />
-                <ExternalRow label="Meta Terms of Service" />
-                <ExternalRow label="Meta's AI Terms of Service" />
+                <ExternalRow label="Mews2 Privacy Policy" />
+                <ExternalRow label="Mews2 Terms of Service" />
             </Card>
         </div>
     }

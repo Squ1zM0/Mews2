@@ -94,7 +94,7 @@ pub const SAMPLE_APPROVALS: &[ApprovalItem] = &[
     ApprovalItem {
         icon: ApprovalIcon::Browser,
         title: "Fill saved credentials in Browser",
-        body: "This lets Muse fill saved credentials for \u{201c}https://airforcefilterdemo.vercel.app\u{201d}.",
+        body: "This lets Cobalt fill saved credentials for \u{201c}https://airforcefilterdemo.vercel.app\u{201d}.",
         outcome: "Allowed once",
         age: "2h ago",
     },
@@ -417,7 +417,7 @@ fn EmailTab() -> impl IntoView {
             <span class="mews-email-icon" aria-hidden="true">
                 <svg viewBox="0 0 64 64"><rect x="8" y="18" width="48" height="32" rx="6" fill="#f5d9a8"/><path d="M8 22l24 16 24-16" fill="none" stroke="#a67c52" stroke-width="3" stroke-linejoin="round"/><circle cx="48" cy="14" r="8" fill="#c96f5a"/><path d="M48 9v5M45.5 12h5" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>
             </span>
-            <h2 class="mews-email-title">"Give your Muse an email address"</h2>
+            <h2 class="mews-email-title">"Give Cobalt an email address"</h2>
             <p class="mews-email-body">"Cobalt doesn't have an email address yet"</p>
             <Pill class="mews-email-create">"Create an email"</Pill>
         </section>

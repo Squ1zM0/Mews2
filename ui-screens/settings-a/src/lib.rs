@@ -3,6 +3,7 @@
 //! set may not exist yet, so this crate defines its own small pill,
 //! toggle, and row components in `components`.
 
+pub mod account;
 pub mod archived;
 pub mod components;
 pub mod help_legal;
@@ -38,7 +39,7 @@ pub fn SettingsBatchOne(
             <Sheet title="Settings" on_close=close>
                 <SettingsTop on_navigate=nav />
                 <SettingsMid on_navigate=nav />
-                <SettingsBottom />
+                <SettingsBottom on_navigate=nav />
             </Sheet>
         </main>
     }

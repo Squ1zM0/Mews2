@@ -42,7 +42,7 @@ pub fn settings_c_screen_names() -> [&'static str; 6] {
         "Wallet",
         "Devices",
         "Settings",
-        "Upgrade for more Muse",
+        "Upgrade for more Mews2",
         "Connectors",
     ]
 }

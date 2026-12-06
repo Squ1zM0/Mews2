@@ -326,7 +326,7 @@ pub fn Composer(
 pub fn ChatView() -> impl IntoView {
     let messages = vec![
         ChatMessage::assistant(
-            "I see. So the audit doc is the source of truth, the UI inventory is the shape of every surface, and the plan is to get the shape of all apps, buttons, and functions as close to the T as possible, as close an approximation of what Muse currently looks like as can be done. Phase 1 is a clone, the clean rebuild is Phase 3 only.",
+            "I see. So the audit doc is the source of truth, the UI inventory is the shape of every surface, and the plan is to get the shape of all apps, buttons, and functions as close to the T as possible, as close an approximation of what Mews2 currently looks like as can be done. Phase 1 is a clone, the clean rebuild is Phase 3 only.",
         ),
         ChatMessage::assistant_with_options(
             "One honest gap: the docs do not give exact pixel shape, button size, color, spacing, or type. I did not invent those. That part needs your phone. Screenshots of each iOS screen, in order, Chat, Feed, Ideas, Goals, Library, side panel, Settings, status screen, long-press menu, approval card, and a chat with an artifact and a document, and I will update the inventory from those, never from memory.\n\nWant to start that capture now, or hold it for later?",

@@ -84,22 +84,26 @@ pub fn SettingsMid(#[prop(optional)] on_navigate: Option<Callback<&'static str>>
 }
 
 /// Capture c5 (bottom of Main), deduplicated against c3/c4: the
-/// account section only.
+/// account section only. The Mews2 Account row navigates to the
+/// account screen via `on_navigate` (key "account", F33).
 #[component]
-pub fn SettingsBottom() -> impl IntoView {
+pub fn SettingsBottom(#[prop(optional)] on_navigate: Option<Callback<&'static str>>) -> impl IntoView {
+    let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
         <>
             <Card>
                 <SettingsRow
                     icon="M"
-                    label="Meta Account"
-                    detail="Password, security, personal details"
+                    label="Mews2 Account"
+                    detail="Email, display name, agent name"
+                    destination="account"
+                    on_navigate=nav
                 />
             </Card>
             <Card>
                 <button class="logout-row">"Log out"</button>
             </Card>
-            <p class="version-footer">"Muse v18.3.0"</p>
+            <p class="version-footer">"Mews2 0.1.0"</p>
         </>
     }
 }
