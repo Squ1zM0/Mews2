@@ -72,6 +72,12 @@ pub const SETTINGS_B_CSS: &str = r#"
 .sb-stepper { display: flex; align-items: center; gap: 10px; color: #8e8e93; }
 .sb-stepper-btn { border: none; background: transparent; font-size: 26px; color: #8e8e93; cursor: pointer; padding: 6px 10px; }
 .sb-mockup { width: 280px; margin: 24px auto 0; border: 3px solid #c9c9d1; border-radius: 36px; background: #fff; padding: 28px 20px 40px; }
+/* Fix pass 10: the mockup is a miniature of the chat header, so it shows
+   the DuoAvatar pair at Small scale. The pair's own styles are dark-theme
+   (light name text), so the names are re-coloured dark for the white
+   mockup; the higher-specificity selectors win over the inline styles. */
+.sb-mockup .duo-avatar-name { color: #8e8e93; }
+.sb-mockup .duo-avatar.duo-active .duo-avatar-name { color: #111; }
 .sb-mockup-avatar { width: 72px; height: 72px; border-radius: 50%; margin: 0 auto; background: #ececf1; display: flex; align-items: center; justify-content: center; font-size: 13px; color: #666; text-align: center; }
 .sb-mockup-name { text-align: center; font-weight: 700; font-size: 15px; margin-top: 6px; }
 .sb-mockup-bar { height: 44px; border-radius: 14px; background: #c9c9d6; margin-top: 16px; }

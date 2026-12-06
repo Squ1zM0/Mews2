@@ -4,14 +4,16 @@
 //!   c40 Activity, c41 Approvals history, c42 Browser tasks,
 //!   c43 Identity (SOUL / MEMORY cards), c44 Email.
 //! Common header on all five tabs: X top left, share icon top right,
-//! Cobalt avatar with pencil edit badge, name "Cobalt", green
-//! lightning "Connected", then the five-icon tab pill.
+//! the two orchestrator avatars (NEMOUNON first, UNINIX second, decision
+//! d23, fix pass 10) with their names beneath, green lightning
+//! "Connected", then the five-icon tab pill.
 //!
 //! The rows below are the sample data visible in the captures, kept as
 //! constants so the screen renders exactly like the captures until the
 //! API layer wires in live data.
 
 use crate::components::{Card, ListRow, Pill, TabPill};
+use crate::duo_avatar::{DuoAvatar, DuoAvatarSize};
 use leptos::prelude::*;
 
 /// The five status tabs, in the order of the tab pill.
@@ -144,11 +146,12 @@ pub const SAMPLE_BROWSER_TASKS: &[BrowserTaskItem] = &[BrowserTaskItem {
 /// completely unstyled in the live app (F1: unstyled SVGs and the avatar
 /// placeholder blew up to viewport size and hid all content). These
 /// rules are copied verbatim from that `index.html`, plus scoped base
-/// rules and size caps: every graphic is capped (avatar 150px, badge
-/// 48px, header/tab icons 28px, email icon 96px), the avatar wrap stays
-/// at `z-index: 0`, and the header, name, connected line and body sit
-/// at `z-index: 1` above it, so content renders above the graphics on
-/// all five tabs.
+/// rules and size caps: every graphic is capped (header/tab icons 28px,
+/// email icon 96px), the header, connected line and body sit at
+/// `z-index: 1` above it, so content renders above the graphics on
+/// all five tabs. The identity header is the two-orchestrator avatar
+/// pair (`DuoAvatar`, Large, 110px discs); its own styles ride with
+/// the component, not with these rules.
 ///
 /// Fix pass 8 (Dec 6, 2026): the Email tab's empty state used
 /// `padding-top: 25vh`, which pushed the "Create an email" pill below
@@ -165,7 +168,7 @@ pub fn StatusStyles() -> impl IntoView {
             .mews-status button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
             .mews-status svg{display:block;max-width:100%;transform:none}
             .mews-status img{max-width:100%;transform:none}
-            .mews-status-header,.mews-status-name,.mews-status-connected,.mews-status-body{position:relative;z-index:1}
+            .mews-status-header,.mews-status-connected,.mews-status-body{position:relative;z-index:1}
             .mews-pill{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#1c1c1e;color:#fff;border-radius:999px;padding:12px 20px;font-weight:600}
             .mews-pill svg{width:20px;height:20px}
             .mews-toggle{width:52px;height:32px;border-radius:999px;background:#3a3a3c;position:relative;flex:none;transition:background .15s}
@@ -188,12 +191,6 @@ pub fn StatusStyles() -> impl IntoView {
             .mews-status-header{display:flex;align-items:flex-start;justify-content:space-between}
             .mews-status-icon-button{width:56px;height:56px;border-radius:50%;background:#1c1c1e;display:flex;align-items:center;justify-content:center}
             .mews-status-icon-button svg{width:28px;height:28px}
-            .mews-status-avatar-wrap{position:relative;width:150px;height:150px;z-index:0}
-            .mews-status-avatar{width:150px;height:150px;border-radius:50%;object-fit:cover;background:#1c1c1e}
-            .mews-status-avatar-placeholder{display:flex;align-items:center;justify-content:center;font-size:64px;font-weight:700}
-            .mews-status-avatar-badge{position:absolute;right:0;bottom:6px;width:48px;height:48px;border-radius:50%;background:#1c1c1e;border:2px solid #000;display:flex;align-items:center;justify-content:center}
-            .mews-status-avatar-badge svg{width:24px;height:24px}
-            .mews-status-name{text-align:center;font-size:36px;font-weight:700;margin-top:20px}
             .mews-status-connected{display:flex;align-items:center;justify-content:center;gap:8px;font-size:20px;margin-top:8px;color:#fff}
             .mews-status-lightning{width:28px;height:28px;border-radius:50%;background:#30d158;color:#000;display:inline-flex;align-items:center;justify-content:center}
             .mews-status-lightning svg{width:18px;height:18px}
@@ -228,12 +225,13 @@ pub fn StatusStyles() -> impl IntoView {
     }
 }
 
-/// The status screen. `avatar_src` is the avatar image URL; when empty
-/// a placeholder circle is rendered instead. `on_close` and `on_share`
-/// are the X and share button actions.
+/// The status screen. `on_close` and `on_share` are the X and share
+/// button actions. The identity header is the two-orchestrator avatar
+/// pair (`DuoAvatar`, Large, NEMOUNON first, UNINIX second, NEMOUNON
+/// default active); the orchestrator art is fixed, not user-editable,
+/// so there is no edit badge and no avatar prop.
 #[component]
 pub fn StatusScreen(
-    #[prop(default = "")] avatar_src: &'static str,
     #[prop(optional)] on_close: Option<Callback<()>>,
     #[prop(optional)] on_share: Option<Callback<()>>,
     /// Approvals history rows. When the caller passes a signal (the
@@ -259,16 +257,7 @@ pub fn StatusScreen(
                 >
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
                 </button>
-                <div class="mews-status-avatar-wrap">
-                    {if avatar_src.is_empty() {
-                        view! { <div class="mews-status-avatar mews-status-avatar-placeholder">"C"</div> }.into_any()
-                    } else {
-                        view! { <img class="mews-status-avatar" src=avatar_src alt="Cobalt avatar" /> }.into_any()
-                    }}
-                    <span class="mews-status-avatar-badge" aria-label="Edit avatar">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4.5-1L20 7.5a2.1 2.1 0 0 0-3-3L5.5 16 4 20z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
-                    </span>
-                </div>
+                <DuoAvatar size=DuoAvatarSize::Large />
                 <button
                     type="button"
                     class="mews-status-icon-button"
@@ -280,7 +269,6 @@ pub fn StatusScreen(
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
                 </button>
             </header>
-            <h1 class="mews-status-name">"Cobalt"</h1>
             <p class="mews-status-connected">
                 <span class="mews-status-lightning" aria-hidden="true">
                     <svg viewBox="0 0 24 24"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z" fill="currentColor"/></svg>

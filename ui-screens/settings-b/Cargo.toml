@@ -17,6 +17,7 @@ path = "src/lib.rs"
 
 [dependencies]
 leptos = { version = "0.8", features = ["csr"] }
+mews2-shared = { path = "../../ui-core/shared" }
 
 [profile.release]
 lto = true

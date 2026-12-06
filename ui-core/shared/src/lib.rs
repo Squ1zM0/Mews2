@@ -7,10 +7,12 @@
 //! Dark theme, near-black background, as captured on Muse v18.3.0.
 
 pub mod components;
+pub mod duo_avatar;
 pub mod status;
 pub mod theme;
 
 pub use components::{Card, ListRow, Pill, TabPill, Toggle};
+pub use duo_avatar::{DuoAvatar, DuoAvatarSize, DuoAvatarStyles, Orchestrator};
 pub use status::{
     ApprovalIcon, ApprovalItem, StatusScreen, StatusStyles, StatusTab, SAMPLE_APPROVALS,
 };

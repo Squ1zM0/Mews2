@@ -2,9 +2,9 @@
 //! (MASTER.xml `ui_capture`, Muse v18.3.0, iPhone 17 Pro).
 //!
 //! Components in this crate:
-//! - `ChatHeader`: hamburger in a dark circle left, Cobalt avatar centered
-//!   with the name in a pill below it, phone icon plus three dots in a pill
-//!   at right.
+//! - `ChatHeader`: hamburger in a dark circle left, the two-orchestrator
+//!   avatar pair (NEMOUNON and UNINIX, fix pass 10, d23) centered, phone
+//!   icon plus three dots in a pill at right.
 //! - `AssistantBubble`: dark grey rounded bubble, white text.
 //! - `UserBubble`: the user's own message. Not visible in c1; styled from
 //!   the dark theme, right aligned.
@@ -19,6 +19,7 @@
 use leptos::leptos_dom::helpers::{set_timeout_with_handle, window_event_listener, TimeoutHandle};
 use leptos::prelude::*;
 use leptos::ev;
+use mews2_shared::{DuoAvatar, DuoAvatarSize};
 use std::time::Duration;
 #[cfg(feature = "standalone-demo")]
 use wasm_bindgen::prelude::*;
@@ -74,14 +75,12 @@ impl ChatMessage {
     }
 }
 
-/// Header, cloned from c1: hamburger in a dark circle at left, the Cobalt
-/// avatar centered with the name in a pill below it, and a pill at right
-/// holding the phone icon and three dots.
+/// Header, cloned from c1: hamburger in a dark circle at left, the
+/// two-orchestrator avatar pair centered (NEMOUNON first, UNINIX second,
+/// fix pass 10, d23; the pair replaces the single Cobalt avatar and its
+/// name pill), and a pill at right holding the phone icon and three dots.
 #[component]
 pub fn ChatHeader(
-    /// Agent display name shown in the pill under the avatar.
-    #[prop(into)]
-    agent_name: String,
     /// Placeholder text for the composer, which names the chat.
     #[prop(into)]
     chat_title: String,
@@ -113,15 +112,7 @@ pub fn ChatHeader(
                 </svg>
             </button>
             <div class="mews-header-avatar">
-                <div class="mews-avatar" role="img" aria-label="Cobalt avatar">
-                    <svg width="44" height="44" viewBox="0 0 48 48" fill="none">
-                        <circle cx="24" cy="22" r="14" fill="#f5f5f7" />
-                        <ellipse cx="24" cy="22" rx="9" ry="7" fill="#0b0b0d" />
-                        <path d="M14 34 Q24 28 34 34 L32 44 L16 44 Z" fill="#f5f5f7" />
-                        <rect x="21" y="38" width="6" height="4" rx="1" fill="#7c3aed" />
-                    </svg>
-                </div>
-                <span class="mews-avatar-name">{agent_name}</span>
+                <DuoAvatar size=DuoAvatarSize::Small />
             </div>
             <div class="mews-header-pill actions">
                 <button
@@ -364,7 +355,6 @@ pub fn ChatView() -> impl IntoView {
     view! {
         <div class="mews-chat">
             <ChatHeader
-                agent_name="Cobalt"
                 chat_title="Create master plan documentation"
                 on_menu=Callback::new(move |_| drawer_open.set(true))
                 on_call=Callback::new(move |_| call_open.set(true))

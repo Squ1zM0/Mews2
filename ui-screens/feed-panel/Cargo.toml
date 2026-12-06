@@ -12,6 +12,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 leptos = { version = "0.8", features = ["csr"] }
 wasm-bindgen = "0.2"
+mews2-shared = { path = "../../ui-core/shared" }
 
 [profile.release]
 lto = true

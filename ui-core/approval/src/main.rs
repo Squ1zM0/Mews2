@@ -1,11 +1,13 @@
 //! Demo host for the approval card: mounts the c47 share-space card with
-//! the "Needs approval" header link above it, the way it sits in chat.
+//! the two-orchestrator avatar pair (fix pass 10, d23) and the
+//! "Needs approval" header link above it, the way it sits in chat.
 //! This binary exists so the card can be previewed with `trunk serve`;
 //! the library crate is the deliverable.
 
 use leptos::prelude::*;
 use mews2_approval_card::share::two_story_house_share_request;
 use mews2_approval_card::{ApprovalCard, ApprovalDecision, NeedsApprovalLink};
+use mews2_shared::{DuoAvatar, DuoAvatarSize};
 
 #[component]
 fn ApprovalDemo() -> impl IntoView {
@@ -17,10 +19,7 @@ fn ApprovalDemo() -> impl IntoView {
     view! {
         <main class="approval-demo">
             <header class="approval-demo-header">
-                <div class="approval-demo-avatar" aria-hidden="true">
-                    "C"
-                </div>
-                <p class="approval-demo-name">"Cobalt"</p>
+                <DuoAvatar size=DuoAvatarSize::Small />
                 <Show when=move || decision.get() == ApprovalDecision::Pending>
                     <NeedsApprovalLink on_click=Callback::new(|_| ()) />
                 </Show>

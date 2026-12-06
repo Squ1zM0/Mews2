@@ -1,7 +1,8 @@
 //! Feed main screen, capture c36.
 //!
-//! Dark mode. Header: hamburger left, Cobalt avatar centered with the name
-//! pill below it, sliders button right. Heading "Feed". The prompt pill is
+//! Dark mode. Header: hamburger left, the two orchestrator avatars
+//! (NEMOUNON first, UNINIX second, decision d23, fix pass 10) centered
+//! with their names beneath, sliders button right. Heading "Feed". The prompt pill is
 //! a wrapping text area holding the feed prompt. Each post has an SVG icon at
 //! the left of a bold title, body text with the source as a blue link, an
 //! optional deadline card with a pink top edge, and an action row: heart,
@@ -10,6 +11,7 @@
 use crate::components::{BG, LINK, MUTED, PINK, SURFACE, TEXT};
 use crate::data::{Deadline, FeedPost, FEED_PROMPT, SAMPLE_POSTS};
 use leptos::prelude::*;
+use mews2_shared::{DuoAvatar, DuoAvatarSize};
 
 /// The whole Feed screen: header, heading, prompt pill, and post list.
 #[component]
@@ -18,12 +20,7 @@ pub fn FeedScreen() -> impl IntoView {
         <div style=format!("background:{BG};color:{TEXT};min-height:100vh;padding:0 16px 40px;font-family:-apple-system,Helvetica,Arial,sans-serif;")>
             <header style="display:flex;align-items:flex-start;justify-content:space-between;padding:12px 0 8px;">
                 <span style="font-size:28px;line-height:48px;">"☰"</span>
-                <span style="text-align:center;">
-                    <span style="display:block;font-size:64px;line-height:1;">"🧑‍🚀"</span>
-                    <span style=format!("display:inline-block;background:{SURFACE};border-radius:999px;padding:4px 16px;font-size:18px;")>
-                        "Cobalt"
-                    </span>
-                </span>
+                <DuoAvatar size=DuoAvatarSize::Small />
                 <button
                     aria-label="Feed filters"
                     style="width:48px;height:48px;background:none;border:none;color:#ffffff;font-size:28px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;"

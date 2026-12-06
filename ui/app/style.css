@@ -137,15 +137,16 @@ html, body {
   background: var(--mews-bg);
 }
 
-/* Header: hamburger in dark circle left, avatar centered with name pill
-   below it, phone plus three dots in a pill at right. */
+/* Header: hamburger in dark circle left, the two orchestrator avatars
+   centered (NEMOUNON first, UNINIX second, fix pass 10, d23), phone plus
+   three dots in a pill at right. */
 .mews-chat-header {
   position: relative;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   padding: 12px 16px 0 16px;
-  min-height: 96px;
+  min-height: 72px;
 }
 
 .mews-header-pill {
@@ -183,27 +184,6 @@ html, body {
   flex-direction: column;
   align-items: center;
   gap: 0;
-}
-
-.mews-avatar {
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #3a3a3c, #101012 70%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-}
-
-.mews-avatar-name {
-  margin-top: 6px;
-  background: var(--mews-pill);
-  border-radius: 999px;
-  padding: 4px 14px;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.2;
 }
 
 /* Message list */

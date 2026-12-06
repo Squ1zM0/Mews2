@@ -7,6 +7,7 @@
 use crate::components::*;
 use crate::data::*;
 use leptos::prelude::*;
+use mews2_shared::{DuoAvatar, DuoAvatarSize};
 
 /// c13. Redeem invite code. Dark. No input field and no button: the code
 /// was already redeemed, so the screen only says so.
@@ -81,6 +82,7 @@ pub fn VoiceAvatarScreen(
     view! {
         <div class="sb-screen">
             <BackHeader title="Voice & avatar" on_navigate=nav on_close=close />
+            <DuoAvatar size=DuoAvatarSize::Medium />
             <Card>
                 <ValueRow label="Voice" value="Firm Stamp" />
             </Card>
@@ -201,8 +203,7 @@ pub fn AppearanceScreen(
         <div class="sb-screen">
             <BackHeader title="Appearance" on_navigate=nav on_close=close />
             <div class="sb-mockup" aria-hidden="true">
-                <div class="sb-mockup-avatar">"Cobalt"</div>
-                <div class="sb-mockup-name">"Cobalt"</div>
+                <DuoAvatar size=DuoAvatarSize::Small />
                 <div class="sb-mockup-bar"></div>
                 <div class="sb-mockup-bar light"></div>
                 <div class="sb-mockup-bar"></div>

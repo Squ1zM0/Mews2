@@ -1238,6 +1238,7 @@ name = "mews2-approval-card"
 version = "0.1.0"
 dependencies = [
  "leptos",
+ "mews2-shared",
  "wasm-bindgen",
 ]
 
@@ -1281,6 +1282,7 @@ name = "mews2-chat-ui"
 version = "0.1.0"
 dependencies = [
  "leptos",
+ "mews2-shared",
  "wasm-bindgen",
 ]
 
@@ -1302,6 +1304,7 @@ name = "mews2-feed-panel"
 version = "0.1.0"
 dependencies = [
  "leptos",
+ "mews2-shared",
  "wasm-bindgen",
 ]
 
@@ -1375,6 +1378,7 @@ name = "mews2-settings-b"
 version = "0.1.0"
 dependencies = [
  "leptos",
+ "mews2-shared",
 ]
 
 [[package]]
