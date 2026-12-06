@@ -74,7 +74,7 @@ exclude = [
 # handler sources use, so their `use` lines resolve in the root package.
 # Path dependencies point at the workspace crates by their lib names.
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 bytes = "1"
 futures-util = "0.3.34"
 http = "1"
