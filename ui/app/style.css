@@ -1067,3 +1067,27 @@ body {
   top: 0;
   z-index: 5;
 }
+
+/* --- fix pass 8: bottom-bar overlaps (Dec 6, 2026) --- */
+/* FP8-3: the chat column claimed a full viewport height (100dvh) while
+   it renders inside the shell content area, which is a viewport minus
+   the bottom navbar, so the composer (and the quick-reply chips above
+   it) sat below the fold and needed scrolling. In the assembled app
+   the chat must fill the content area instead: the content column
+   becomes a flex column at least as tall as the content area, and the
+   chat flexes to the space left after the approval card, so the
+   composer pins just above the navbar and the message list scrolls
+   internally. The standalone chat demo keeps its own 100dvh rule in
+   ui-core/chat/style.css; this override applies only in the assembled
+   app, and it comes last so it wins over the concatenated chat rules
+   above. */
+.mews2-content-column {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.mews-chat {
+  height: auto;
+  flex: 1 1 0;
+  min-height: 0;
+}

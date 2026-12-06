@@ -48,7 +48,12 @@ pub const SETTINGS_B_CSS: &str = r#"
 .sb-search { display: flex; align-items: center; gap: 10px; background: #2c2c2e; border-radius: 999px; margin: 16px; padding: 14px 20px; font-size: 19px; color: #8e8e93; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
 .sb-search input { border: none; outline: none; font-size: 19px; flex: 1; background: transparent; color: #fff; }
 .sb-search input::placeholder { color: #b0b0b5; }
-.sb-empty { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; color: #98989d; font-size: 20px; line-height: 1.5; margin: 0 32px; }
+/* Fix pass 8: the empty state used to be flex:1 inside the 100vh
+   .sb-screen, which starts below the assembly and batch navs, so its
+   centre landed near the bottom of the viewport and the text read as
+   pinned to the bottom. It is now a fixed 60vh band below the header,
+   so the text sits in the visible area instead. */
+.sb-empty { flex: none; min-height: 60vh; display: flex; align-items: center; justify-content: center; text-align: center; color: #98989d; font-size: 20px; line-height: 1.5; margin: 0 32px; }
 .sb-center-title { text-align: center; font-size: 30px; font-weight: 700; margin: 24px 24px 0; }
 .sb-center-sub { text-align: center; color: #98989d; font-size: 19px; margin: 16px 24px 0; }
 .sb-danger { color: #d70015; }
@@ -61,7 +66,7 @@ pub const SETTINGS_B_CSS: &str = r#"
 .theme-dark .sb-play { color: #fff; }
 .sb-voice-name { font-size: 20px; font-weight: 600; }
 .sb-voice-traits { font-size: 17px; color: #8e8e93; margin-top: 3px; }
-.sb-theme-row { display: flex; gap: 18px; overflow-x: auto; padding: 20px; background: #2c2c2e; border-radius: 24px; margin: 16px; }
+.sb-theme-row { display: flex; flex-wrap: wrap; gap: 18px; padding: 20px; background: #2c2c2e; border-radius: 24px; margin: 16px; }
 .sb-theme-circle { width: 72px; height: 72px; border-radius: 50%; flex-shrink: 0; border: 3px solid transparent; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; color: #555; }
 .sb-theme-circle.selected { border-color: #a3a3ad; }
 .sb-stepper { display: flex; align-items: center; gap: 10px; color: #8e8e93; }

@@ -42,9 +42,10 @@ pub struct ThemeColour {
     pub css: &'static str,
 }
 
-/// Theme circles in capture order, left to right. The row scrolls
-/// horizontally; the orange circle at the right edge is cut off in the
-/// capture, so it is listed last with the colour as seen.
+/// Theme circles in capture order, left to right. The row wraps onto
+/// further lines instead of scrolling horizontally; the orange circle
+/// at the right edge is cut off in the capture, so it is listed last
+/// with the colour as seen.
 pub const THEME_COLOURS: &[ThemeColour] = &[
     ThemeColour { label: "Avatar", css: "avatar" },
     ThemeColour { label: "Pale blue", css: "#bfe3f5" },

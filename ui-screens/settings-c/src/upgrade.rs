@@ -1,10 +1,13 @@
-//! Upgrade for more Muse, capture c27 (dark mode).
-//! Back arrow top left. Blue Muse "M" logo top centre. Heading
-//! "Upgrade for more Muse". Segmented toggle pill: Power selected,
-//! Maximum. Card: $20 / month, 500M weekly Muse tokens, Runs on Muse
-//! Wonder, 20 phone calls per day. Bottom: terms footer with Terms of
-//! Service and Learn more links, full-width blue pill Continue, dark
-//! grey pill Buy more tokens below it.
+//! Upgrade for more Mews2, rebuilt on the flat d20 plans (Dec 6, 2026).
+//! Back arrow top left. Heading "Upgrade for more Mews2". "Your key"
+//! card (shared app key in use, own NVIDIA key not added), "Request
+//! usage" card (requests this minute / today, rate limiting counts
+//! requests, never tokens), then the four flat plans (Free, Plus,
+//! Pro, Lifetime) and the footer: terms line, full-width blue pill
+//! "Upgrade to Plus", dark grey pill "Add your own NVIDIA key" below
+//! it. The old c27 screen (Power/Maximum toggle, $20/month, Continue,
+//! "Buy more tokens") is gone; fix pass 8 verified no bottom-bar
+//! overlap remains on this screen.
 
 use crate::components::{BluePill, DarkPill, Explainer, ProgressBar, SectionCard, SectionLabel};
 use leptos::prelude::*;

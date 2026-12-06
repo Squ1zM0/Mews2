@@ -10,8 +10,9 @@
 //! - `devices_screen` (c25): iPhone 17 Pro Active, Allow community
 //!   devices toggle OFF.
 //! - `settings_top_dark` (c26): Free plan card, usage bars, rows.
-//! - `upgrade_screen` (c27): Power/Maximum, $20/month, Continue and
-//!   Buy more tokens.
+//! - `upgrade_screen` (c27, rebuilt on the flat d20 plans Dec 6, 2026):
+//!   Your key / Request usage cards, the four flat plans, "Upgrade to
+//!   Plus" and "Add your own NVIDIA key". No "Buy more tokens".
 //! - `connectors_screen` (c28): search, Available/Connected tabs,
 //!   Featured, and the full verified category lists.
 //!

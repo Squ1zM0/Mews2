@@ -273,6 +273,11 @@ pub fn TabsStyles() -> impl IntoView {
             .mews2-drawer-title{font-size:20px;font-weight:700;padding:8px 12px}
             .mews2-drawer-item{display:flex;align-items:center;width:100%;background:transparent;border:0;color:var(--text);font-size:18px;padding:14px 12px;border-radius:12px;cursor:pointer;text-align:left}
             .mews2-drawer-item:hover{background:var(--surface2)}
+            /* Fix pass 8: while the drawer is open the bottom navbar is
+               hidden, matching the Muse side-panel capture (no bottom nav
+               visible while the panel is open). The drawer unmounts on
+               close, so the rule stops matching and the nav returns. */
+            .mews2-shell:has(.mews2-drawer) .mews2-navbar{display:none}
             .mews2-detail-back{display:flex;align-items:center;gap:8px;background:transparent;border:0;color:var(--blue);font-size:18px;padding:12px 0;cursor:pointer}
             .mews2-detail-title{font-size:26px;font-weight:700;line-height:1.3;margin:12px 0 8px}
             .mews2-detail-body{font-size:17px;color:var(--muted);line-height:1.5}
@@ -286,18 +291,34 @@ pub fn TabsStyles() -> impl IntoView {
 // ---------------------------------------------------------------------------
 
 /// Slide-in navigation drawer opened by the header hamburger (F43).
-/// Frame only: the items list the app's destinations; tapping one closes
-/// the drawer. Navigation itself is owned by the app shell.
+/// Frame only: the items list the app's destinations. Tapping one runs
+/// `on_navigate` with the destination key ("chat", "feed", "ideas",
+/// "goals", "library", "settings", "status") when the caller supplies
+/// it, then closes the drawer; with no callback it only closes, which
+/// is the standalone-demo behaviour. Navigation itself is owned by the
+/// app shell, which maps the keys to screens.
 #[component]
-fn NavDrawer(on_close: Callback<()>) -> impl IntoView {
+fn NavDrawer(
+    on_close: Callback<()>,
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+) -> impl IntoView {
     let handle = window_event_listener(ev::keydown, move |ev| {
         if ev.key() == "Escape" {
             on_close.run(());
         }
     });
     on_cleanup(move || handle.remove());
+    let navigate = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
     let close = move |_| on_close.run(());
-    let items = ["Chat", "Feed", "Ideas", "Goals", "Library", "Settings", "Status"];
+    let items = [
+        ("Chat", "chat"),
+        ("Feed", "feed"),
+        ("Ideas", "ideas"),
+        ("Goals", "goals"),
+        ("Library", "library"),
+        ("Settings", "settings"),
+        ("Status", "status"),
+    ];
     view! {
         <div class="mews2-drawer-backdrop" on:click=close></div>
         <div class="mews2-drawer" role="dialog" aria-label="Menu">
@@ -314,10 +335,18 @@ fn NavDrawer(on_close: Callback<()>) -> impl IntoView {
             </div>
             {items
                 .iter()
-                .map(|item| {
-                    let label = *item;
+                .map(|(label, key)| {
+                    let label = *label;
+                    let key = *key;
                     view! {
-                        <button type="button" class="mews2-drawer-item" on:click=close>
+                        <button
+                            type="button"
+                            class="mews2-drawer-item"
+                            on:click=move |_| {
+                                navigate.run(key);
+                                on_close.run(());
+                            }
+                        >
                             {label}
                         </button>
                     }
@@ -364,10 +393,16 @@ fn OptionsMenu(items: &'static [&'static str], on_close: Callback<()>) -> impl I
 
 /// Header for the tab screens: hamburger left, Cobalt avatar and name
 /// centered, three-dots right. Matches c30, c31, c33, c34.
+/// `on_navigate` is forwarded to the drawer; see `NavDrawer`.
 #[component]
-pub fn TabHeader() -> impl IntoView {
+pub fn TabHeader(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+) -> impl IntoView {
     let (drawer_open, set_drawer_open) = signal(false);
     let (menu_open, set_menu_open) = signal(false);
+    // Leptos 0.8 optional Option props take the inner value at the call
+    // site, so unwrap once here and forward the plain callback.
+    let on_navigate = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
         <header class="mews2-header">
             <button
@@ -394,7 +429,10 @@ pub fn TabHeader() -> impl IntoView {
         {move || {
             if drawer_open.get() {
                 view! {
-                    <NavDrawer on_close=Callback::new(move |_| set_drawer_open.set(false)) />
+                    <NavDrawer
+                        on_close=Callback::new(move |_| set_drawer_open.set(false))
+                        on_navigate=on_navigate
+                    />
                 }
                     .into_any()
             } else {
@@ -553,12 +591,16 @@ fn LibraryTile(file: LibraryFile) -> impl IntoView {
 
 /// Library, Files tab (c29): header with the System Files folder pill,
 /// Files/Media toggle with Files selected, thumbnail grid of small cards
-/// with file-type icons.
+/// with file-type icons. `on_navigate` is forwarded to the drawer; see
+/// `NavDrawer`.
 #[component]
-pub fn LibraryFilesTab() -> impl IntoView {
+pub fn LibraryFilesTab(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+) -> impl IntoView {
     let files = sample_library_files();
     let (files_selected, set_files_selected) = signal(true);
     let (drawer_open, set_drawer_open) = signal(false);
+    let on_navigate = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
         <div class="mews2-tabs">
             <header class="mews2-header">
@@ -580,7 +622,10 @@ pub fn LibraryFilesTab() -> impl IntoView {
             {move || {
                 if drawer_open.get() {
                     view! {
-                        <NavDrawer on_close=Callback::new(move |_| set_drawer_open.set(false)) />
+                        <NavDrawer
+                            on_close=Callback::new(move |_| set_drawer_open.set(false))
+                            on_navigate=on_navigate
+                        />
                     }
                         .into_any()
                 } else {
@@ -599,11 +644,14 @@ pub fn LibraryFilesTab() -> impl IntoView {
 /// Library, Media tab, empty state (c30): Media selected, a real
 /// empty-state message instead of blank placeholder tiles.
 #[component]
-pub fn LibraryMediaTab() -> impl IntoView {
+pub fn LibraryMediaTab(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+) -> impl IntoView {
     let (files_selected, set_files_selected) = signal(false);
+    let on_navigate = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
         <div class="mews2-tabs">
-            <TabHeader />
+            <TabHeader on_navigate=on_navigate />
             <h1 class="mews2-heading">"Library"</h1>
             <FilesMediaToggle files_selected set_files_selected />
             <div class="mews2-empty-state" role="status">
@@ -619,11 +667,14 @@ pub fn LibraryMediaTab() -> impl IntoView {
 /// Library, Files tab, loading state (c31): Files selected, a spinner in
 /// the center of an otherwise empty screen.
 #[component]
-pub fn LibraryLoadingTab() -> impl IntoView {
+pub fn LibraryLoadingTab(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+) -> impl IntoView {
     let (files_selected, set_files_selected) = signal(true);
+    let on_navigate = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
         <div class="mews2-tabs">
-            <TabHeader />
+            <TabHeader on_navigate=on_navigate />
             <h1 class="mews2-heading">"Library"</h1>
             <FilesMediaToggle files_selected set_files_selected />
             <div class="mews2-spinner-wrap" role="status" aria-label="Loading">
@@ -634,16 +685,20 @@ pub fn LibraryLoadingTab() -> impl IntoView {
 }
 
 /// The full Library tab: Files and Media toggle switching between the
-/// grid, the empty Media state, and the loading state.
+/// grid, the empty Media state, and the loading state. `on_navigate` is
+/// forwarded to the drawer; see `NavDrawer`.
 #[component]
-pub fn LibraryTab() -> impl IntoView {
+pub fn LibraryTab(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+) -> impl IntoView {
     let (files_selected, set_files_selected) = signal(true);
     let (loading, _) = signal(false);
     let files = sample_library_files();
+    let on_navigate = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
         <div class="mews2-tabs">
             <TabsStyles />
-            <TabHeader />
+            <TabHeader on_navigate=on_navigate />
             <h1 class="mews2-heading">"Library"</h1>
             <FilesMediaToggle files_selected set_files_selected />
             {move || {
@@ -859,8 +914,11 @@ fn GoalRow(
 /// The Goals tab (c33), with the c32 filter menu. Heading Goals, green
 /// dot and Tracking in green, goal rows, "Show 6 more", then "Create a
 /// goal" with the category rows, each with a plus on the right.
+/// `on_navigate` is forwarded to the drawer; see `NavDrawer`.
 #[component]
-pub fn GoalsTab() -> impl IntoView {
+pub fn GoalsTab(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+) -> impl IntoView {
     let goals = sample_goals();
     let total_goals = goals.len();
     let (show_subtitles, set_show_subtitles) = signal(true);
@@ -869,6 +927,7 @@ pub fn GoalsTab() -> impl IntoView {
     let (drawer_open, set_drawer_open) = signal(false);
     let show_more = goals_show_more();
     let on_toggle = Callback::new(|_: &'static str| {});
+    let on_navigate = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
         <div class="mews2-tabs">
             <TabsStyles />
@@ -897,7 +956,10 @@ pub fn GoalsTab() -> impl IntoView {
             {move || {
                 if drawer_open.get() {
                     view! {
-                        <NavDrawer on_close=Callback::new(move |_| set_drawer_open.set(false)) />
+                        <NavDrawer
+                            on_close=Callback::new(move |_| set_drawer_open.set(false))
+                            on_navigate=on_navigate
+                        />
                     }
                         .into_any()
                 } else {
@@ -1053,13 +1115,16 @@ fn IdeaCard(idea: Idea, on_select: Callback<Idea>) -> impl IntoView {
 /// a back button to the list, F47). Detail content needing backend data
 /// is function phase (D2); only the navigation is frame work.
 #[component]
-pub fn IdeasTab() -> impl IntoView {
+pub fn IdeasTab(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+) -> impl IntoView {
     let ideas = sample_ideas();
     let (selected, set_selected) = signal::<Option<Idea>>(None);
+    let on_navigate = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
         <div class="mews2-tabs">
             <TabsStyles />
-            <TabHeader />
+            <TabHeader on_navigate=on_navigate />
             {move || match selected.get() {
                 Some(idea) => {
                     let (icon, title, body) = (idea.icon, idea.title, idea.body);

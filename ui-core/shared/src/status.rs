@@ -149,11 +149,18 @@ pub const SAMPLE_BROWSER_TASKS: &[BrowserTaskItem] = &[BrowserTaskItem {
 /// at `z-index: 0`, and the header, name, connected line and body sit
 /// at `z-index: 1` above it, so content renders above the graphics on
 /// all five tabs.
+///
+/// Fix pass 8 (Dec 6, 2026): the Email tab's empty state used
+/// `padding-top: 25vh`, which pushed the "Create an email" pill below
+/// the fold so only its top half showed above the bottom navbar.
+/// `8vh` leaves the whole empty state, pill included, visible at rest
+/// on a phone viewport; the same value is in this crate's
+/// standalone-demo `index.html`.
 #[component]
 pub fn StatusStyles() -> impl IntoView {
     view! {
         <style>
-            ".mews-status{max-width:480px;margin:0 auto;padding:20px 20px 40px;min-height:100vh;position:relative;isolation:isolate;background:#000;color:#fff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
+            ".mews-status{max-width:480px;margin:0 auto;padding:20px 20px 40px;position:relative;isolation:isolate;background:#000;color:#fff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
             .mews-status *{box-sizing:border-box}
             .mews-status button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
             .mews-status svg{display:block;max-width:100%;transform:none}
@@ -191,7 +198,7 @@ pub fn StatusStyles() -> impl IntoView {
             .mews-status-lightning{width:28px;height:28px;border-radius:50%;background:#30d158;color:#000;display:inline-flex;align-items:center;justify-content:center}
             .mews-status-lightning svg{width:18px;height:18px}
             .mews-status .mews-tab-pill{margin-top:28px}
-            .mews-status-body{margin-top:28px}
+            .mews-status-body{margin-top:40px}
             .mews-status-section-head{display:flex;align-items:center;justify-content:space-between;width:100%;font-size:22px;font-weight:600;padding:8px 0}
             .mews-status-section-title{font-size:22px;font-weight:600;margin:24px 0 8px}
             .mews-status-chevron{font-size:22px;color:#fff}
@@ -203,7 +210,7 @@ pub fn StatusStyles() -> impl IntoView {
             .mews-identity-label{font-size:15px;font-weight:700;letter-spacing:.08em;color:#8e8e93;margin-top:20px}
             .mews-identity-toggle{flex:none;width:56px;height:56px;border-radius:50%;background:#2c2c2e;position:relative}
             .mews-identity-toggle::after{content:\"\";position:absolute;inset:0;margin:auto;width:22px;height:22px;border-radius:50%;background:#fff}
-            .mews-identity-edit{width:100%;margin-top:28px;background:#2c2c2e;padding:16px;font-size:18px}
+            .mews-identity-edit{width:100%;margin-top:44px;background:#2c2c2e;padding:16px;font-size:18px}
             .mews-identity-cards{display:flex;gap:16px;margin-top:24px}
             .mews-identity-card{flex:1;aspect-ratio:1;display:flex;flex-direction:column;padding:20px}
             .mews-identity-card-soul{background:linear-gradient(135deg,#7b5ea7,#a06bb8 55%,#c07fc0)}
@@ -211,7 +218,7 @@ pub fn StatusStyles() -> impl IntoView {
             .mews-identity-card-title{font-size:28px;font-weight:800;letter-spacing:.02em}
             .mews-identity-card-care{font-size:13px;font-weight:700;letter-spacing:.12em;color:rgba(255,255,255,.75);margin-top:6px}
             .mews-identity-card-foot{margin-top:auto;display:flex;justify-content:space-between;align-items:center;font-size:18px;color:rgba(255,255,255,.85)}
-            .mews-email{display:flex;flex-direction:column;align-items:center;text-align:center;padding-top:25vh}
+            .mews-email{display:flex;flex-direction:column;align-items:center;text-align:center;padding-top:8vh}
             .mews-email-icon svg{width:96px;height:96px}
             .mews-email-title{font-size:24px;font-weight:700;margin-top:28px}
             .mews-email-body{font-size:18px;color:#8e8e93;margin-top:10px}

@@ -16,6 +16,10 @@ pub struct Credential {
 
 /// Rows visible in c23, in the order shown. The list scrolls on; the
 /// capture cuts off at huggingface.co, so this is the visible head.
+/// NOTE (fix pass 8, item 10): the capture shows api.github.com five
+/// times as visually identical rows (no username line on any of them),
+/// but the sample keeps one row per domain — duplicate rows are a
+/// sample-data defect, not five distinguishable credentials.
 pub const CREDENTIALS: &[Credential] = &[
     Credential {
         domain: "airforcefilterdemo.vercel.app",
@@ -23,22 +27,6 @@ pub const CREDENTIALS: &[Credential] = &[
     },
     Credential {
         domain: "amazon.com",
-        masked_username: None,
-    },
-    Credential {
-        domain: "api.github.com",
-        masked_username: None,
-    },
-    Credential {
-        domain: "api.github.com",
-        masked_username: None,
-    },
-    Credential {
-        domain: "api.github.com",
-        masked_username: None,
-    },
-    Credential {
-        domain: "api.github.com",
         masked_username: None,
     },
     Credential {

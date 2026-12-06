@@ -2,7 +2,7 @@
 //!
 //! Dark mode. Header: hamburger left, Cobalt avatar centered with the name
 //! pill below it, sliders button right. Heading "Feed". The prompt pill is
-//! a real text input holding the feed prompt. Each post has an SVG icon at
+//! a wrapping text area holding the feed prompt. Each post has an SVG icon at
 //! the left of a bold title, body text with the source as a blue link, an
 //! optional deadline card with a pink top edge, and an action row: heart,
 //! comment, "Let's do it" with a sparkle icon, age, and an info icon.
@@ -40,21 +40,23 @@ pub fn FeedScreen() -> impl IntoView {
     }
 }
 
-/// The prompt pill under the heading. A real text input holding the feed
-/// prompt; the placeholder is short so it fits the pill. The filter panel
-/// itself is function phase; this input edits the prompt text only.
+/// The prompt pill under the heading. A wrapping text area holding the
+/// feed prompt, so the full prompt stays readable inside the column
+/// instead of running off the right edge as a single-line input did.
+/// The filter panel itself is function phase; this input edits the
+/// prompt text only.
 #[component]
 pub fn FeedPromptPill(prompt: &'static str) -> impl IntoView {
     let (value, set_value) = signal(prompt.to_string());
     view! {
-        <input
-            type="text"
+        <textarea
             prop:value=value
             on:input=move |ev| set_value.set(event_target_value(&ev))
             placeholder="Describe your feed…"
             aria-label="Feed prompt"
+            rows="3"
             style=format!(
-                "display:block;width:100%;box-sizing:border-box;background:{SURFACE};border:none;outline:none;border-radius:999px;padding:14px 20px;color:{TEXT};font-size:18px;margin-bottom:20px;font-family:inherit;"
+                "display:block;width:100%;box-sizing:border-box;background:{SURFACE};border:none;outline:none;border-radius:999px;padding:14px 20px;color:{TEXT};font-size:18px;line-height:1.4;margin-bottom:20px;font-family:inherit;resize:none;"
             )
         />
     }

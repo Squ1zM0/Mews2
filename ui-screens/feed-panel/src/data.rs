@@ -43,8 +43,9 @@ pub struct Deadline {
     pub time: &'static str,
 }
 
-/// The Feed prompt, capture c35. The prompt pill on the Feed screen shows
-/// this text truncated with an ellipsis.
+/// The Feed prompt, capture c35. The prompt pill on the Feed screen wraps
+/// this text onto multiple lines so the whole prompt stays readable
+/// inside the column.
 pub const FEED_PROMPT: &str =
     "Make me a feed only about available voice acting roles. The specific projects.";
 

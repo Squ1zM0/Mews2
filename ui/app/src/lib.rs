@@ -165,6 +165,42 @@ pub fn Mews2App() -> impl IntoView {
         active.set(tab);
         go_to(screen, prev, Screen::from(tab));
     });
+    // Fix pass 8: the side-panel drawer's destination keys. Tab keys
+    // switch the bottom tab like the navbar does; Status and Settings
+    // are not tabs, so they land on their screens the same way the
+    // assembly scaffolding buttons do (Settings always reopens on Main).
+    let navigate_drawer = Callback::new(move |key: &'static str| {
+        match key {
+            "chat" => {
+                active.set(Tab::Chat);
+                go_to(screen, prev, Screen::Chat);
+            }
+            "feed" => {
+                active.set(Tab::Feed);
+                go_to(screen, prev, Screen::Feed);
+            }
+            "ideas" => {
+                active.set(Tab::Ideas);
+                go_to(screen, prev, Screen::Ideas);
+            }
+            "goals" => {
+                active.set(Tab::Goals);
+                go_to(screen, prev, Screen::Goals);
+            }
+            "library" => {
+                active.set(Tab::Library);
+                go_to(screen, prev, Screen::Library);
+            }
+            "status" => go_to(screen, prev, Screen::Status),
+            "settings" => {
+                settings_section.set(SettingsSection::Main);
+                settings_c_screen.set(SettingsCScreen::Connectors);
+                settings_b_screen.set(SettingsBScreen::Redeem);
+                go_to(screen, prev, Screen::Settings);
+            }
+            _ => {}
+        }
+    });
     // X on the status screen returns to the chat tab.
     let close_status = Callback::new(move |_| {
         active.set(Tab::Chat);
@@ -295,9 +331,9 @@ pub fn Mews2App() -> impl IntoView {
                     }
                     .into_any(),
                     Screen::Feed => view! { <FeedScreen /> }.into_any(),
-                    Screen::Ideas => view! { <IdeasTab /> }.into_any(),
-                    Screen::Goals => view! { <GoalsTab /> }.into_any(),
-                    Screen::Library => view! { <LibraryTab /> }.into_any(),
+                    Screen::Ideas => view! { <IdeasTab on_navigate=navigate_drawer /> }.into_any(),
+                    Screen::Goals => view! { <GoalsTab on_navigate=navigate_drawer /> }.into_any(),
+                    Screen::Library => view! { <LibraryTab on_navigate=navigate_drawer /> }.into_any(),
                     Screen::Status => view! { <StatusScreen on_close=close_status /> }.into_any(),
                     Screen::Settings => view! {
                         <nav class="mews2-assembly-nav" aria-label="Settings batches">
