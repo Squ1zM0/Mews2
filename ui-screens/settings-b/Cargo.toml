@@ -1,4 +1,5 @@
 [package]
+autobins = false
 name = "mews2-settings-b"
 version = "0.1.0"
 edition = "2021"
@@ -10,9 +11,9 @@ name = "mews2_settings_b"
 crate-type = ["cdylib", "rlib"]
 path = "src/lib.rs"
 
-[[bin]]
-name = "mews2-settings-b"
-path = "src/main.rs"
+# No [[bin]] here: the standalone demo main (src/main.rs) is dormant.
+# autobins = false keeps it from becoming a bin; the crate ships as a lib only,
+# so the workspace exposes exactly one bin (api-dispatcher) to Vercel.
 
 [dependencies]
 leptos = { version = "0.8", features = ["csr"] }

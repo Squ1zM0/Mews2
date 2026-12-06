@@ -3,16 +3,21 @@
 # workspace/mews2/build/. Rust only, no React. See REPO-LAYOUT.md for
 # how this tree maps to the MASTER.xml build plan.
 #
-# API shape (fixed Dec 5, 2026, fix pass 1): Vercel's Rust runtime turns
-# every top-level `api/*.rs` file into a Serverless Function, and the
-# Hobby plan allows at most 12 functions per deployment while the API
-# surface has 32 routes. The whole API therefore ships as ONE function,
-# the catch-all dispatcher `api/[...route].rs` (declared as the root
-# package's [[bin]] below), which includes the per-route handler sources
-# as modules and dispatches on the request path. The API crates each
-# keep their handler sources (one file per route) and their lib with
-# the shared helpers; they no longer declare [[bin]]s of their own, so
-# the dispatcher is the single entrypoint and nothing is compiled twice.
+# API shape (fixed Dec 5, 2026, fix pass 1; layout fixed fix pass 5):
+# Vercel's Rust runtime turns every file matching `api/**/*.rs` into a
+# Serverless Function, and the Hobby plan allows at most 12 functions
+# per deployment while the API surface has 32 routes. The whole API
+# therefore ships as ONE function, the catch-all dispatcher
+# `api/[...route].rs` (declared as the root package's [[bin]] below),
+# which includes the per-route handler sources as modules and
+# dispatches on the request path. `api/` holds ONLY that one file:
+# the seven API crates live in `crates/` (approvals, chat, feed,
+# goals, library, phase2, schedules) because any .rs file left under
+# `api/` gets picked up as its own function (fix pass 4 failed on
+# `cargo build --bin activity` for exactly that reason). Every crate
+# sets `autobins = false` and no crate declares a [[bin]], so the
+# dispatcher is the single entrypoint and the single bin in the
+# workspace, and nothing is compiled twice.
 
 [package]
 name = "mews2-api"
@@ -25,13 +30,13 @@ members = [
     # API: one crate per route group; handler sources live in each
     # crate (one file per route, D1-D7) and are included by the root
     # dispatcher bin, which is the only [[bin]] in the workspace.
-    "api/approvals",
-    "api/chat",
-    "api/feed",
-    "api/goals",
-    "api/library",
-    "api/phase2",
-    "api/schedules",
+    "crates/approvals",
+    "crates/chat",
+    "crates/feed",
+    "crates/goals",
+    "crates/library",
+    "crates/phase2",
+    "crates/schedules",
     # Core: LLM clients, limiter, stop token, router (C1-C4, R1).
     "core/client",
     "core/coding",
@@ -86,13 +91,13 @@ tokio-stream = "0.1"
 url = "2.5.9"
 uuid = { version = "1", features = ["v4", "serde"] }
 vercel_runtime = "2"
-mews2-approvals = { path = "api/approvals" }
-mews2-chat-api = { path = "api/chat" }
-mews2-feed-api = { path = "api/feed" }
-mews2-goals-api = { path = "api/goals" }
-mews2-library-api = { path = "api/library" }
-mews2-phase2-stubs = { path = "api/phase2" }
-mews2-schedules = { path = "api/schedules" }
+mews2-approvals = { path = "crates/approvals" }
+mews2-chat-api = { path = "crates/chat" }
+mews2-feed-api = { path = "crates/feed" }
+mews2-goals-api = { path = "crates/goals" }
+mews2-library-api = { path = "crates/library" }
+mews2-phase2-stubs = { path = "crates/phase2" }
+mews2-schedules = { path = "crates/schedules" }
 mews2_limiter = { path = "core/limiter" }
 mews2_stop = { path = "core/stop" }
 

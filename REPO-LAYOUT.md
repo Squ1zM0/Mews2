@@ -1,5 +1,18 @@
 # Mews2 repo layout
 
+> Layout change, fix pass 5, Dec 5, 2026: the 7 API crates moved from
+> `api/` to `crates/` (same depth, so every relative `path = "../.."`
+> dependency still resolves unchanged). `api/` now holds exactly one
+> file, the catch-all dispatcher `api/[...route].rs`, which includes
+> the handler sources via `#[path = "../crates/..."]`. Reason: Vercel's
+> Rust runtime turns every file matching `api/**/*.rs` into a Function
+> and tried to build `api/approvals/src/bin/activity.rs` as its own
+> binary. `autobins = false` in every API crate (and the UI demo
+> crates) plus the removal of the two explicit UI `[[bin]]`s also make
+> `api-dispatcher` the only bin in the whole workspace. References to
+> `api/*` crate paths elsewhere in this document describe the pre-move
+> layout; read them as `crates/*` now.
+
 Assembly date: Dec 5, 2026. Source: the 28 micro-builder crates in
 `~/workspace/mews2/build/`, built Dec 5, 2026 against
 `~/workspace/mews2/MASTER.xml` (sole source of truth). This repo is a

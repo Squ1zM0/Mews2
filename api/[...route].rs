@@ -28,79 +28,79 @@ use http::Method;
 use vercel_runtime::{run, service_fn, Error, Request, Response, ResponseBody};
 
 // Chat and memory (api/chat crate).
-#[path = "chat/src/bin/chat.rs"]
+#[path = "../crates/chat/src/bin/chat.rs"]
 mod chat_bin;
-#[path = "chat/src/bin/chats_list.rs"]
+#[path = "../crates/chat/src/bin/chats_list.rs"]
 mod chats_list_bin;
-#[path = "chat/src/bin/chats_create.rs"]
+#[path = "../crates/chat/src/bin/chats_create.rs"]
 mod chats_create_bin;
-#[path = "chat/src/bin/chats_archive.rs"]
+#[path = "../crates/chat/src/bin/chats_archive.rs"]
 mod chats_archive_bin;
-#[path = "chat/src/bin/chats_unarchive.rs"]
+#[path = "../crates/chat/src/bin/chats_unarchive.rs"]
 mod chats_unarchive_bin;
-#[path = "chat/src/bin/chats_delete.rs"]
+#[path = "../crates/chat/src/bin/chats_delete.rs"]
 mod chats_delete_bin;
-#[path = "chat/src/bin/memory_list.rs"]
+#[path = "../crates/chat/src/bin/memory_list.rs"]
 mod memory_list_bin;
-#[path = "chat/src/bin/memory_create.rs"]
+#[path = "../crates/chat/src/bin/memory_create.rs"]
 mod memory_create_bin;
 
 // Approvals and activity (api/approvals crate).
-#[path = "approvals/src/bin/approvals.rs"]
+#[path = "../crates/approvals/src/bin/approvals.rs"]
 mod approvals_bin;
-#[path = "approvals/src/bin/decide.rs"]
+#[path = "../crates/approvals/src/bin/decide.rs"]
 mod decide_bin;
-#[path = "approvals/src/bin/activity.rs"]
+#[path = "../crates/approvals/src/bin/activity.rs"]
 mod activity_bin;
 
 // Feed, ideas, settings (api/feed crate).
-#[path = "feed/src/bin/feed.rs"]
+#[path = "../crates/feed/src/bin/feed.rs"]
 mod feed_bin;
-#[path = "feed/src/bin/feed_brief.rs"]
+#[path = "../crates/feed/src/bin/feed_brief.rs"]
 mod feed_brief_bin;
-#[path = "feed/src/bin/ideas.rs"]
+#[path = "../crates/feed/src/bin/ideas.rs"]
 mod ideas_bin;
-#[path = "feed/src/bin/ideas_build.rs"]
+#[path = "../crates/feed/src/bin/ideas_build.rs"]
 mod ideas_build_bin;
-#[path = "feed/src/bin/settings.rs"]
+#[path = "../crates/feed/src/bin/settings.rs"]
 mod settings_bin;
 
 // Goals (api/goals crate; bins live in api/goals/api/).
-#[path = "goals/api/goals.rs"]
+#[path = "../crates/goals/api/goals.rs"]
 mod goals_bin;
-#[path = "goals/api/goal_entries.rs"]
+#[path = "../crates/goals/api/goal_entries.rs"]
 mod goal_entries_bin;
-#[path = "goals/api/goal_complete.rs"]
+#[path = "../crates/goals/api/goal_complete.rs"]
 mod goal_complete_bin;
 
 // Library and artifacts (api/library crate).
-#[path = "library/src/bin/library.rs"]
+#[path = "../crates/library/src/bin/library.rs"]
 mod library_bin;
-#[path = "library/src/bin/upload.rs"]
+#[path = "../crates/library/src/bin/upload.rs"]
 mod upload_bin;
-#[path = "library/src/bin/share.rs"]
+#[path = "../crates/library/src/bin/share.rs"]
 mod share_bin;
-#[path = "library/src/bin/unshare.rs"]
+#[path = "../crates/library/src/bin/unshare.rs"]
 mod unshare_bin;
 
 // Phase 2 stubs (api/phase2 crate; honest 501s).
-#[path = "phase2/src/bin/voice_tts.rs"]
+#[path = "../crates/phase2/src/bin/voice_tts.rs"]
 mod voice_tts_bin;
-#[path = "phase2/src/bin/calls_place.rs"]
+#[path = "../crates/phase2/src/bin/calls_place.rs"]
 mod calls_place_bin;
 
 // Schedules (api/schedules crate).
-#[path = "schedules/src/bin/schedules_list.rs"]
+#[path = "../crates/schedules/src/bin/schedules_list.rs"]
 mod schedules_list_bin;
-#[path = "schedules/src/bin/schedules_create.rs"]
+#[path = "../crates/schedules/src/bin/schedules_create.rs"]
 mod schedules_create_bin;
-#[path = "schedules/src/bin/schedules_enable.rs"]
+#[path = "../crates/schedules/src/bin/schedules_enable.rs"]
 mod schedules_enable_bin;
-#[path = "schedules/src/bin/schedules_disable.rs"]
+#[path = "../crates/schedules/src/bin/schedules_disable.rs"]
 mod schedules_disable_bin;
-#[path = "schedules/src/bin/schedules_stop.rs"]
+#[path = "../crates/schedules/src/bin/schedules_stop.rs"]
 mod schedules_stop_bin;
-#[path = "schedules/src/bin/schedules_run.rs"]
+#[path = "../crates/schedules/src/bin/schedules_run.rs"]
 mod schedules_run_bin;
 
 #[tokio::main]
