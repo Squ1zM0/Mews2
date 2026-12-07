@@ -223,7 +223,7 @@
   .banner strong{display:block;margin-bottom:2px}
   .banner p{margin:0}
   .banner.safari{background:var(--accent-soft);border:1.5px solid var(--accent);color:var(--ink);margin:0 0 16px}
-  .safaribtn{display:inline-flex;align-items:center;gap:8px;margin-top:10px;background:var(--ink);color:var(--bg);text-decoration:none;font-weight:700;font-size:14.5px;padding:11px 16px;border-radius:10px;min-height:44px}
+  .safaribtn{display:inline-flex;align-items:center;gap:8px;margin-top:10px;background:var(--ink);color:var(--bg);text-decoration:none;font-weight:700;font-size:14.5px;padding:11px 16px;border-radius:10px;min-height:44px;border:none;cursor:pointer}
   .safaribtn:hover{filter:brightness(1.12)}
 
   /* Below sections */
@@ -256,7 +256,8 @@
   <div class="banner safari" id="safariBanner" role="alert">
     <strong>Open this page in Safari to use your voice</strong>
     <p>It looks like this page is open inside another app's built-in browser. In there, the microphone and speech recognition are blocked or unreliable — tapping the microphone button may do nothing at all. Voice works properly in Safari: open this same page there and the mic prompt will appear as expected.</p>
-    <a class="safaribtn" id="safariLink" href="#">Open this page in Safari</a>
+    <a class="safaribtn" id="safariLink" href="https://mews2-eight.vercel.app/live-voice-chat.html" target="_blank" rel="noopener">Open this page in Safari</a>
+    <p class="safarihow" id="safariHowTop" style="display:none;margin:10px 0 0">How: tap your browser's share or ⋯ menu and choose “Open in Safari” — or copy this page's address from the address bar and paste it into Safari.</p>
   </div>
 
   <div class="intro">
@@ -272,7 +273,8 @@
   <div class="banner err" id="errBanner" role="alert">
     <strong id="errTitle">Microphone problem</strong>
     <p id="errText"></p>
-    <a class="safaribtn" id="errSafariLink" href="#" style="display:none">Open this page in Safari</a>
+    <a class="safaribtn" id="errSafariLink" href="https://mews2-eight.vercel.app/live-voice-chat.html" target="_blank" rel="noopener" style="display:none">Open this page in Safari</a>
+    <p class="safarihow" id="errSafariHow" style="display:none;margin:10px 0 0">How: tap your browser's share or ⋯ menu and choose “Open in Safari” — or copy this page's address from the address bar and paste it into Safari.</p>
   </div>
 
   <div class="layout">
@@ -316,7 +318,8 @@
       <div class="banner stuck" id="srStuckBanner" role="alert">
         <strong>Your mic is heard, but speech-to-text returned nothing</strong>
         <p>The level meter and waveform above prove your voice is reaching the page, but in 8 seconds of talking the speech-recognition service sent back <b>zero</b> words — no interim, no final. That is exactly what happens in in-app browsers (like the browser inside Muse, Instagram, or Facebook): they pass the microphone through but block or swallow <span class="mono">webkitSpeechRecognition</span> results, so no reply can ever trigger. Open this same page in Safari and speak again — a single phrase there will answer. You can also keep typing below: typed messages still get a spoken Kokoro reply.</p>
-        <a class="safaribtn big" id="srStuckSafariLink" href="#">Open in Safari</a>
+        <a class="safaribtn big" id="srStuckSafariLink" href="https://mews2-eight.vercel.app/live-voice-chat.html" target="_blank" rel="noopener">Open in Safari</a>
+        <p class="safarihow" id="srStuckHow" style="display:none;margin:10px 0 0">How: tap your browser's share or ⋯ menu and choose “Open in Safari” — or copy this page's address from the address bar and paste it into Safari.</p>
         <button class="btn" id="srStuckTypeBtn" type="button" style="width:100%;margin-top:8px">Type instead — jump to the typing box</button>
       </div>
 
@@ -559,10 +562,21 @@
     return false;
   })();
 
-  var pageUrl = window.location.href;
-  safariLink.href = pageUrl;
-  errSafariLink.href = pageUrl;
-  if (srStuckSafariLink) srStuckSafariLink.href = pageUrl;
+  // DEPLOYED COPY ONLY: the "Open in Safari" controls are direct links
+  // to the hardcoded live URL (no page-address reading anywhere). The artifact
+  // build keeps buttons that reveal how-to steps instead.
+  function wireSafariHow(btnId, noteId){
+    var b = $(btnId), n = $(noteId);
+    if (!b || !n) return;
+    b.addEventListener("click", function(){
+      var show = n.style.display === "none";
+      n.style.display = show ? "block" : "none";
+      dbg("UI", "Open-in-Safari how-to " + (show ? "shown" : "hidden") + " via " + btnId);
+    });
+  }
+  wireSafariHow("safariLink", "safariHowTop");
+  wireSafariHow("errSafariLink", "errSafariHow");
+  wireSafariHow("srStuckSafariLink", "srStuckHow");
   if (IN_APP) safariBanner.classList.add("show");
   if (!SR && !IN_APP) { noSrBanner.classList.add("show"); }
   if (!SR) setSrStatus("err", "SpeechRecognition is NOT available in this browser — the mic meter can move, but no interim/final text can ever arrive here. Type below for a Kokoro reply, or open this page in Safari.");
@@ -619,7 +633,7 @@
       }).catch(function(err){ micPermissionState = "query failed: " + (err && err.message ? err.message : err); dbg("MIC-PERMISSION", "query failed: " + micPermissionState); });
     } else { micPermissionState = "navigator.permissions not available"; dbg("MIC-PERMISSION", "navigator.permissions not available"); }
   } catch(e) { micPermissionState = "query threw: " + e.message; }
-  dbg("ENV", "Page loaded. URL=" + pageUrl);
+  dbg("ENV", "Page loaded.");
   dbg("ENV", "UA=" + UA);
   dbg("ENV", "Browser=" + parseBrowser() + " | iOS=" + (IS_IOS ? "yes" : "no") + " iOSVersion=" + parseIOSVersion() + " | platform=" + (navigator.platform||"") + " maxTouchPoints=" + navigator.maxTouchPoints + " language=" + (navigator.language||"") + " onLine=" + navigator.onLine + " secureContext=" + window.isSecureContext);
   dbg("ENV", "Context=" + browserContextLabel() + " IN_APP=" + IN_APP);
@@ -634,7 +648,7 @@
     lines.push("Page loaded: " + new Date(PAGE_LOADED_AT).toISOString() + " — session age " + Math.round((Date.now()-PAGE_LOADED_AT)/1000) + "s");
     lines.push("");
     lines.push("--- ENVIRONMENT ---");
-    lines.push("Page URL: " + pageUrl);
+    lines.push("Page URL: (not recorded — this page doesn't read its own address; the hosting app owns it. Check the browser address bar if you need it.)");
     lines.push("Referrer: " + (document.referrer || "(none)"));
     lines.push("User-Agent (raw): " + UA);
     lines.push("Browser: " + parseBrowser());
@@ -1010,8 +1024,8 @@
       finished = true;
       clearTimeout(watchdog);
       stopTtsMonitorBar();
-      dbg("KOKORO-SPEAK", "SUCCESS — playback finished, voice=" + kokoroVoice.value + " text=" + JSON.stringify(text));
-      kokoroLog.speakAttempts.push("[" + dbgTs() + "] SUCCESS playback finished: " + JSON.stringify(text));
+      dbg("KOKORO-SPEAK", "ENDED — Kokoro playback finished (speak is over, speaking -> false via finishSpeaking), voice=" + kokoroVoice.value + " text=" + JSON.stringify(text));
+      kokoroLog.speakAttempts.push("[" + dbgTs() + "] ENDED playback finished: " + JSON.stringify(text));
       ttsMonitor("idle", "Playback finished (Kokoro-82M, " + kokoroVoice.value + ").");
       finishSpeaking();
     }
@@ -1162,7 +1176,9 @@
   function finishSpeaking(){
     pendingReply = false;
     if (!speaking && !micOn) return;
+    var wasSpeaking = speaking;
     speaking = false;
+    dbg("SPEAK", "finishSpeaking() — speaking: " + wasSpeaking + " -> false | pendingReply=false | micOn=" + micOn + (micOn ? " | recognition resumes next" : ""));
     if (micOn) {
       setStatus("listening", mode === "ptt" ? "Mic on — hold to talk" : "Listening", mode === "ptt" ? "Mic is live" : "Listening… go ahead", mode === "ptt" ? "Hold the button (or keep it simple: switch to Hands-free)." : "Speak, then pause — I'll answer.");
       resumeRecognition();
@@ -1319,14 +1335,14 @@
         if (srResultCount === 0) setSrStatus("warn", "Recognition session ended with 0 results. It will restart while the mic is on — if the mic level keeps moving and this stays at 0, that's the in-app-browser failure (see banner after 8s)." + srCountsSuffix());
         else setSrStatus("idle", "Recognition session ended — restarting while the mic is on." + srCountsSuffix());
       }
-      if (recogWanted && micOn && !speaking && !pendingReply) {
-        // Small delay: calling start() synchronously inside onend throws
-        // InvalidStateError on some WebKit builds and silently kills the loop.
-        setTimeout(function(){
-          if (recogWanted && micOn && !speaking && !pendingReply && !recogActive) {
-            try { recog.start(); recogActive = true; } catch(e) {}
-          }
-        }, 120);
+      if (recogWanted && micOn) {
+        // Restart after a short delay: calling start() synchronously inside
+        // onend throws InvalidStateError on some WebKit builds and silently
+        // kills the loop. The scheduler re-checks at fire time — if a reply
+        // is speaking or pending by then it skips (and logs the skip), and
+        // finishSpeaking() schedules a fresh restart when speech ends, so
+        // the listening loop can never die silently again.
+        scheduleRecogRestart("onend — session ended, mic still wanted on", 250);
       }
     };
     return r;
@@ -1349,15 +1365,39 @@
     // recogActive is cleared by onend; don't force it here or a pending
     // final result arriving during stop() would be lost on WebKit.
   }
+  // Delayed recognition restart, shared by onend and finishSpeaking.
+  // Every restart is logged (RESTART #n) so the debug log proves the
+  // listening loop is alive; a restart that fires while a reply is
+  // speaking/pending is skipped AND logged with the blocking state,
+  // and finishSpeaking() schedules a fresh one when speech ends.
+  var recogRestartTimer = null;
+  var recogRestartCount = 0;
+  function scheduleRecogRestart(reason, delayMs){
+    if (!recog) return;
+    if (recogRestartTimer) { dbg("SR", "Restart already pending — not scheduling another (" + reason + ")"); return; }
+    dbg("SR", "Restart scheduled (" + reason + ") in " + (delayMs || 250) + "ms — recogWanted=" + recogWanted + " micOn=" + micOn + " speaking=" + speaking + " pendingReply=" + pendingReply + " recogActive=" + recogActive);
+    recogRestartTimer = setTimeout(function(){
+      recogRestartTimer = null;
+      if (recogWanted && micOn && !speaking && !pendingReply && !recogActive) {
+        recogRestartCount++;
+        dbg("SR", "RESTART #" + recogRestartCount + " — starting recognition again (" + reason + ")");
+        try { recog.start(); recogActive = true; }
+        catch(e) { dbg("SR", "RESTART #" + recogRestartCount + " start() threw: " + (e && e.name ? e.name : e) + " — next onend/finishSpeaking will schedule another"); }
+      } else {
+        dbg("SR", "Scheduled restart SKIPPED (" + reason + ") — recogWanted=" + recogWanted + " micOn=" + micOn + " speaking=" + speaking + " pendingReply=" + pendingReply + " recogActive=" + recogActive);
+      }
+    }, delayMs || 250);
+  }
   function resumeRecognition(){
     if (!SR || !micOn || speaking || pendingReply) return;
     recogWanted = true;
     startSrWatchdog();
-    if (recog && !recogActive) { try { recog.start(); recogActive = true; } catch(e) {} }
+    if (recog && !recogActive) scheduleRecogRestart("resumeRecognition — speech ended / reply lock released", 150);
   }
   function stopRecognition(){
     dbg("SR", "stopRecognition() called");
     recogWanted = false;
+    if (recogRestartTimer) { clearTimeout(recogRestartTimer); recogRestartTimer = null; dbg("SR", "Pending recognition restart cancelled by stopRecognition()"); }
     stopSrWatchdog();
     if (recog && recogActive) { try { recog.stop(); } catch(e) {} }
     recogActive = false;
@@ -1533,8 +1573,15 @@
         mode === "ptt" ? "Hold the button below while you speak." : (SR ? "Speak, then pause — I'll answer." : "Transcription isn't available in this browser — type below instead."));
       if (mode === "handsfree") startRecognition();
       if (turnCount === 0 && !log.querySelector(".msg")) {
+        // Welcome is TEXT ONLY — deliberately not spoken. speak() runs
+        // pauseRecognition(), which aborts the recognition session that
+        // startRecognition() just opened; on iPhone Safari that killed
+        // listening ~200ms in (error "aborted, No speech detected"),
+        // before the user ever spoke — and because `speaking` stayed
+        // true, onend never restarted it. Recognition started above
+        // now keeps running uninterrupted.
         addMsg("bot", "Mic's live. Say hello, ask me how voice chat works, or tap one of the prompt chips under the typing box. I'm a local demo script, so my answers are canned — the listening and speaking are the real test.");
-        speak("Mic's live. Say hello, or ask me how voice chat works.");
+        dbg("MIC", "Welcome message shown as TEXT ONLY (not spoken) — speaking it here used to abort the just-started recognition session before the user ever spoke.");
       }
     }).catch(function(err){
       gumDone = true;
