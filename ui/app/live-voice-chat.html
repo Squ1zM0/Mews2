@@ -320,6 +320,11 @@
         <button class="btn" id="srStuckTypeBtn" type="button" style="width:100%;margin-top:8px">Type instead — jump to the typing box</button>
       </div>
 
+      <button class="btn" id="copyDebugBtnStage" type="button" style="width:100%;margin-top:14px;background:var(--ink);color:var(--bg);border-color:var(--ink)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:17px;height:17px"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+        Copy Debug Log — if it isn't hearing you, tap this &amp; paste it in the chat
+      </button>
+
       <div class="controls">
         <div>
           <span class="seglabel" id="modeLabel">Listening mode</span>
@@ -395,6 +400,10 @@
       <div class="t-head">
         <h2>Conversation</h2>
         <div class="t-actions">
+          <button class="smallbtn" id="copyDebugBtn" type="button" style="background:var(--ink);color:var(--bg);border-color:var(--ink)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+            Copy Debug Log
+          </button>
           <button class="smallbtn" id="downloadBtn" type="button">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 21h16"/></svg>
             Download transcript
@@ -406,6 +415,7 @@
         </div>
       </div>
 
+      <div id="debugCopyStatus" role="status" aria-live="polite" style="display:none;padding:10px 18px;font-size:13.5px;border-bottom:1px solid var(--line);background:var(--accent-soft);color:var(--ink)"></div>
       <div class="log" id="log" aria-live="polite">
         <div class="empty" id="emptyState">
           <strong>Nothing here yet</strong>
@@ -557,6 +567,148 @@
   if (!SR && !IN_APP) { noSrBanner.classList.add("show"); }
   if (!SR) setSrStatus("err", "SpeechRecognition is NOT available in this browser — the mic meter can move, but no interim/final text can ever arrive here. Type below for a Kokoro reply, or open this page in Safari.");
 
+  // ---------- Debug log (Copy Debug Log) ----------
+  var PAGE_LOADED_AT = Date.now();
+  var debugEvents = [];
+  var micLevelHistory = []; // {iso, elapsedMs, db, pct, rms}
+  var conversationHistory = []; // {who, text, iso, elapsedMs}
+  var replyAttempts = []; // {iso, elapsedMs, userText, replyText, path}
+  var gumHistory = []; // getUserMedia attempts
+  var kokoroLog = { state: "not-started", model: "onnx-community/Kokoro-82M-v1.0-ONNX", lib: "https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js", device: "wasm", dtype: "q8", voice: "am_michael", progressEvents: [], lastError: null, loadStartedAt: null, loadFinishedAt: null, speakAttempts: [] };
+  var micPermissionState = "unknown (not queried yet)";
+  var lastMicLevelSampleAt = 0;
+  function dbgTs(){ var n = new Date(); return n.toISOString() + " (+" + (Date.now()-PAGE_LOADED_AT) + "ms)"; }
+  function dbg(cat, msg){
+    try {
+      var line = "[" + dbgTs() + "] [" + cat + "] " + String(msg == null ? "" : msg);
+      debugEvents.push(line);
+      if (debugEvents.length > 3000) debugEvents.splice(0, debugEvents.length - 3000);
+      if (window.console && console.log) console.log(line);
+    } catch(e) {}
+  }
+  function parseIOSVersion(){
+    var m = UA.match(/OS (\d+)[_.](\d+)(?:[_.](\d+))?/);
+    if (m) return m[1] + "." + m[2] + (m[3] ? "." + m[3] : "");
+    if (IS_IOS) return "iOS (version not in UA)";
+    return "not iOS";
+  }
+  function parseBrowser(){
+    if (/CriOS\//.test(UA)) return "Chrome on iOS (CriOS)";
+    if (/FxiOS\//.test(UA)) return "Firefox on iOS (FxiOS)";
+    if (/EdgiOS\//.test(UA)) return "Edge on iOS (EdgiOS)";
+    if (/OPiOS\//.test(UA)) return "Opera on iOS (OPiOS)";
+    if (/Edg\//.test(UA)) return "Microsoft Edge (desktop/Android)";
+    if (/Chrome\//.test(UA) && /Safari\//.test(UA)) return "Chrome / Chromium";
+    if (/Firefox\//.test(UA)) return "Firefox";
+    if (/Safari\//.test(UA) && /Version\//.test(UA)) { var vm = UA.match(/Version\/([\d.]+)/); return "Safari " + (vm ? vm[1] : ""); }
+    if (/Safari\//.test(UA)) return "Safari / WebKit (no Version token — likely in-app WebView)";
+    return "Unknown — see raw UA";
+  }
+  function browserContextLabel(){
+    if (IN_APP) return "IN-APP BROWSER / WebView (detected) — NOT full Safari. SpeechRecognition results are commonly swallowed here.";
+    if (IS_IOS) return "Safari (or a real iOS browser) — not detected as in-app";
+    return "Not detected as in-app browser";
+  }
+  // Query mic permission state up front (does not prompt)
+  try {
+    if (navigator.permissions && navigator.permissions.query) {
+      navigator.permissions.query({name:"microphone"}).then(function(res){
+        micPermissionState = res.state;
+        dbg("MIC-PERMISSION", "navigator.permissions microphone = " + res.state);
+        try { res.onchange = function(){ micPermissionState = res.state; dbg("MIC-PERMISSION", "microphone permission changed -> " + res.state); }; } catch(e) {}
+      }).catch(function(err){ micPermissionState = "query failed: " + (err && err.message ? err.message : err); dbg("MIC-PERMISSION", "query failed: " + micPermissionState); });
+    } else { micPermissionState = "navigator.permissions not available"; dbg("MIC-PERMISSION", "navigator.permissions not available"); }
+  } catch(e) { micPermissionState = "query threw: " + e.message; }
+  dbg("ENV", "Page loaded. URL=" + pageUrl);
+  dbg("ENV", "UA=" + UA);
+  dbg("ENV", "Browser=" + parseBrowser() + " | iOS=" + (IS_IOS ? "yes" : "no") + " iOSVersion=" + parseIOSVersion() + " | platform=" + (navigator.platform||"") + " maxTouchPoints=" + navigator.maxTouchPoints + " language=" + (navigator.language||"") + " onLine=" + navigator.onLine + " secureContext=" + window.isSecureContext);
+  dbg("ENV", "Context=" + browserContextLabel() + " IN_APP=" + IN_APP);
+  dbg("SR-SUPPORT", "SpeechRecognition=" + (!!window.SpeechRecognition) + " webkitSpeechRecognition=" + (!!window.webkitSpeechRecognition) + " resolved SR constructor=" + (SR ? "present" : "NULL — no transcription possible in this browser"));
+  dbg("KOKORO", "Initial state=not-started model=" + kokoroLog.model + " device=wasm dtype=q8 voice selector default=am_michael");
+  dbg("TTS-SUPPORT", "speechSynthesis=" + ("speechSynthesis" in window) + " AudioContext=" + (!!(window.AudioContext||window.webkitAudioContext)));
+
+  function buildDebugLog(){
+    var lines = [];
+    lines.push("=== LIVE VOICE CHAT — DEBUG LOG ===");
+    lines.push("Copied: " + new Date().toISOString() + " (local: " + new Date().toLocaleString() + ")");
+    lines.push("Page loaded: " + new Date(PAGE_LOADED_AT).toISOString() + " — session age " + Math.round((Date.now()-PAGE_LOADED_AT)/1000) + "s");
+    lines.push("");
+    lines.push("--- ENVIRONMENT ---");
+    lines.push("Page URL: " + pageUrl);
+    lines.push("Referrer: " + (document.referrer || "(none)"));
+    lines.push("User-Agent (raw): " + UA);
+    lines.push("Browser: " + parseBrowser());
+    lines.push("iOS: " + (IS_IOS ? "YES" : "no") + " — iOS version: " + parseIOSVersion());
+    lines.push("Platform: " + (navigator.platform||"") + " | maxTouchPoints: " + navigator.maxTouchPoints + " | language: " + (navigator.language||"") + " | languages: " + ((navigator.languages||[]).join(", ")||""));
+    lines.push("In-app browser vs Safari: " + browserContextLabel() + " (IN_APP=" + IN_APP + ")");
+    lines.push("Secure context (https): " + window.isSecureContext + " | Online: " + navigator.onLine + " | Visibility: " + document.visibilityState);
+    lines.push("Viewport: " + window.innerWidth + "x" + window.innerHeight + " | devicePixelRatio: " + window.devicePixelRatio + " | Screen: " + (window.screen ? window.screen.width + "x" + window.screen.height : "?"));
+    lines.push("");
+    lines.push("--- MICROPHONE ---");
+    lines.push("getUserMedia available: " + (!!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)));
+    lines.push("Mic permission (Permissions API): " + micPermissionState);
+    lines.push("Mic currently on: " + micOn + " | Mode: " + mode + " | Speaking: " + speaking + " | pendingReply: " + pendingReply);
+    lines.push("Selected mic (dropdown value): " + (micSelect ? (micSelect.value || "(default)") : "?"));
+    lines.push("Mic meta (live track info): " + (micMeta ? micMeta.textContent : "?"));
+    if (stream) {
+      try { stream.getAudioTracks().forEach(function(t,i){ var s = {}; try { s = t.getSettings(); } catch(e) {} lines.push("Live track " + i + ": label=" + t.label + " enabled=" + t.enabled + " muted=" + t.muted + " readyState=" + t.readyState + " settings=" + JSON.stringify(s)); }); } catch(e) { lines.push("Live track read error: " + e.message); }
+    } else lines.push("Live track: (no active stream)");
+    lines.push("AudioContext (mic analyser): " + (audioCtx ? ("state=" + audioCtx.state + " sampleRate=" + audioCtx.sampleRate) : "(none / closed)"));
+    lines.push("getUserMedia history (" + gumHistory.length + " attempt(s)):");
+    if (!gumHistory.length) lines.push("  (no getUserMedia call yet — mic button not tapped, or not reached)");
+    gumHistory.forEach(function(g){ lines.push("  " + g); });
+    lines.push("");
+    lines.push("Mic level over time — " + micLevelHistory.length + " sample(s), ~1 per second while mic on (dB is RMS-derived, matches the on-page meter):");
+    if (!micLevelHistory.length) lines.push("  (no samples — mic never reached speech level sampling, or never turned on)");
+    micLevelHistory.forEach(function(s){ lines.push("  [" + s.iso + " +" + s.elapsedMs + "ms] " + s.db + " (bar " + s.pct + "%, rms " + s.rms + ") recogResultsSoFar=" + s.srResults); });
+    // Peak summary
+    if (micLevelHistory.length) {
+      var peak = micLevelHistory[0]; micLevelHistory.forEach(function(s){ if (s.pct > peak.pct) peak = s; });
+      lines.push("  PEAK: " + peak.db + " at +" + peak.elapsedMs + "ms | Cumulative speech-level time (SR watchdog): " + Math.round(micSpeechMs) + "ms | Stuck banner shown: " + srStuckShown);
+    }
+    lines.push("");
+    lines.push("--- SPEECH RECOGNITION ---");
+    lines.push("Support: SpeechRecognition=" + (!!window.SpeechRecognition) + " webkitSpeechRecognition=" + (!!window.webkitSpeechRecognition) + " constructor resolved: " + (SR ? "YES" : "NO"));
+    lines.push("Status line now: " + (srStatusText ? srStatusText.textContent : "?"));
+    lines.push("recogActive=" + recogActive + " recogWanted=" + recogWanted + " continuous=" + (IS_IOS ? "false (iOS single-shot)" : "true") + " lang=en-US interimResults=true");
+    lines.push("Counters: onresult events=" + srResultCount + " interim=" + srInterimCount + " final=" + srFinalCount + " lastResultAt=" + (srLastAt ? new Date(srLastAt).toISOString() : "(never)") + " sessionStartedAt=" + (srSessionStartedAt ? new Date(srSessionStartedAt).toISOString() : "(never)"));
+    lines.push("Last interim: " + (srLastInterim ? JSON.stringify(srLastInterim) : "(none pending)"));
+    lines.push("Last final: " + (srLastFinal ? JSON.stringify(srLastFinal) : "(none)"));
+    lines.push("Last heard (handled): " + (lastHeard ? JSON.stringify(lastHeard) : "(none)"));
+    lines.push("Diagnosis hint: if mic level samples show speech (>-35 dB) for 8s+ but onresult=0 / final=0, recognition is being swallowed — classic in-app WebView behaviour. If final>=1 but no reply, look at REPLY / KOKORO sections below.");
+    lines.push("");
+    lines.push("--- KOKORO-82M (REPLY VOICE) ---");
+    lines.push("State: " + kokoroLog.state + " | Model: " + kokoroLog.model + " | Lib: " + kokoroLog.lib);
+    lines.push("Device: wasm (forced) | dtype: q8 (forced) | Voice selected: " + (kokoroVoice ? kokoroVoice.value : "?") + " | Speed: " + (rateRange ? rateRange.value : "?") + "x");
+    lines.push("Load started: " + (kokoroLog.loadStartedAt || "(not started)") + " | Load finished: " + (kokoroLog.loadFinishedAt || "(not finished)"));
+    lines.push("Last error: " + (kokoroLog.lastError || "(none)"));
+    lines.push("TTS monitor now: " + (ttsState ? ttsState.textContent : "?"));
+    lines.push("Playback AudioContext: " + (playCtx ? ("state=" + playCtx.state + " sampleRate=" + playCtx.sampleRate) : "(not created)"));
+    lines.push("Progress events (" + kokoroLog.progressEvents.length + "):");
+    if (!kokoroLog.progressEvents.length) lines.push("  (none — model load not started or no progress callbacks fired)");
+    kokoroLog.progressEvents.forEach(function(p){ lines.push("  " + p); });
+    lines.push("Speak attempts (" + kokoroLog.speakAttempts.length + "):");
+    if (!kokoroLog.speakAttempts.length) lines.push("  (none)");
+    kokoroLog.speakAttempts.forEach(function(p){ lines.push("  " + p); });
+    lines.push("");
+    lines.push("--- REPLY ATTEMPTS ---");
+    lines.push("Voice replies toggle: " + (speakReplies ? "ON" : "OFF") + " | Turn count: " + turnCount);
+    if (!replyAttempts.length) lines.push("(no reply attempts yet — no user text was ever handled)");
+    replyAttempts.forEach(function(r, idx){ lines.push((idx+1) + ". [" + r.iso + " +" + r.elapsedMs + "ms] USER: " + JSON.stringify(r.userText)); lines.push("   REPLY: " + JSON.stringify(r.replyText)); lines.push("   PATH: " + r.path); });
+    lines.push("");
+    lines.push("--- CONVERSATION HISTORY (full back-and-forth, in order — same as the chat shown on the page) ---");
+    if (!conversationHistory.length) lines.push("(empty — no messages yet)");
+    conversationHistory.forEach(function(m, idx){ lines.push((idx+1) + ". [" + m.iso + "] " + (m.who === "user" ? "YOU" : "AGENT") + ": " + m.text); });
+    lines.push("");
+    lines.push("--- FULL EVENT LOG (chronological, timestamped) ---");
+    lines.push("Covers: env, mic permission + getUserMedia, mic start/stop, every recognition start / audiostart / speechstart / speechend / interim / final / nomatch / error / end, Kokoro load + progress + speak + fallback, every reply attempt, and every message added to the chat.");
+    if (!debugEvents.length) lines.push("(no events)");
+    debugEvents.forEach(function(e){ lines.push(e); });
+    lines.push("");
+    lines.push("=== END DEBUG LOG ===");
+    return lines.join("\n");
+  }
+
   // ---------- Helpers ----------
   function nowTime(){
     var d = new Date();
@@ -583,12 +735,14 @@
     if (!srStatusEl || !srStatusText) return;
     srStatusEl.setAttribute("data-kind", kind || "idle");
     srStatusText.textContent = text;
+    dbg("SR-STATUS", "(" + (kind||"idle") + ") " + text);
   }
   function srCountsSuffix(){
     return " · " + srResultCount + " result" + (srResultCount === 1 ? "" : "s") + " total (" + srInterimCount + " interim, " + srFinalCount + " final)";
   }
   function showSrStuck(){
     if (srStuckShown) return;
+    dbg("SR-STUCK", "Showing stuck banner — micSpeechMs=" + Math.round(micSpeechMs) + " srResultCount=" + srResultCount);
     srStuckShown = true;
     if (srStuckBanner) srStuckBanner.classList.add("show");
     setSrStatus("err", "STUCK — mic level is active (" + Math.round(micSpeechMs/1000) + "s of speech-level audio) but webkitSpeechRecognition returned 0 results. No interim, no final. See the banner below — open in Safari or type instead." + srCountsSuffix());
@@ -623,6 +777,8 @@
   });
 
   function addMsg(who, text){
+    conversationHistory.push({ who: who, text: text, iso: new Date().toISOString(), elapsedMs: Date.now()-PAGE_LOADED_AT });
+    dbg("CHAT", (who === "user" ? "YOU" : "AGENT") + ": " + JSON.stringify(text));
     if (emptyState) { emptyState.remove(); emptyState = null; }
     var row = document.createElement("div");
     row.className = "msg " + (who === "user" ? "user" : "bot");
@@ -794,14 +950,19 @@
     }, 90);
   }
   function loadKokoro(){
-    if (kokoroTTS) return Promise.resolve(kokoroTTS);
-    if (kokoroLoading) return kokoroLoading;
+    if (kokoroTTS) { dbg("KOKORO", "loadKokoro() — already loaded, returning cached instance"); return Promise.resolve(kokoroTTS); }
+    if (kokoroLoading) { dbg("KOKORO", "loadKokoro() — load already in progress, returning same promise"); return kokoroLoading; }
+    kokoroLog.state = "loading"; kokoroLog.loadStartedAt = new Date().toISOString(); kokoroLog.voice = kokoroVoice ? kokoroVoice.value : "am_michael";
+    dbg("KOKORO", "loadKokoro() START — model=" + KOKORO_MODEL + " device=wasm dtype=q8 lib=" + KOKORO_LIB);
     ttsMonitor("starting", "Loading Kokoro-82M in this page (WASM, q8) — the first run downloads the model once, about 92 MB; your browser caches it after that…");
     kokoroLoading = import(KOKORO_LIB).then(function(mod){
       return mod.KokoroTTS.from_pretrained(KOKORO_MODEL, {
         dtype: "q8",
         device: "wasm",
         progress_callback: function(p){
+          var entry = "[" + dbgTs() + "] " + JSON.stringify(p || {});
+          kokoroLog.progressEvents.push(entry);
+          dbg("KOKORO-PROGRESS", JSON.stringify(p || {}));
           if (p && p.status === "progress" && typeof p.progress === "number" && isFinite(p.progress)) {
             ttsMonitor("starting", "Downloading the Kokoro-82M model — " + Math.round(p.progress) + "% (one-time, about 92 MB; cached after this).");
           } else if (p && p.status === "ready") {
@@ -812,15 +973,21 @@
     }).then(function(tts){
       kokoroTTS = tts;
       kokoroLoading = null;
+      kokoroLog.state = "loaded"; kokoroLog.loadFinishedAt = new Date().toISOString();
+      dbg("KOKORO", "loadKokoro() SUCCESS — model ready at " + kokoroLog.loadFinishedAt);
       return tts;
     }).catch(function(err){
       kokoroLoading = null;
+      kokoroLog.state = "load-failed"; kokoroLog.lastError = (err && err.message ? err.message : String(err));
+      dbg("KOKORO", "loadKokoro() FAILED: " + kokoroLog.lastError);
       throw err;
     });
     return kokoroLoading;
   }
   function speakKokoro(text, onFallback){
-    if (!ensurePlayCtx()) { onFallback(); return; }
+    kokoroLog.speakAttempts.push("[" + dbgTs() + "] speakKokoro attempt: " + JSON.stringify(text) + " voice=" + (kokoroVoice ? kokoroVoice.value : "?") + " speed=" + (rateRange ? rateRange.value : "?"));
+    dbg("KOKORO-SPEAK", "Attempt: " + JSON.stringify(text) + " voice=" + (kokoroVoice ? kokoroVoice.value : "?"));
+    if (!ensurePlayCtx()) { dbg("KOKORO-SPEAK", "No playback AudioContext — falling back to browser voice"); kokoroLog.speakAttempts.push("[" + dbgTs() + "] FALLBACK (no AudioContext) for: " + JSON.stringify(text)); onFallback(); return; }
     var gen = ++playGen;
     speaking = true;
     setStatus("speaking", "Speaking", "Answering out loud…", "Tap “Stop speaking” to interrupt.");
@@ -833,6 +1000,8 @@
       // download): let the browser voice take this reply — Kokoro
       // keeps loading in the background for the next one.
       stopKokoro();
+      dbg("KOKORO-SPEAK", "WATCHDOG 180s — no audio started, falling back to browser voice for: " + JSON.stringify(text));
+      kokoroLog.speakAttempts.push("[" + dbgTs() + "] FALLBACK (watchdog timeout) for: " + JSON.stringify(text));
       ttsMonitor("error", "Kokoro is taking a long time to get going — the browser voice is speaking this reply instead. Kokoro keeps loading in the background; watch this monitor and try the test button again shortly.");
       onFallback();
     }, 180000);
@@ -841,6 +1010,8 @@
       finished = true;
       clearTimeout(watchdog);
       stopTtsMonitorBar();
+      dbg("KOKORO-SPEAK", "SUCCESS — playback finished, voice=" + kokoroVoice.value + " text=" + JSON.stringify(text));
+      kokoroLog.speakAttempts.push("[" + dbgTs() + "] SUCCESS playback finished: " + JSON.stringify(text));
       ttsMonitor("idle", "Playback finished (Kokoro-82M, " + kokoroVoice.value + ").");
       finishSpeaking();
     }
@@ -881,6 +1052,8 @@
             if (!started) {
               started = true;
               clearTimeout(watchdog);
+              dbg("KOKORO-SPEAK", "First audio chunk scheduled — playback STARTED, voice=" + kokoroVoice.value + " speed=" + speed);
+              kokoroLog.speakAttempts.push("[" + dbgTs() + "] PLAYBACK STARTED: " + JSON.stringify(text));
               ttsMonitor("playing", "Playing — Kokoro-82M is speaking in " + kokoroVoice.value + " at " + speed.toFixed(2).replace(/0$/, "") + "×, generated right in this page.");
               startOutputMonitor();
             }
@@ -896,6 +1069,8 @@
       if (!started) {
         // Model loaded but produced no audio at all.
         stopKokoro();
+        dbg("KOKORO-SPEAK", "FAILED — model produced NO audio, falling back: " + JSON.stringify(text));
+        kokoroLog.speakAttempts.push("[" + dbgTs() + "] FALLBACK (no audio produced) for: " + JSON.stringify(text));
         ttsMonitor("error", "Kokoro-82M produced no audio for that reply. The browser voice is speaking it instead.");
         onFallback();
       } else if (playSources.length === 0) {
@@ -905,20 +1080,25 @@
       if (gen !== playGen) return; // stopped or superseded on purpose
       clearTimeout(watchdog);
       stopKokoro();
+      dbg("KOKORO-SPEAK", "FAILED — error: " + (err && err.message ? err.message : err) + " — falling back for: " + JSON.stringify(text));
+      kokoroLog.speakAttempts.push("[" + dbgTs() + "] FALLBACK (error: " + (err && err.message ? err.message : "load error") + ") for: " + JSON.stringify(text));
+      kokoroLog.lastError = (err && err.message ? err.message : String(err));
       ttsMonitor("error", "Kokoro-82M couldn't run in this browser (" + (err && err.message ? err.message : "load error") + "). It needs a network connection for the one-time model download — the browser voice is speaking this reply instead.");
       onFallback();
     });
   }
 
   function speak(text, force){
-    if (!speakReplies && !force) { finishSpeaking(); return; }
+    dbg("REPLY-SPEAK", "speak() called force=" + !!force + " speakReplies=" + speakReplies + " text=" + JSON.stringify(text));
+    if (!speakReplies && !force) { dbg("REPLY-SPEAK", "Skipped — voice replies OFF and not forced"); finishSpeaking(); return; }
     stopTts();
     // Kokoro-82M is the speaking voice. If it can't load or run on
     // this device, the browser voice speaks the reply instead — never silence.
     speakKokoro(text, function(){ speakBrowser(text); });
   }
   function speakBrowser(text){
-    if (!tts) { finishSpeaking(); return; }
+    dbg("TTS-FALLBACK", "speakBrowser() called: " + JSON.stringify(text) + " speechSynthesis=" + (!!tts));
+    if (!tts) { dbg("TTS-FALLBACK", "No speechSynthesis — cannot speak, finishing turn"); finishSpeaking(); return; }
     var wasActive = false;
     try { wasActive = tts.speaking || tts.pending; } catch(e) {}
     if (wasActive) { try { tts.cancel(); } catch(e) {} }
@@ -955,17 +1135,20 @@
     }, 2000);
     u.onstart = function(){
       ttsUtterStarted = true;
+      dbg("TTS-FALLBACK", "onstart — browser voice playback STARTED for: " + JSON.stringify(text));
       if (ttsWatchdog) { clearTimeout(ttsWatchdog); ttsWatchdog = null; }
       ttsMonitor("playing", "Playing — the browser fallback voice is speaking this reply. Kokoro-82M is the main voice and answers whenever it can load.");
       startTtsMonitor();
     };
     u.onend = function(){
+      dbg("TTS-FALLBACK", "onend — browser voice playback FINISHED for: " + JSON.stringify(text));
       if (ttsWatchdog) { clearTimeout(ttsWatchdog); ttsWatchdog = null; }
       stopTtsMonitorBar();
       ttsMonitor("idle", "Playback finished.");
       finishSpeaking();
     };
     u.onerror = function(ev){
+      dbg("TTS-FALLBACK", "onerror — " + (ev && ev.error ? ev.error : "unknown") + " for: " + JSON.stringify(text));
       if (ttsWatchdog) { clearTimeout(ttsWatchdog); ttsWatchdog = null; }
       stopTtsMonitorBar();
       if (ev && ev.error && ev.error !== "interrupted" && ev.error !== "canceled") {
@@ -1021,8 +1204,11 @@
     capText.textContent = "";
     setStatus("thinking", "Thinking", "Got it — thinking…", "");
     setSrStatus("ok", "Reply triggered by: \u201C" + clean + "\u201D — one final result is enough, no second phrase needed." + srCountsSuffix());
+    dbg("REPLY", "Handling user text -> generating reply for: " + JSON.stringify(clean));
     setTimeout(function(){
       var reply = brain(clean);
+      replyAttempts.push({ iso: new Date().toISOString(), elapsedMs: Date.now()-PAGE_LOADED_AT, userText: clean, replyText: reply, path: "pending — see KOKORO/TTS events after this timestamp (Kokoro speak success or browser fallback)" });
+      dbg("REPLY", "Reply generated: " + JSON.stringify(reply) + " | speakReplies=" + speakReplies + " — attempting speech now");
       addMsg("bot", reply);
       // speak() -> speakKokoro/speakBrowser; if voice replies are off,
       // speak() calls finishSpeaking() which clears pendingReply.
@@ -1046,16 +1232,18 @@
     r.onstart = function(){
       recogActive = true;
       srSessionStartedAt = Date.now();
+      dbg("SR", "onstart — recognition STARTED lang=en-US continuous=" + r.continuous + " interimResults=true");
       if (!srResultCount) setSrStatus("idle", "Started — listening now, waiting for the first result. Mic level moving alone does NOT count; watch this line for interim/final." + srCountsSuffix());
       else setSrStatus("ok", "Restarted and listening." + srCountsSuffix() + (srLastFinal ? " · Last final: \u201C" + srLastFinal + "\u201D" : ""));
     };
-    r.onaudiostart = function(){ setSrStatus(srResultCount ? "ok" : "idle", "Audio capture started by recognition — still waiting for a text result." + srCountsSuffix()); };
-    r.onspeechstart = function(){ setSrStatus(srResultCount ? "ok" : "warn", "Speech detected by recognition — expecting an interim result next…" + srCountsSuffix()); };
-    r.onspeechend = function(){ if (!pendingReply) setSrStatus(srResultCount ? "ok" : "warn", "Speech ended (recognition) — waiting for a final result to trigger the reply." + srCountsSuffix()); };
-    r.onnomatch = function(){ srResultCount++; srLastAt = Date.now(); setSrStatus("warn", "onNomatch — recognition heard something but couldn't match words. Try again, closer to the mic." + srCountsSuffix()); };
+    r.onaudiostart = function(){ dbg("SR", "onaudiostart"); setSrStatus(srResultCount ? "ok" : "idle", "Audio capture started by recognition — still waiting for a text result." + srCountsSuffix()); };
+    r.onspeechstart = function(){ dbg("SR", "onspeechstart"); setSrStatus(srResultCount ? "ok" : "warn", "Speech detected by recognition — expecting an interim result next…" + srCountsSuffix()); };
+    r.onspeechend = function(){ dbg("SR", "onspeechend pendingReply=" + pendingReply); if (!pendingReply) setSrStatus(srResultCount ? "ok" : "warn", "Speech ended (recognition) — waiting for a final result to trigger the reply." + srCountsSuffix()); };
+    r.onnomatch = function(){ dbg("SR", "onnomatch"); srResultCount++; srLastAt = Date.now(); setSrStatus("warn", "onNomatch — recognition heard something but couldn't match words. Try again, closer to the mic." + srCountsSuffix()); };
     r.onresult = function(ev){
       srResultCount++;
       srLastAt = Date.now();
+      try { var rawParts = []; for (var ri = 0; ri < ev.results.length; ri++) { var rr = ev.results[ri]; rawParts.push((rr.isFinal ? "FINAL" : "interim") + ":" + JSON.stringify(rr[0] ? rr[0].transcript : "")); } dbg("SR", "onresult #" + srResultCount + " resultIndex=" + ev.resultIndex + " results=[" + rawParts.join(" | ") + "]"); } catch(e) { dbg("SR", "onresult #" + srResultCount + " (raw dump failed: " + e.message + ")"); }
       var interim = "", finalText = "";
       for (var i = 0; i < ev.results.length; i++) {
         var res = ev.results[i];
@@ -1075,6 +1263,7 @@
       if (finalText.trim()) {
         srFinalCount++;
         srLastFinal = finalText.trim();
+        dbg("SR", "FINAL #" + srFinalCount + ": " + JSON.stringify(srLastFinal) + " — triggering reply");
         hideSrStuck();
         setSrStatus("ok", "FINAL received: \u201C" + srLastFinal + "\u201D — triggering reply now (single final is enough)." + srCountsSuffix());
         // Clear interim bookkeeping BEFORE handing off so onend doesn't re-fire it.
@@ -1086,6 +1275,7 @@
       if (interim.trim()) {
         srInterimCount++;
         srLastInterim = interim.trim();
+        dbg("SR", "INTERIM #" + srInterimCount + ": " + JSON.stringify(srLastInterim));
         capText.textContent = interim;
         setSrStatus("ok", "INTERIM: \u201C" + interim.trim() + "\u201D — recognition is returning text live. Pause and the final will trigger a reply." + srCountsSuffix());
       } else {
@@ -1094,6 +1284,7 @@
     };
     r.onerror = function(ev){
       var code = ev && ev.error ? ev.error : "unknown";
+      dbg("SR", "onerror: " + code + (ev && ev.message ? " message=" + ev.message : ""));
       if (code === "not-allowed" || code === "service-not-allowed") {
         setSrStatus("err", "Error: " + code + " — transcription blocked by the browser." + srCountsSuffix());
         showError("Speech recognition was blocked", "The mic works, but this browser blocked the transcription service. Check the site permissions for microphone access, or use Chrome/Edge for full voice mode. Typing below still works.");
@@ -1110,6 +1301,7 @@
       }
     };
     r.onend = function(){
+      dbg("SR", "onend — recognition ENDED recogWanted=" + recogWanted + " micOn=" + micOn + " speaking=" + speaking + " pendingReply=" + pendingReply + " results=" + srResultCount + " interimPending=" + JSON.stringify(srLastInterim));
       recogActive = false;
       // Safari single-shot safety net: the session ended and we hold an
       // interim that never became a final — promote it so one spoken
@@ -1140,8 +1332,9 @@
     return r;
   }
   function startRecognition(){
+    dbg("SR", "startRecognition() called micOn=" + micOn + " recogActive=" + recogActive + " speaking=" + speaking + " pendingReply=" + pendingReply + " SR=" + !!SR);
     if (!SR) { setSrStatus("err", "webkitSpeechRecognition / SpeechRecognition is NOT available in this browser — mic level will move, but no transcription can ever arrive. Type below or open in Safari."); return; }
-    if (!micOn) return;
+    if (!micOn) { dbg("SR", "startRecognition() aborted — mic is OFF"); return; }
     if (!recog) recog = buildRecognition();
     recogWanted = true;
     startSrWatchdog();
@@ -1151,7 +1344,8 @@
     }
   }
   function pauseRecognition(){
-    if (recog && recogActive) { try { recog.stop(); } catch(e) {} }
+    dbg("SR", "pauseRecognition() recogActive=" + recogActive);
+    if (recog && recogActive) { try { recog.stop(); } catch(e) { dbg("SR", "pauseRecognition stop() threw: " + e.message); } }
     // recogActive is cleared by onend; don't force it here or a pending
     // final result arriving during stop() would be lost on WebKit.
   }
@@ -1162,6 +1356,7 @@
     if (recog && !recogActive) { try { recog.start(); recogActive = true; } catch(e) {} }
   }
   function stopRecognition(){
+    dbg("SR", "stopRecognition() called");
     recogWanted = false;
     stopSrWatchdog();
     if (recog && recogActive) { try { recog.stop(); } catch(e) {} }
@@ -1216,6 +1411,12 @@
         var db = Math.round(20 * Math.log10(rms));
         levelVal.textContent = db + " dB";
       } else levelVal.textContent = "— dB";
+      // Debug: sample mic level ~1x/sec for the Copy Debug Log history
+      if (micOn && Date.now() - lastMicLevelSampleAt >= 1000) {
+        lastMicLevelSampleAt = Date.now();
+        micLevelHistory.push({ iso: new Date().toISOString(), elapsedMs: Date.now()-PAGE_LOADED_AT, db: levelVal.textContent, pct: pct, rms: rms.toFixed(4), srResults: srResultCount });
+        if (micLevelHistory.length > 600) micLevelHistory.splice(0, micLevelHistory.length - 600);
+      }
       // --- Stuck detection: accumulate time at speech level while SR should be listening ---
       (function(){
         var nowMs = Date.now();
@@ -1274,8 +1475,11 @@
   }
 
   function startMic(){
+    dbg("MIC", "startMic() called — mode=" + mode + " selectedDevice=" + (micSelect.value || "(default)") + " permissionState=" + micPermissionState);
     hideError();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      dbg("MIC", "getUserMedia NOT AVAILABLE");
+      gumHistory.push("[" + dbgTs() + "] getUserMedia not available in this browser/context");
       showError("This browser can't open a microphone here", "getUserMedia isn't available — usually because the page isn't on a secure (https) connection or the browser is too old. Try Chrome, Edge, or Safari over https.");
       return;
     }
@@ -1293,10 +1497,12 @@
     var gumTimeout = new Promise(function(resolve, reject){
       setTimeout(function(){ reject(new Error("mic-timeout")); }, 5000);
     });
+    dbg("MIC", "getUserMedia() calling with constraints=" + JSON.stringify(constraints));
     Promise.race([rawGum, gumTimeout]).then(function(s){
       gumDone = true;
       stream = s;
       micOn = true;
+      try { var tr = s.getAudioTracks()[0]; var tset = tr ? tr.getSettings() : {}; gumHistory.push("[" + dbgTs() + "] SUCCESS label=" + (tr ? tr.label : "?") + " settings=" + JSON.stringify(tset)); dbg("MIC", "getUserMedia SUCCESS label=" + (tr ? tr.label : "?") + " settings=" + JSON.stringify(tset) + " permissionStateNow=" + micPermissionState); } catch(e) { gumHistory.push("[" + dbgTs() + "] SUCCESS (track read failed)"); dbg("MIC", "getUserMedia SUCCESS"); }
       resetSrWatchdog();
       if (!SR) setSrStatus("err", "Mic is live, but SpeechRecognition is NOT available here — no transcription can arrive. Type below or open in Safari.");
       else setSrStatus("idle", "Mic live — starting recognition. This line must show INTERIM/FINAL text; mic level alone is not transcription." + srCountsSuffix());
@@ -1332,6 +1538,8 @@
       }
     }).catch(function(err){
       gumDone = true;
+      gumHistory.push("[" + dbgTs() + "] FAILED name=" + (err && err.name ? err.name : "?") + " message=" + (err && err.message ? err.message : String(err)));
+      dbg("MIC", "getUserMedia FAILED name=" + (err && err.name ? err.name : "?") + " message=" + (err && err.message ? err.message : err));
       orb.disabled = false;
       orb.setAttribute("aria-label", "Start talking");
       orbHint.textContent = "Tap the mic to start talking";
@@ -1350,6 +1558,7 @@
   }
 
   function stopMic(){
+    dbg("MIC", "stopMic() called — micLevelSamples=" + micLevelHistory.length + " srResults=" + srResultCount + " finals=" + srFinalCount);
     stopRecognition();
     stopSrWatchdog();
     pendingReply = false;
@@ -1379,6 +1588,7 @@
   }
 
   orb.addEventListener("click", function(){
+    dbg("UI", "Mic orb tapped — micOn(before)=" + micOn);
     // The tap is a user gesture: prime speech synthesis here so spoken
     // replies later in the session are allowed to make sound on iOS.
     unlockTTS();
@@ -1457,9 +1667,84 @@
     ch.addEventListener("click", function(){ unlockTTS(); ensurePlayCtx(); handleUserText(ch.getAttribute("data-say")); });
   });
 
+  // ---------- Copy Debug Log ----------
+  var copyDebugBtn = $("copyDebugBtn");
+  var debugCopyStatus = $("debugCopyStatus");
+  function showDebugCopyStatus(msg, ok){
+    if (!debugCopyStatus) return;
+    debugCopyStatus.style.display = "block";
+    debugCopyStatus.style.background = ok ? "var(--accent-soft)" : "var(--danger-soft)";
+    debugCopyStatus.textContent = msg;
+  }
+  if (copyDebugBtn) copyDebugBtn.addEventListener("click", function(){
+    dbg("DEBUG", "Copy Debug Log button tapped — building log (" + debugEvents.length + " events, " + micLevelHistory.length + " mic samples, " + conversationHistory.length + " messages)");
+    var text = "";
+    try { text = buildDebugLog(); } catch(e) { text = "Debug log build failed: " + (e && e.message ? e.message : e) + "\n\nRaw events:\n" + debugEvents.join("\n"); }
+    var originalLabel = copyDebugBtn.innerHTML;
+    function done(ok, how){
+      dbg("DEBUG", "Copy result ok=" + ok + " via=" + how + " chars=" + text.length);
+      if (ok) {
+        copyDebugBtn.innerHTML = "✓ Copied! (" + text.length.toLocaleString() + " chars)";
+        showDebugCopyStatus("Debug log copied — " + text.length.toLocaleString() + " characters, including mic levels, every recognition event, Kokoro status, and the full conversation. Paste it into the chat to get this diagnosed.", true);
+      } else {
+        copyDebugBtn.innerHTML = "Select & copy below ↓";
+        showDebugCopyStatus("Auto-copy was blocked by this browser — the full debug log is selected in the box below. Long-press / Ctrl+C to copy it, then paste it into the chat.", false);
+        // Fallback: show the log in a selectable textarea right under the header
+        var ta = document.getElementById("debugLogFallback");
+        if (!ta) {
+          ta = document.createElement("textarea");
+          ta.id = "debugLogFallback";
+          ta.setAttribute("readonly", "");
+          ta.style.cssText = "width:100%;min-height:220px;margin:0;padding:12px 18px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;line-height:1.5;border:none;border-bottom:1px solid var(--line);background:var(--panel2);color:var(--ink)";
+          var logEl = $("log");
+          if (logEl && logEl.parentNode) logEl.parentNode.insertBefore(ta, logEl);
+        }
+        ta.value = text;
+        ta.focus(); ta.select();
+        try { ta.setSelectionRange(0, text.length); } catch(e) {}
+      }
+      setTimeout(function(){ copyDebugBtn.innerHTML = originalLabel; }, 3500);
+    }
+    // Try async clipboard first (needs secure context + gesture — this is a tap, so it should work in Safari)
+    if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(function(){ done(true, "navigator.clipboard"); }).catch(function(err){
+        dbg("DEBUG", "navigator.clipboard failed: " + (err && err.message ? err.message : err) + " — trying execCommand fallback");
+        if (tryExecCopy(text)) done(true, "execCommand");
+        else done(false, "none");
+      });
+    } else if (tryExecCopy(text)) {
+      done(true, "execCommand (no async clipboard)");
+    } else {
+      done(false, "none");
+    }
+    function tryExecCopy(t){
+      try {
+        var ta2 = document.createElement("textarea");
+        ta2.value = t;
+        ta2.setAttribute("readonly", "");
+        ta2.style.cssText = "position:fixed;top:0;left:0;width:2em;height:2em;opacity:0";
+        document.body.appendChild(ta2);
+        ta2.select(); ta2.setSelectionRange(0, t.length);
+        var ok = false;
+        try { ok = document.execCommand("copy"); } catch(e) {}
+        ta2.remove();
+        return !!ok;
+      } catch(e) { return false; }
+    }
+  });
+
+  var copyDebugBtnStage = $("copyDebugBtnStage");
+  if (copyDebugBtnStage && copyDebugBtn) copyDebugBtnStage.addEventListener("click", function(){
+    // Forward to the main handler (single source of truth), then scroll the status into view
+    copyDebugBtn.click();
+    if (debugCopyStatus) debugCopyStatus.scrollIntoView({behavior:"smooth", block:"center"});
+  });
+
   // ---------- Transcript actions ----------
   $("clearBtn").addEventListener("click", function(){
     log.innerHTML = "";
+    conversationHistory.length = 0;
+    dbg("CHAT", "Transcript cleared by user — conversation history in debug log reset");
     turnCount = 0;
     var d = document.createElement("div");
     d.className = "empty"; d.id = "emptyState";
