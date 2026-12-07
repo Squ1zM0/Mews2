@@ -134,6 +134,14 @@
   .caption .caplabel{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:2px}
   .caption .captext{font-size:15.5px}
   .caption .captext:empty::after{content:"What you say will appear here as you talk…";color:var(--muted);font-size:14px}
+  .srstatus{margin-top:8px;border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:9px 11px;font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:12px;line-height:1.55;color:var(--ink2);word-break:break-word}
+  .srstatus strong{color:var(--ink);font-weight:700}
+  .srstatus[data-kind="ok"]{border-color:var(--accent);background:var(--accent-soft)}
+  .srstatus[data-kind="warn"]{border-color:var(--warn-line);background:var(--warn-bg);color:var(--warn-ink)}
+  .srstatus[data-kind="err"]{border-color:var(--danger);background:var(--danger-soft)}
+  .banner.stuck{background:var(--danger-soft);border:1.5px solid var(--danger);color:var(--ink);margin-top:14px}
+  .banner.stuck strong{font-size:16px}
+  .safaribtn.big{display:flex;width:100%;justify-content:center;font-size:17px;padding:14px 18px;border-radius:12px;margin-top:12px;text-align:center}
 
   /* Controls */
   .controls{margin-top:18px;display:grid;gap:10px}
@@ -301,6 +309,15 @@
       <div class="caption" aria-live="polite">
         <span class="caplabel">Live caption — what it hears</span>
         <span class="captext" id="capText"></span>
+      </div>
+
+      <div class="srstatus" id="srStatus" data-kind="idle" aria-live="polite"><strong>Speech recognition:</strong> <span id="srStatusText">Not started yet — tap the mic and this line will show every interim and final result as it arrives, separate from the mic level above.</span></div>
+
+      <div class="banner stuck" id="srStuckBanner" role="alert">
+        <strong>Your mic is heard, but speech-to-text returned nothing</strong>
+        <p>The level meter and waveform above prove your voice is reaching the page, but in 8 seconds of talking the speech-recognition service sent back <b>zero</b> words — no interim, no final. That is exactly what happens in in-app browsers (like the browser inside Muse, Instagram, or Facebook): they pass the microphone through but block or swallow <span class="mono">webkitSpeechRecognition</span> results, so no reply can ever trigger. Open this same page in Safari and speak again — a single phrase there will answer. You can also keep typing below: typed messages still get a spoken Kokoro reply.</p>
+        <a class="safaribtn big" id="srStuckSafariLink" href="#">Open in Safari</a>
+        <button class="btn" id="srStuckTypeBtn" type="button" style="width:100%;margin-top:8px">Type instead — jump to the typing box</button>
       </div>
 
       <div class="controls">
@@ -483,6 +500,8 @@
   var errBanner = $("errBanner"), errTitle = $("errTitle"), errText = $("errText");
   var noSrBanner = $("noSrBanner");
   var safariBanner = $("safariBanner"), safariLink = $("safariLink"), errSafariLink = $("errSafariLink");
+  var srStatusEl = $("srStatus"), srStatusText = $("srStatusText");
+  var srStuckBanner = $("srStuckBanner"), srStuckSafariLink = $("srStuckSafariLink"), srStuckTypeBtn = $("srStuckTypeBtn");
 
   // ---------- State ----------
   var micOn = false;
@@ -496,6 +515,19 @@
   var turnCount = 0;
   var lastHeard = "";
   var pttHeld = false;
+  // --- Speech-recognition diagnostics + stuck detection ---
+  var srResultCount = 0;      // every onresult event
+  var srInterimCount = 0;
+  var srFinalCount = 0;
+  var srLastAt = 0;           // timestamp of last onresult
+  var srLastInterim = "";
+  var srLastFinal = "";
+  var srSessionStartedAt = 0;
+  var micSpeechMs = 0;        // cumulative ms where mic level was clearly active while listening
+  var micLastFrameAt = 0;
+  var srStuckShown = false;
+  var srWatchdogInt = null;
+  var pendingReply = false;   // a final result is being turned into a reply — don't restart SR into it
 
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
 
@@ -520,8 +552,10 @@
   var pageUrl = window.location.href;
   safariLink.href = pageUrl;
   errSafariLink.href = pageUrl;
+  if (srStuckSafariLink) srStuckSafariLink.href = pageUrl;
   if (IN_APP) safariBanner.classList.add("show");
   if (!SR && !IN_APP) { noSrBanner.classList.add("show"); }
+  if (!SR) setSrStatus("err", "SpeechRecognition is NOT available in this browser — the mic meter can move, but no interim/final text can ever arrive here. Type below for a Kokoro reply, or open this page in Safari.");
 
   // ---------- Helpers ----------
   function nowTime(){
@@ -543,6 +577,50 @@
     errSafariLink.style.display = safari ? "inline-flex" : "none";
   }
   function hideError(){ errBanner.classList.remove("show"); }
+
+  // ---------- SR status line + stuck banner ----------
+  function setSrStatus(kind, text){
+    if (!srStatusEl || !srStatusText) return;
+    srStatusEl.setAttribute("data-kind", kind || "idle");
+    srStatusText.textContent = text;
+  }
+  function srCountsSuffix(){
+    return " · " + srResultCount + " result" + (srResultCount === 1 ? "" : "s") + " total (" + srInterimCount + " interim, " + srFinalCount + " final)";
+  }
+  function showSrStuck(){
+    if (srStuckShown) return;
+    srStuckShown = true;
+    if (srStuckBanner) srStuckBanner.classList.add("show");
+    setSrStatus("err", "STUCK — mic level is active (" + Math.round(micSpeechMs/1000) + "s of speech-level audio) but webkitSpeechRecognition returned 0 results. No interim, no final. See the banner below — open in Safari or type instead." + srCountsSuffix());
+  }
+  function hideSrStuck(){
+    srStuckShown = false;
+    if (srStuckBanner) srStuckBanner.classList.remove("show");
+  }
+  function resetSrWatchdog(){
+    srResultCount = 0; srInterimCount = 0; srFinalCount = 0;
+    srLastAt = 0; srLastInterim = ""; srLastFinal = "";
+    micSpeechMs = 0; micLastFrameAt = 0;
+    hideSrStuck();
+  }
+  function checkSrStuck(){
+    if (!micOn || speaking || pendingReply) return;
+    if (srResultCount > 0) return;
+    // Mic level has been at speech level for 8s with zero transcription.
+    if (micSpeechMs >= 8000) showSrStuck();
+  }
+  function startSrWatchdog(){
+    if (srWatchdogInt) return;
+    srWatchdogInt = setInterval(checkSrStuck, 500);
+  }
+  function stopSrWatchdog(){
+    if (srWatchdogInt) clearInterval(srWatchdogInt);
+    srWatchdogInt = null;
+  }
+  if (srStuckTypeBtn) srStuckTypeBtn.addEventListener("click", function(){
+    var inp = $("typeInput");
+    if (inp) { inp.focus(); inp.scrollIntoView({behavior:"smooth", block:"center"}); }
+  });
 
   function addMsg(who, text){
     if (emptyState) { emptyState.remove(); emptyState = null; }
@@ -899,6 +977,7 @@
     tts.speak(u);
   }
   function finishSpeaking(){
+    pendingReply = false;
     if (!speaking && !micOn) return;
     speaking = false;
     if (micOn) {
@@ -928,16 +1007,28 @@
 
   // ---------- Handle a completed utterance ----------
   function handleUserText(text){
-    var clean = text.trim();
+    var clean = (text || "").trim();
     if (!clean) return;
+    // A real transcript (spoken final OR typed) proves the loop works —
+    // clear any stuck state so the banner never lingers over a working chat.
+    if (srStuckShown) hideSrStuck();
     lastHeard = clean;
+    srLastInterim = "";
+    pendingReply = true;
+    // Stop SR from restarting into the thinking gap and eating the reply.
+    pauseRecognition();
     addMsg("user", clean);
     capText.textContent = "";
     setStatus("thinking", "Thinking", "Got it — thinking…", "");
+    setSrStatus("ok", "Reply triggered by: \u201C" + clean + "\u201D — one final result is enough, no second phrase needed." + srCountsSuffix());
     setTimeout(function(){
       var reply = brain(clean);
       addMsg("bot", reply);
+      // speak() -> speakKokoro/speakBrowser; if voice replies are off,
+      // speak() calls finishSpeaking() which clears pendingReply.
       speak(reply);
+      // Safety: if neither TTS path claims the turn, release the lock.
+      setTimeout(function(){ if (pendingReply && !speaking) { pendingReply = false; if (micOn) resumeRecognition(); } }, 1200);
     }, 450);
   }
 
@@ -948,56 +1039,131 @@
     r.lang = "en-US";
     r.interimResults = true;
     // iOS Safari: continuous recognition keeps the mic open but never returns
-    // final results. Use single-shot there — the existing onend handler
-    // restarts recognition after each final result instead.
+    // final results. Use single-shot there — onend restarts after each phrase,
+    // and a SINGLE final result alone is enough to trigger a reply (see onresult).
     r.continuous = !IS_IOS;
     r.maxAlternatives = 1;
+    r.onstart = function(){
+      recogActive = true;
+      srSessionStartedAt = Date.now();
+      if (!srResultCount) setSrStatus("idle", "Started — listening now, waiting for the first result. Mic level moving alone does NOT count; watch this line for interim/final." + srCountsSuffix());
+      else setSrStatus("ok", "Restarted and listening." + srCountsSuffix() + (srLastFinal ? " · Last final: \u201C" + srLastFinal + "\u201D" : ""));
+    };
+    r.onaudiostart = function(){ setSrStatus(srResultCount ? "ok" : "idle", "Audio capture started by recognition — still waiting for a text result." + srCountsSuffix()); };
+    r.onspeechstart = function(){ setSrStatus(srResultCount ? "ok" : "warn", "Speech detected by recognition — expecting an interim result next…" + srCountsSuffix()); };
+    r.onspeechend = function(){ if (!pendingReply) setSrStatus(srResultCount ? "ok" : "warn", "Speech ended (recognition) — waiting for a final result to trigger the reply." + srCountsSuffix()); };
+    r.onnomatch = function(){ srResultCount++; srLastAt = Date.now(); setSrStatus("warn", "onNomatch — recognition heard something but couldn't match words. Try again, closer to the mic." + srCountsSuffix()); };
     r.onresult = function(ev){
+      srResultCount++;
+      srLastAt = Date.now();
       var interim = "", finalText = "";
-      for (var i = ev.resultIndex; i < ev.results.length; i++) {
+      for (var i = 0; i < ev.results.length; i++) {
         var res = ev.results[i];
-        if (res.isFinal) finalText += res[0].transcript;
-        else interim += res[0].transcript;
+        var txt = (res[0] && res[0].transcript) ? res[0].transcript : "";
+        if (!txt) continue;
+        if (res.isFinal) finalText += (finalText && txt ? " " : "") + txt;
+        else if (i >= ev.resultIndex) interim += (interim && txt ? " " : "") + txt;
       }
-      if (interim) capText.textContent = interim;
-      if (finalText) handleUserText(finalText);
+      // Fallback for engines that deliver the phrase only as the last
+      // result without a clean resultIndex split: if nothing was classified
+      // above, take the newest transcript directly.
+      if (!interim && !finalText && ev.results.length) {
+        var lastRes = ev.results[ev.results.length - 1];
+        var lastTxt = lastRes && lastRes[0] ? lastRes[0].transcript : "";
+        if (lastTxt) { if (lastRes.isFinal) finalText = lastTxt; else interim = lastTxt; }
+      }
+      if (finalText.trim()) {
+        srFinalCount++;
+        srLastFinal = finalText.trim();
+        hideSrStuck();
+        setSrStatus("ok", "FINAL received: \u201C" + srLastFinal + "\u201D — triggering reply now (single final is enough)." + srCountsSuffix());
+        // Clear interim bookkeeping BEFORE handing off so onend doesn't re-fire it.
+        srLastInterim = "";
+        capText.textContent = finalText;
+        handleUserText(finalText);
+        return;
+      }
+      if (interim.trim()) {
+        srInterimCount++;
+        srLastInterim = interim.trim();
+        capText.textContent = interim;
+        setSrStatus("ok", "INTERIM: \u201C" + interim.trim() + "\u201D — recognition is returning text live. Pause and the final will trigger a reply." + srCountsSuffix());
+      } else {
+        setSrStatus("warn", "onresult fired but carried no text." + srCountsSuffix());
+      }
     };
     r.onerror = function(ev){
-      if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+      var code = ev && ev.error ? ev.error : "unknown";
+      if (code === "not-allowed" || code === "service-not-allowed") {
+        setSrStatus("err", "Error: " + code + " — transcription blocked by the browser." + srCountsSuffix());
         showError("Speech recognition was blocked", "The mic works, but this browser blocked the transcription service. Check the site permissions for microphone access, or use Chrome/Edge for full voice mode. Typing below still works.");
         setStatus("error", "Transcription blocked", "Mic is on, transcription blocked", "Typing below still works, and replies will still be spoken.");
-      } else if (ev.error === "no-speech" || ev.error === "aborted") {
-        // benign — onend restart handles it
-      } else if (ev.error === "network") {
+      } else if (code === "no-speech") {
+        setSrStatus("warn", "Error: no-speech — recognition heard no speech in that window; it will restart and keep listening." + srCountsSuffix());
+      } else if (code === "aborted") {
+        setSrStatus("idle", "Recognition aborted (usually because a reply is speaking or you stopped it) — not a failure." + srCountsSuffix());
+      } else if (code === "network") {
+        setSrStatus("warn", "Error: network — transcription service hiccup, still listening." + srCountsSuffix());
         subLine.textContent = "Transcription hiccup (network) — still listening, try again.";
+      } else {
+        setSrStatus("err", "Error: " + code + srCountsSuffix());
       }
     };
     r.onend = function(){
       recogActive = false;
-      if (recogWanted && micOn && !speaking) {
-        try { r.start(); recogActive = true; } catch(e) {}
+      // Safari single-shot safety net: the session ended and we hold an
+      // interim that never became a final — promote it so one spoken
+      // phrase still gets a reply instead of vanishing.
+      if (srLastInterim && !pendingReply && !speaking && micOn) {
+        var promoted = srLastInterim;
+        srLastInterim = "";
+        srFinalCount++;
+        srLastFinal = promoted;
+        setSrStatus("ok", "Session ended with only interim text — promoting it to a reply: \u201C" + promoted + "\u201D" + srCountsSuffix());
+        handleUserText(promoted);
+        return;
+      }
+      if (!pendingReply && !speaking) {
+        if (srResultCount === 0) setSrStatus("warn", "Recognition session ended with 0 results. It will restart while the mic is on — if the mic level keeps moving and this stays at 0, that's the in-app-browser failure (see banner after 8s)." + srCountsSuffix());
+        else setSrStatus("idle", "Recognition session ended — restarting while the mic is on." + srCountsSuffix());
+      }
+      if (recogWanted && micOn && !speaking && !pendingReply) {
+        // Small delay: calling start() synchronously inside onend throws
+        // InvalidStateError on some WebKit builds and silently kills the loop.
+        setTimeout(function(){
+          if (recogWanted && micOn && !speaking && !pendingReply && !recogActive) {
+            try { recog.start(); recogActive = true; } catch(e) {}
+          }
+        }, 120);
       }
     };
     return r;
   }
   function startRecognition(){
-    if (!SR || !micOn) return;
+    if (!SR) { setSrStatus("err", "webkitSpeechRecognition / SpeechRecognition is NOT available in this browser — mic level will move, but no transcription can ever arrive. Type below or open in Safari."); return; }
+    if (!micOn) return;
     if (!recog) recog = buildRecognition();
     recogWanted = true;
-    if (!recogActive && !speaking) {
-      try { recog.start(); recogActive = true; } catch(e) {}
+    startSrWatchdog();
+    if (!recogActive && !speaking && !pendingReply) {
+      setSrStatus("idle", "Starting recognition (" + (IS_IOS ? "single-shot, Safari mode" : "continuous") + ") — waiting for first interim/final…" + srCountsSuffix());
+      try { recog.start(); recogActive = true; } catch(e) { setSrStatus("warn", "Recognition start() threw (" + (e && e.name ? e.name : "already running") + ") — it may already be active." + srCountsSuffix()); }
     }
   }
   function pauseRecognition(){
     if (recog && recogActive) { try { recog.stop(); } catch(e) {} }
+    // recogActive is cleared by onend; don't force it here or a pending
+    // final result arriving during stop() would be lost on WebKit.
   }
   function resumeRecognition(){
-    if (!SR || !micOn || speaking) return;
+    if (!SR || !micOn || speaking || pendingReply) return;
     recogWanted = true;
+    startSrWatchdog();
     if (recog && !recogActive) { try { recog.start(); recogActive = true; } catch(e) {} }
   }
   function stopRecognition(){
     recogWanted = false;
+    stopSrWatchdog();
     if (recog && recogActive) { try { recog.stop(); } catch(e) {} }
     recogActive = false;
   }
@@ -1050,6 +1216,22 @@
         var db = Math.round(20 * Math.log10(rms));
         levelVal.textContent = db + " dB";
       } else levelVal.textContent = "— dB";
+      // --- Stuck detection: accumulate time at speech level while SR should be listening ---
+      (function(){
+        var nowMs = Date.now();
+        var delta = micLastFrameAt ? Math.min(100, nowMs - micLastFrameAt) : 16;
+        micLastFrameAt = nowMs;
+        var listeningNow = micOn && recogWanted && !speaking && !pendingReply && (mode === "handsfree" || pttHeld);
+        // ~-20 dB talking (the reported screenshot) is rms ≈ 0.10; normal speech
+        // easily clears 0.02 (≈ -34 dB). Use 0.02 so quiet-but-real speech counts.
+        if (listeningNow && rms > 0.02 && srResultCount === 0) {
+          micSpeechMs += delta;
+          if (micSpeechMs >= 2000 && micSpeechMs < 8000 && !srStuckShown) {
+            setSrStatus("warn", "Mic is ACTIVE (" + levelVal.textContent + ", " + Math.round(micSpeechMs/1000) + "s of speech-level audio) but recognition has returned 0 results so far. Keep talking — if this hits 8s with still 0, it's the in-app-browser failure." + srCountsSuffix());
+          }
+          if (micSpeechMs >= 8000) showSrStuck();
+        }
+      })();
       // orb pulse
       var scale = 1 + Math.min(0.28, rms * 1.5);
       orb.style.transform = "scale(" + scale.toFixed(3) + ")";
@@ -1115,6 +1297,9 @@
       gumDone = true;
       stream = s;
       micOn = true;
+      resetSrWatchdog();
+      if (!SR) setSrStatus("err", "Mic is live, but SpeechRecognition is NOT available here — no transcription can arrive. Type below or open in Safari.");
+      else setSrStatus("idle", "Mic live — starting recognition. This line must show INTERIM/FINAL text; mic level alone is not transcription." + srCountsSuffix());
       orb.disabled = false;
       orb.setAttribute("aria-label", "Stop — turn mic off");
       orbHint.textContent = "Mic is on — tap the mic to stop";
@@ -1166,6 +1351,10 @@
 
   function stopMic(){
     stopRecognition();
+    stopSrWatchdog();
+    pendingReply = false;
+    hideSrStuck();
+    setSrStatus("idle", "Mic off — recognition stopped." + srCountsSuffix());
     stopTts();
     speaking = false;
     if (rafId) cancelAnimationFrame(rafId);
@@ -1255,10 +1444,17 @@
     e.preventDefault();
     var v = $("typeInput").value;
     $("typeInput").value = "";
-    if (v.trim()) handleUserText(v);
+    if (v.trim()) {
+      // Typed fallback must work even when speech recognition is stuck/dead:
+      // prime audio inside this submit gesture so the Kokoro reply can play.
+      unlockTTS();
+      ensurePlayCtx();
+      loadKokoro().catch(function(){});
+      handleUserText(v);
+    }
   });
   document.querySelectorAll(".chip").forEach(function(ch){
-    ch.addEventListener("click", function(){ handleUserText(ch.getAttribute("data-say")); });
+    ch.addEventListener("click", function(){ unlockTTS(); ensurePlayCtx(); handleUserText(ch.getAttribute("data-say")); });
   });
 
   // ---------- Transcript actions ----------
