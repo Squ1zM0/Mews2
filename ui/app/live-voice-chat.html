@@ -100,7 +100,8 @@
   .orb-ring.r2{inset:16px;opacity:.65}
   .orb-ring.r3{inset:32px;opacity:.4}
   .orb{
-    width:104px;height:104px;border-radius:50%;
+    width:104px;height:104px;border-radius:50%;border:none;padding:0;cursor:pointer;
+    -webkit-appearance:none;appearance:none;font:inherit;
     background:radial-gradient(circle at 32% 28%, #c8f169 0%, var(--accent-bright) 42%, #4c7a00 100%);
     display:grid;place-items:center;color:#10130a;
     box-shadow:0 14px 34px rgba(118,185,0,.35), inset 0 -10px 22px rgba(0,0,0,.18), inset 0 8px 16px rgba(255,255,255,.35);
@@ -108,6 +109,9 @@
     will-change:transform;
   }
   .orb svg{width:44px;height:44px}
+  .orb:focus-visible{outline:3px solid var(--accent);outline-offset:5px}
+  .orb:disabled{cursor:wait;opacity:.65}
+  .orbhint{margin-top:12px;font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);font-weight:700;text-align:center}
   .orb.idle{background:radial-gradient(circle at 32% 28%, #e6e9df 0%, #c3c9b6 45%, #8f9782 100%);box-shadow:0 10px 24px rgba(18,20,15,.14), inset 0 -8px 18px rgba(0,0,0,.12), inset 0 6px 12px rgba(255,255,255,.4);color:#39402f}
   @media (prefers-color-scheme: dark){
     .orb.idle{background:radial-gradient(circle at 32% 28%, #3a4033 0%, #2b3025 48%, #1b1f17 100%);color:#aeb69d;box-shadow:0 10px 24px rgba(0,0,0,.4), inset 0 -8px 18px rgba(0,0,0,.35), inset 0 6px 12px rgba(255,255,255,.06)}
@@ -133,17 +137,6 @@
 
   /* Controls */
   .controls{margin-top:18px;display:grid;gap:10px}
-  .micbtn{
-    width:100%;border:none;border-radius:14px;padding:16px 18px;
-    background:var(--accent-bright);color:#12140f;
-    font-weight:700;font-size:17px;display:flex;align-items:center;justify-content:center;gap:10px;
-    box-shadow:0 8px 20px rgba(118,185,0,.28);
-  }
-  .micbtn:hover{filter:brightness(1.04)}
-  .micbtn:active{transform:translateY(1px)}
-  .micbtn.on{background:#e5484d;color:#fff;box-shadow:0 8px 20px rgba(229,72,77,.3)}
-  .micbtn svg{width:22px;height:22px;flex:none}
-  .micbtn:disabled{opacity:.55;cursor:not-allowed}
   .btnrow{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .btn{
     border:1px solid var(--line2);background:var(--panel);color:var(--ink);
@@ -169,6 +162,12 @@
   .field input[type="range"]{width:100%;accent-color:var(--accent-bright);min-height:36px}
   .rangeval{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:12px;color:var(--muted)}
   .micmeta{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:10px;padding:9px 11px;background:var(--panel2);word-break:break-word}
+  .ttsmon{display:flex;align-items:flex-start;gap:8px;margin-top:10px;font-size:13px;color:var(--ink2)}
+  .ttsdot{width:9px;height:9px;border-radius:50%;background:var(--muted);flex:none;margin-top:5px}
+  .ttsdot[data-state="playing"]{background:var(--accent-bright);box-shadow:0 0 0 4px var(--accent-soft)}
+  .ttsdot[data-state="starting"]{background:#2f7fd0;box-shadow:0 0 0 4px rgba(47,127,208,.16)}
+  .ttsdot[data-state="error"]{background:var(--danger);box-shadow:0 0 0 4px var(--danger-soft)}
+  .ttsbar{margin-top:8px}
 
   /* Transcript */
   .transcript-panel{display:flex;flex-direction:column;overflow:hidden}
@@ -244,14 +243,14 @@
 
   <div class="banner safari" id="safariBanner" role="alert">
     <strong>Open this page in Safari to use your voice</strong>
-    <p>It looks like this page is open inside another app's built-in browser. In there, the microphone and speech recognition are blocked or unreliable — tapping Start talking may do nothing at all. Voice works properly in Safari: open this same page there and the mic prompt will appear as expected.</p>
+    <p>It looks like this page is open inside another app's built-in browser. In there, the microphone and speech recognition are blocked or unreliable — tapping the microphone button may do nothing at all. Voice works properly in Safari: open this same page there and the mic prompt will appear as expected.</p>
     <a class="safaribtn" id="safariLink" href="#">Open this page in Safari</a>
   </div>
 
   <div class="intro">
     <div class="kicker">Try it now · Microphone in, voice out</div>
     <h1>Talk to it. It talks back.</h1>
-    <p>Tap <strong>Start talking</strong>, allow the microphone, and just speak. This page listens with your browser's speech recognition, shows your words live, answers out loud, and keeps a transcript — the same loop Mews2 voice chat will use, with no install and no key, just your browser, so you can feel how it works.</p>
+    <p>Tap the <strong>big microphone button</strong> in the middle of the panel, allow the microphone, and just speak. This page listens with your browser's speech recognition, shows your words live, answers out loud, and keeps a transcript — the same loop Mews2 voice chat will use, with no install and no key, just your browser, so you can feel how it works.</p>
   </div>
 
   <div class="banner warn" id="noSrBanner" role="alert">
@@ -273,16 +272,17 @@
       </div>
 
       <div class="orbwrap">
-        <div class="orb-stage" aria-hidden="true">
-          <div class="orb-ring" id="ring1"></div>
-          <div class="orb-ring r2" id="ring2"></div>
-          <div class="orb-ring r3" id="ring3"></div>
-          <div class="orb idle" id="orb">
+        <div class="orb-stage">
+          <div class="orb-ring" id="ring1" aria-hidden="true"></div>
+          <div class="orb-ring r2" id="ring2" aria-hidden="true"></div>
+          <div class="orb-ring r3" id="ring3" aria-hidden="true"></div>
+          <button type="button" class="orb idle" id="orb" aria-label="Start talking">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3.5"/></svg>
-          </div>
+          </button>
         </div>
         <div class="statusline" id="statusLine">Ready when you are</div>
         <div class="subline" id="subLine">Level &amp; waveform stay on this device; transcription is done by your browser's speech service.</div>
+        <div class="orbhint" id="orbHint">Tap the mic to start talking</div>
       </div>
 
       <div class="wavebox">
@@ -300,11 +300,6 @@
       </div>
 
       <div class="controls">
-        <button class="micbtn" id="micBtn" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3.5"/></svg>
-          <span id="micBtnLabel">Start talking</span>
-        </button>
-
         <div>
           <span class="seglabel" id="modeLabel">Listening mode</span>
           <div class="seg" role="group" aria-labelledby="modeLabel">
@@ -341,6 +336,15 @@
           <select id="voiceSelect"><option value="">Browser default voice</option></select>
         </div>
         <div class="field">
+          <label>Reply voice test &amp; output monitor</label>
+          <button class="btn" id="ttsTestBtn" type="button" style="width:100%">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6.5 9H3v6h3.5L11 19V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>
+            Test the reply voice
+          </button>
+          <div class="ttsmon"><span class="ttsdot" id="ttsDot" data-state="idle"></span><span id="ttsState">Not tested yet — tap the test button and listen. This monitor follows the browser's own playback state, so it shows whether a reply actually started playing.</span></div>
+          <div class="leveltrack ttsbar" aria-hidden="true"><div class="levelfill" id="ttsBar"></div></div>
+        </div>
+        <div class="field">
           <label for="rateRange">Speaking speed <span class="rangeval" id="rateVal">1.0×</span></label>
           <input type="range" id="rateRange" min="0.7" max="1.4" step="0.05" value="1">
         </div>
@@ -367,7 +371,7 @@
       <div class="log" id="log" aria-live="polite">
         <div class="empty" id="emptyState">
           <strong>Nothing here yet</strong>
-          <p>Start talking on the left, or tap one of the prompts below the typing box to hear how a reply sounds.</p>
+          <p>Tap the mic on the left, or tap one of the prompts below the typing box to hear how a reply sounds.</p>
         </div>
       </div>
 
@@ -425,7 +429,7 @@
         <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Watch the level meter.</b> Talking normally should push it into the green-yellow. Flat line = wrong mic selected; change it in the Microphone dropdown.</span></li>
         <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Pause to send.</b> In hands-free mode it answers when you stop talking for a beat. Push to talk gives you exact control instead.</span></li>
         <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>You can interrupt.</b> Hit “Stop speaking” any time to cut a reply off, or just start a new message.</span></li>
-        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Permission is per-open.</b> The browser asks for the mic each time this page needs it. If you blocked it, re-allow microphone access in the browser's site settings and tap Start again.</span></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Permission is per-open.</b> The browser asks for the mic each time this page needs it. If you blocked it, re-allow microphone access in the browser's site settings and tap the mic button again.</span></li>
       </ul>
     </section>
   </div>
@@ -439,7 +443,8 @@
 
   // ---------- Elements ----------
   var $ = function(id){ return document.getElementById(id); };
-  var micBtn = $("micBtn"), micBtnLabel = $("micBtnLabel");
+  var orbHint = $("orbHint");
+  var ttsTestBtn = $("ttsTestBtn"), ttsState = $("ttsState"), ttsDot = $("ttsDot"), ttsBar = $("ttsBar");
   var statusPill = $("statusPill"), statusText = $("statusText");
   var statusLine = $("statusLine"), subLine = $("subLine");
   var timerEl = $("timer");
@@ -597,25 +602,111 @@
     window.speechSynthesis.onvoiceschanged = loadVoices;
   }
 
-  function speak(text){
-    if (!speakReplies || !("speechSynthesis" in window)) {
+  var tts = ("speechSynthesis" in window) ? window.speechSynthesis : null;
+  var ttsUnlocked = false;
+  function unlockTTS(){
+    // iOS silently drops speechSynthesis utterances that were never primed
+    // by a direct user gesture. Prime it inside the tap with one silent
+    // utterance so later replies (queued from timers/promises) play.
+    if (!tts || ttsUnlocked) return;
+    ttsUnlocked = true;
+    try {
+      var u = new SpeechSynthesisUtterance(" ");
+      u.volume = 0;
+      tts.speak(u);
+    } catch(e) {}
+  }
+
+  // ---- Reply-voice output monitor ----
+  // Follows the browser's own playback state: utterance onstart/onend
+  // events plus speechSynthesis.speaking, so "is audio actually playing"
+  // is visible on screen instead of guesswork.
+  var ttsWatchdog = null, ttsMonInt = null, ttsUtterStarted = false;
+  function ttsMonitor(state, msg){
+    ttsState.textContent = msg;
+    ttsDot.setAttribute("data-state", state);
+  }
+  function startTtsMonitor(){
+    stopTtsMonitorBar();
+    var t0 = Date.now();
+    ttsMonInt = setInterval(function(){
+      if (!tts || !tts.speaking) { stopTtsMonitorBar(); return; }
+      var t = (Date.now() - t0) / 1000;
+      ttsBar.style.width = Math.round(35 + 55 * Math.abs(Math.sin(t * 5.2))) + "%";
+    }, 90);
+  }
+  function stopTtsMonitorBar(){
+    if (ttsMonInt) clearInterval(ttsMonInt);
+    ttsMonInt = null;
+    ttsBar.style.width = "0%";
+  }
+  function stopTts(){
+    if (ttsWatchdog) { clearTimeout(ttsWatchdog); ttsWatchdog = null; }
+    stopTtsMonitorBar();
+    if (tts) { try { tts.cancel(); } catch(e) {} }
+  }
+
+  function speak(text, force){
+    if ((!speakReplies && !force) || !tts) {
       finishSpeaking();
       return;
     }
-    window.speechSynthesis.cancel();
+    var wasActive = false;
+    try { wasActive = tts.speaking || tts.pending; } catch(e) {}
+    if (wasActive) { try { tts.cancel(); } catch(e) {} }
+    // iOS Safari swallows an utterance queued in the same tick as a
+    // cancel() — the old code cancelled unconditionally, which is why
+    // replies never made a sound. Only cancel when something is active,
+    // and give it a beat before speaking.
+    var delay = (IS_IOS && wasActive) ? 150 : 0;
+    setTimeout(function(){ doSpeak(text); }, delay);
+  }
+  function doSpeak(text){
+    if (!tts) { finishSpeaking(); return; }
     var u = new SpeechSynthesisUtterance(text);
     u.rate = parseFloat(rateRange.value) || 1;
     var idx = voiceSelect.value;
     if (idx !== "") {
-      var voices = window.speechSynthesis.getVoices();
+      var voices = tts.getVoices();
       if (voices[parseInt(idx,10)]) u.voice = voices[parseInt(idx,10)];
     }
     speaking = true;
+    ttsUtterStarted = false;
     setStatus("speaking", "Speaking", "Answering out loud…", "Tap “Stop speaking” to interrupt.");
     pauseRecognition();
-    u.onend = finishSpeaking;
-    u.onerror = finishSpeaking;
-    window.speechSynthesis.speak(u);
+    ttsMonitor("starting", "Starting playback…");
+    if (ttsWatchdog) clearTimeout(ttsWatchdog);
+    ttsWatchdog = setTimeout(function(){
+      ttsWatchdog = null;
+      if (!ttsUtterStarted) {
+        // The browser accepted the reply but never started playing it.
+        ttsMonitor("error", "No playback started. On an iPhone, the silent switch on the side of the phone mutes spoken replies — flip it off, turn the volume up, then tap “Test the reply voice”.");
+        stopTtsMonitorBar();
+        finishSpeaking();
+      }
+    }, 2000);
+    u.onstart = function(){
+      ttsUtterStarted = true;
+      if (ttsWatchdog) { clearTimeout(ttsWatchdog); ttsWatchdog = null; }
+      ttsMonitor("playing", "Playing — the browser reports the reply audio is coming out now.");
+      startTtsMonitor();
+    };
+    u.onend = function(){
+      if (ttsWatchdog) { clearTimeout(ttsWatchdog); ttsWatchdog = null; }
+      stopTtsMonitorBar();
+      ttsMonitor("idle", "Playback finished.");
+      finishSpeaking();
+    };
+    u.onerror = function(ev){
+      if (ttsWatchdog) { clearTimeout(ttsWatchdog); ttsWatchdog = null; }
+      stopTtsMonitorBar();
+      if (ev && ev.error && ev.error !== "interrupted" && ev.error !== "canceled") {
+        ttsMonitor("error", "Playback error (" + ev.error + "). Try the browser default voice in the Reply voice dropdown.");
+      }
+      finishSpeaking();
+    };
+    try { tts.resume(); } catch(e) {}
+    tts.speak(u);
   }
   function finishSpeaking(){
     if (!speaking && !micOn) return;
@@ -628,16 +719,21 @@
     }
   }
   interruptBtn.addEventListener("click", function(){
-    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    stopTts();
+    ttsMonitor("idle", "Playback stopped.");
     finishSpeaking();
   });
   speakToggle.addEventListener("click", function(){
     speakReplies = !speakReplies;
     speakToggle.setAttribute("aria-pressed", String(speakReplies));
     speakToggle.lastChild.textContent = speakReplies ? " Voice replies on" : " Voice replies off";
-    if (!speakReplies && "speechSynthesis" in window) { window.speechSynthesis.cancel(); finishSpeaking(); }
+    if (!speakReplies) { stopTts(); ttsMonitor("idle", "Voice replies off — playback stopped."); finishSpeaking(); }
   });
   rateRange.addEventListener("input", function(){ rateVal.textContent = Number(rateRange.value).toFixed(2).replace(/0$/,"") + "×"; });
+  ttsTestBtn.addEventListener("click", function(){
+    unlockTTS();
+    speak("This is your reply voice. If you can hear me, voice playback is working.", true);
+  });
 
   // ---------- Handle a completed utterance ----------
   function handleUserText(text){
@@ -812,8 +908,8 @@
     }
     var constraints = { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
     if (micSelect.value) constraints.audio.deviceId = { exact: micSelect.value };
-    micBtn.disabled = true;
-    micBtnLabel.textContent = "Asking for the mic…";
+    orb.disabled = true;
+    orbHint.textContent = "Asking for the mic…";
     setStatus("thinking", "Asking for the mic…", "Waiting for the browser to answer…", "If no permission prompt appears within a few seconds, this browser may be blocking the mic — see the note at the top of the page.");
     // In an in-app browser / WKWebView, getUserMedia can hang forever: no
     // prompt, no error, button looks dead. Race it against a 5-second
@@ -828,9 +924,9 @@
       gumDone = true;
       stream = s;
       micOn = true;
-      micBtn.disabled = false;
-      micBtn.classList.add("on");
-      micBtnLabel.textContent = "Stop — turn mic off";
+      orb.disabled = false;
+      orb.setAttribute("aria-label", "Stop — turn mic off");
+      orbHint.textContent = "Mic is on — tap the mic to stop";
       try {
         audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         if (audioCtx.state === "suspended") audioCtx.resume();
@@ -860,14 +956,15 @@
       }
     }).catch(function(err){
       gumDone = true;
-      micBtn.disabled = false;
-      micBtnLabel.textContent = "Start talking";
+      orb.disabled = false;
+      orb.setAttribute("aria-label", "Start talking");
+      orbHint.textContent = "Tap the mic to start talking";
       setStatus("error", "Mic blocked", "Couldn't open the microphone", "");
       if (err && err.message === "mic-timeout") {
-        showError("Microphone request timed out", "The browser never answered the mic request — no prompt, no error. That almost always means this page is open inside another app's built-in browser, which blocks or swallows microphone requests. Open this page in Safari and tap Start talking there.", true);
+        showError("Microphone request timed out", "The browser never answered the mic request — no prompt, no error. That almost always means this page is open inside another app's built-in browser, which blocks or swallows microphone requests. Open this page in Safari and tap the microphone button there.", true);
         safariBanner.classList.add("show");
       } else if (err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")) {
-        showError("Microphone permission was denied", "The browser blocked the mic for this page. Allow microphone access in the browser's site settings (usually the lock/tune icon by the address bar), then tap Start talking again. Nothing was recorded.");
+        showError("Microphone permission was denied", "The browser blocked the mic for this page. Allow microphone access in the browser's site settings (usually the lock/tune icon by the address bar), then tap the microphone button again. Nothing was recorded.");
       } else if (err && (err.name === "NotFoundError" || err.name === "OverconstrainedError")) {
         showError("No microphone found", "No audio input device was available, or the selected mic is unplugged. Check a mic is connected, pick “Default microphone” in the dropdown, and try again.");
       } else {
@@ -878,7 +975,7 @@
 
   function stopMic(){
     stopRecognition();
-    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    stopTts();
     speaking = false;
     if (rafId) cancelAnimationFrame(rafId);
     rafId = null;
@@ -887,8 +984,9 @@
     analyser = null;
     if (stream) { stream.getTracks().forEach(function(t){ t.stop(); }); stream = null; }
     micOn = false;
-    micBtn.classList.remove("on");
-    micBtnLabel.textContent = "Start talking";
+    orb.disabled = false;
+    orb.setAttribute("aria-label", "Start talking");
+    orbHint.textContent = "Tap the mic to start talking";
     orb.style.transform = "scale(1)";
     ring1.style.transform = ring2.style.transform = ring3.style.transform = "scale(1)";
     levelFill.style.width = "0%";
@@ -900,7 +998,13 @@
     setStatus("idle", "Idle — mic off", "Ready when you are", "Level & waveform stay on this device; transcription is done by your browser’s speech service.");
   }
 
-  micBtn.addEventListener("click", function(){ micOn ? stopMic() : startMic(); });
+  orb.addEventListener("click", function(){
+    // The tap is a user gesture: prime speech synthesis here so spoken
+    // replies later in the session are allowed to make sound on iOS.
+    unlockTTS();
+    if (tts) { try { tts.resume(); } catch(e) {} }
+    micOn ? stopMic() : startMic();
+  });
   micSelect.addEventListener("change", function(){ if (micOn) { stopMic(); startMic(); } });
 
   // ---------- Modes ----------
@@ -925,7 +1029,7 @@
     pttHeld = true;
     pttBtn.setAttribute("aria-pressed","true");
     pttBtn.lastChild.textContent = " Listening… release to send";
-    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    stopTts();
     speaking = false;
     setStatus("listening","Listening","Listening… release to send","");
     startRecognition();
@@ -965,7 +1069,7 @@
     turnCount = 0;
     var d = document.createElement("div");
     d.className = "empty"; d.id = "emptyState";
-    d.innerHTML = "<strong>Transcript cleared</strong><p>Start talking again whenever you're ready.</p>";
+    d.innerHTML = "<strong>Transcript cleared</strong><p>Tap the mic whenever you're ready to talk again.</p>";
     log.appendChild(d);
     emptyState = d;
   });
