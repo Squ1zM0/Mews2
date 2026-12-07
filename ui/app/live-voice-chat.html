@@ -393,7 +393,7 @@
                 <select id="micSelect"><option value="auto" selected>Auto — clearest microphone</option><option value="">System default</option></select>
                 <button class="btn" id="micRecheckBtn" type="button">Re-check</button>
               </div>
-              <p class="fieldnote">Auto briefly listens to each connected mic and keeps the clearest — say a few words while it checks, or tap Re-check while talking. A newly connected mic is checked between replies. Speech recognition itself uses your browser's chosen input.</p>
+              <p class="fieldnote">Auto briefly listens to each connected mic one at a time — never two at once — and keeps the clearest — say a few words while it checks, or tap Re-check while talking. A newly connected mic is checked between replies. Speech recognition itself uses your browser's chosen input.</p>
             </div>
           </div>
         </details>
@@ -663,9 +663,10 @@
     return false;
   })();
 
-  // DEPLOYED COPY ONLY: the "Open in Safari" controls are direct links
-  // to the hardcoded live URL (no page-address reading anywhere). The artifact
-  // build keeps buttons that reveal how-to steps instead.
+  // DEPLOYED COPY ONLY: the "Open in Safari" controls are hardcoded anchors to the live URL (artifact keeps buttons that reveal how-to steps) —
+  // this page never reads its own address into a link: inside an app
+  // shell that address is an internal gateway URL, not the page's real,
+  // shareable address.
   function wireSafariHow(btnId, noteId){
     var b = $(btnId), n = $(noteId);
     if (!b || !n) return;
@@ -688,15 +689,27 @@
   var micLevelHistory = []; // {iso, elapsedMs, db, pct, rms}
   var conversationHistory = []; // {who, text, iso, elapsedMs}
   var replyAttempts = []; // {iso, elapsedMs, userText, replyText, path}
-  var gumHistory = []; // getUserMedia attempts
+  var gumHistory = []; // every getUserMedia attempt, success, and failure
+  var micTrackStopHistory = []; // every mic track stop, with reason
+  var micInvalidStateHistory = []; // every InvalidStateError from getUserMedia
+  var audioSessionSwitchHistory = []; // every audioSession category switch + reason
+  var heldMicStreams = []; // mic streams this page currently holds — must never exceed 1
+  var micOpenSeq = 0, micOpenInFlight = 0, micOpenChain = Promise.resolve();
+  var micStarting = false, micProbeInFlight = null, lastMicTrackStopAt = 0;
   var kokoroLog = { state: "not-started", model: "onnx-community/Kokoro-82M-v1.0-ONNX", lib: "https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js", device: "wasm", dtype: "q8", voice: "am_michael", progressEvents: [], lastError: null, loadStartedAt: null, loadFinishedAt: null, speakAttempts: [], loadMs: null, warmupMs: null, lastFirstAudioMs: null };
   var micPermissionState = "unknown (not queried yet)";
   // --- Audio-route state (media/music vs phone-call) ---
-  // Intended route is ALWAYS media: Kokoro replies play through the
-  // <audio> element as WAV blobs (the music path / A2DP), the audio
-  // session is declared "playback", and the mic is opened WITHOUT
-  // echo-cancellation/noise-suppression/auto-gain — those voice-chat
-  // processing flags are what tell iOS "this is a call", flipping it
+  // Category switching is the rule, learned the hard way: declaring
+  // navigator.audioSession.type = "playback" BEFORE opening the mic
+  // makes getUserMedia fail on iOS with InvalidStateError ("AudioSession
+  // category is not compatible with audio capture") — playback cannot
+  // capture. So: "play-and-record" while listening/capturing and before
+  // every mic open; "playback" ONLY while a reply/sample is actually
+  // playing through the <audio> media element (WAV blobs, the music
+  // path / A2DP, so CarPlay shows media not a call); then back to
+  // "play-and-record" before resuming listening. The mic is also opened
+  // WITHOUT echo-cancellation/noise-suppression/auto-gain — those
+  // voice-chat processing flags tell iOS "this is a call", flipping it
   // to the earpiece / Bluetooth HFP route and CarPlay hands-free UI.
   var lastPlaybackRoute = null; // {at, path, audioSessionType, detail}
   var audioOutputsCache = [];   // labels from enumerateDevices, for the log
@@ -752,7 +765,7 @@
   dbg("SR-SUPPORT", "SpeechRecognition=" + (!!window.SpeechRecognition) + " webkitSpeechRecognition=" + (!!window.webkitSpeechRecognition) + " resolved SR constructor=" + (SR ? "present" : "NULL — no transcription possible in this browser"));
   dbg("KOKORO", "Initial state=not-started model=" + kokoroLog.model + " device=wasm dtype=q8 voice selector default=am_michael");
   dbg("TTS-SUPPORT", "speechSynthesis=" + ("speechSynthesis" in window) + " AudioContext=" + (!!(window.AudioContext||window.webkitAudioContext)));
-  dbg("AUDIO-ROUTE", "Intended route=MEDIA (music/A2DP), never call. Playback path=HTMLAudioElement WAV blob (Kokoro), NOT WebAudio destination, NOT speechSynthesis (fallback only). navigator.audioSession supported=" + (!!navigator.audioSession) + " type now=" + audioSessionType() + " | mic constraints=" + JSON.stringify(MIC_AUDIO_CONSTRAINTS) + " (voice-chat processing OFF so iOS doesn't switch to call/HFP route)");
+  dbg("AUDIO-ROUTE", "Category rule: play-and-record while listening/capturing and before every mic open; playback ONLY while a reply actually plays through the media element; back to play-and-record before resuming listening. NEVER playback before opening the mic (playback cannot capture — InvalidStateError). Playback path=HTMLAudioElement WAV blob (Kokoro), NOT WebAudio destination, NOT speechSynthesis (fallback only). navigator.audioSession supported=" + (!!navigator.audioSession) + " type now=" + audioSessionType() + " | mic constraints=" + JSON.stringify(MIC_AUDIO_CONSTRAINTS) + " (voice-chat processing OFF so iOS doesn't switch to call/HFP route)");
   var NAV_TYPE = "unknown";
   try { var navEntries = performance.getEntriesByType ? performance.getEntriesByType("navigation") : []; if (navEntries && navEntries[0]) NAV_TYPE = navEntries[0].type; } catch(e) {}
   dbg("ENV", "Navigation type=" + NAV_TYPE + " (reload = the browser reloaded this tab, e.g. memory pressure)");
@@ -790,6 +803,13 @@
     lines.push("getUserMedia history (" + gumHistory.length + " attempt(s)):");
     if (!gumHistory.length) lines.push("  (no getUserMedia call yet — mic button not tapped, or not reached)");
     gumHistory.forEach(function(g){ lines.push("  " + g); });
+    lines.push("Mic streams held by this page now: " + heldMicStreams.length + (heldMicStreams.length ? " (" + heldMicStreams.map(function(st){ var t = st.getAudioTracks()[0]; return t ? t.label : "?"; }).join(" | ") + ")" : "") + " — this must never exceed 1; Auto scoring opens mics one at a time");
+    lines.push("InvalidStateError history (" + micInvalidStateHistory.length + "):");
+    if (!micInvalidStateHistory.length) lines.push("  (none)");
+    micInvalidStateHistory.forEach(function(g){ lines.push("  " + g); });
+    lines.push("Mic track stops (" + micTrackStopHistory.length + "):");
+    if (!micTrackStopHistory.length) lines.push("  (none yet)");
+    micTrackStopHistory.forEach(function(g){ lines.push("  " + g); });
     lines.push("");
     lines.push("Mic level over time — " + micLevelHistory.length + " sample(s), ~1 per second while mic on (dB is RMS-derived, matches the on-page meter):");
     if (!micLevelHistory.length) lines.push("  (no samples — mic never reached speech level sampling, or never turned on)");
@@ -813,7 +833,10 @@
     lines.push("--- AUDIO ROUTE (media/music vs phone-call) ---");
     lines.push("Intended route: MEDIA — replies play like music (media/A2DP route), never as a phone call. No call UI, no hands-free (HFP) route, no CarPlay call behaviour.");
     lines.push("Playback path: Kokoro samples -> WAV blob -> <audio> media element (the music path). NOT the mic AudioContext destination, NOT speechSynthesis (browser-voice fallback only, logged separately if used).");
-    lines.push("navigator.audioSession: supported=" + (!!navigator.audioSession) + " type now=" + audioSessionType() + " (page declares \"playback\" before mic start, before every reply, and before any fallback; it never declares \"play-and-record\")");
+    lines.push("navigator.audioSession: supported=" + (!!navigator.audioSession) + " type now=" + audioSessionType() + " (page declares \"play-and-record\" while listening/capturing and before every mic open; \"playback\" only while a reply/sample is actually playing through the media element; back to \"play-and-record\" before resuming listening. It never declares \"playback\" before opening the mic — the playback category cannot capture audio and iOS throws InvalidStateError.)");
+    lines.push("audioSession category switches (" + audioSessionSwitchHistory.length + "):");
+    if (!audioSessionSwitchHistory.length) lines.push("  (none yet)");
+    audioSessionSwitchHistory.forEach(function(g){ lines.push("  " + g); });
     if (lastPlaybackRoute) {
       lines.push("Last reply playback: path=" + lastPlaybackRoute.path + " at " + lastPlaybackRoute.at + " audioSessionTypeAtPlay=" + lastPlaybackRoute.audioSessionType + " detail=" + lastPlaybackRoute.detail);
       if (lastPlaybackRoute.path.indexOf("media-element") === 0) {
@@ -860,7 +883,7 @@
     conversationHistory.forEach(function(m, idx){ lines.push((idx+1) + ". [" + m.iso + "] " + (m.who === "user" ? "YOU" : "AGENT") + ": " + m.text); });
     lines.push("");
     lines.push("--- FULL EVENT LOG (chronological, timestamped) ---");
-    lines.push("Covers: env, mic permission + getUserMedia, mic start/stop, every recognition start / audiostart / speechstart / speechend / interim / final / nomatch / error / end, Kokoro load + progress + speak + fallback, every reply attempt, and every message added to the chat.");
+    lines.push("Covers: env, mic permission, every mic open attempt / track stop / InvalidStateError, every audioSession category switch, mic start/stop, every recognition start / audiostart / speechstart / speechend / interim / final / nomatch / error / end, Kokoro load + progress + speak + fallback, every reply attempt, and every message added to the chat.");
     if (!debugEvents.length) lines.push("(no events)");
     debugEvents.forEach(function(e){ lines.push(e); });
     lines.push("");
@@ -1025,7 +1048,11 @@
     // utterance so later replies (queued from timers/promises) play.
     if (!tts || ttsUnlocked) return;
     ttsUnlocked = true;
-    setMediaAudioSession("priming browser-voice fallback inside user gesture");
+    // Do NOT declare "playback" here: this runs inside the mic tap,
+    // before getUserMedia, and the playback category cannot capture —
+    // that declaration is what broke the mic with InvalidStateError.
+    // The category switches to "playback" only when audio actually plays.
+    dbg("AUDIO-ROUTE", "Priming browser-voice fallback inside user gesture — deliberately NOT declaring playback before mic capture; audioSessionType=" + audioSessionType());
     try {
       var u = new SpeechSynthesisUtterance(" ");
       u.volume = 0;
@@ -1084,7 +1111,9 @@
   //    through the <audio> media element — the music path — so iOS
   //    keeps the media (A2DP) route instead of the call (HFP) route
   //    and CarPlay shows Now Playing, not a phone call. The mic track
-  //    stays live the whole time; only recognition pauses per reply.
+  //    stays live; recognition pauses per reply, and the audio
+  //    session category is "playback" only while audio actually plays
+  //    ("play-and-record" while capturing — playback cannot record).
   //  * A reply that hasn't produced first audio within the deadline
   //    falls back to the browser voice — never minutes of silence.
   var KOKORO_LIB = "https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js";
@@ -1102,35 +1131,69 @@
     return run;
   }
   // ---------- Media (music) audio routing ----------
-  // The whole point: a reply must activate like music, not a phone
-  // call. Four signals do that on iPhone:
-  //  1. Playback through the <audio> media element (WAV blobs), the
-  //     same path music uses — media/A2DP route, CarPlay Now Playing.
-  //  2. navigator.audioSession.type declared "playback" (never
-  //     "play-and-record") wherever the browser exposes it.
-  //  3. Mic opened with echo-cancellation/noise-suppression/auto-gain
+  // A reply must activate like music, not a phone call — but the mic
+  // must still be able to capture. Category switching does both:
+  //  1. "play-and-record" while listening/capturing, declared before
+  //     EVERY getUserMedia open. Declaring "playback" before opening
+  //     the mic is the bug that broke capture: iOS throws
+  //     InvalidStateError ("AudioSession category is not compatible
+  //     with audio capture").
+  //  2. "playback" ONLY while a reply/sample is actually playing
+  //     through the <audio> media element (WAV blobs, the music path
+  //     — media/A2DP route, CarPlay Now Playing), declared right
+  //     before play(), never during generation or priming.
+  //  3. Back to "play-and-record" when playback stops/finishes,
+  //     before recognition resumes.
+  //  4. Mic opened with echo-cancellation/noise-suppression/auto-gain
   //     OFF (MIC_AUDIO_CONSTRAINTS) — those flags mean "voice chat"
   //     to iOS and flip output to earpiece/HFP + call UI.
-  //  4. Media Session metadata, so CarPlay/lock screen present the
+  //  5. Media Session metadata, so CarPlay/lock screen present the
   //     reply as Now Playing media with pause/stop, not a call.
-  // The mic track stays live throughout; recognition alone pauses
-  // while a reply plays so the page doesn't transcribe itself.
+  // Recognition pauses while a reply plays so the page doesn't
+  // transcribe itself; the mic track itself stays live.
   function audioSessionType(){
     try { return navigator.audioSession ? String(navigator.audioSession.type) : "unsupported"; }
     catch(e) { return "unreadable (" + (e && e.message ? e.message : e) + ")"; }
   }
-  function setMediaAudioSession(reason){
+  function setAudioSessionCategory(type, reason){
+    var line;
     if (!navigator.audioSession) {
-      dbg("AUDIO-ROUTE", "navigator.audioSession unsupported here — relying on media-element path + mic processing off (" + reason + ")");
-      return;
+      line = "audioSession unsupported here — intended category \"" + type + "\" not declared (" + reason + "); relying on media-element path + mic processing off";
+      dbg("AUDIO-ROUTE", line);
+      audioSessionSwitchHistory.push("[" + dbgTs() + "] " + line);
+      return false;
     }
     var before = audioSessionType();
-    try {
-      navigator.audioSession.type = "playback";
-      dbg("AUDIO-ROUTE", "audioSession.type " + before + " -> " + audioSessionType() + " (declared \"playback\" = media/music category; " + reason + ")");
-    } catch(e) {
-      dbg("AUDIO-ROUTE", "Setting audioSession.type=\"playback\" FAILED (" + (e && e.message ? e.message : e) + "), type stays " + audioSessionType() + " (" + reason + ")");
+    if (before === type) {
+      line = "audioSession.type stays \"" + type + "\" (already declared; " + reason + ")";
+      dbg("AUDIO-ROUTE", line);
+      audioSessionSwitchHistory.push("[" + dbgTs() + "] " + line);
+      if (audioSessionSwitchHistory.length > 200) audioSessionSwitchHistory.splice(0, audioSessionSwitchHistory.length - 200);
+      return true;
     }
+    try {
+      navigator.audioSession.type = type;
+      var after = audioSessionType();
+      line = "audioSession.type \"" + before + "\" -> \"" + after + "\" (intended \"" + type + "\"; " + reason + ")";
+      if (after !== type) line += " WARNING: browser kept \"" + after + "\" instead of \"" + type + "\"";
+      dbg("AUDIO-ROUTE", line);
+      audioSessionSwitchHistory.push("[" + dbgTs() + "] " + line);
+      if (audioSessionSwitchHistory.length > 200) audioSessionSwitchHistory.splice(0, audioSessionSwitchHistory.length - 200);
+      return after === type;
+    } catch(e) {
+      line = "Setting audioSession.type=\"" + type + "\" FAILED (" + (e && e.message ? e.message : e) + "), type stays \"" + audioSessionType() + "\" (" + reason + ")";
+      dbg("AUDIO-ROUTE", line);
+      audioSessionSwitchHistory.push("[" + dbgTs() + "] " + line);
+      return false;
+    }
+  }
+  function setMediaAudioSession(reason){
+    // Playback category — call ONLY when audio is about to actually play.
+    return setAudioSessionCategory("playback", reason);
+  }
+  function setCaptureAudioSession(reason){
+    // Capture category — required before opening/resuming the mic.
+    return setAudioSessionCategory("play-and-record", reason);
   }
   function recordPlaybackRoute(path, detail){
     lastPlaybackRoute = { at: new Date().toISOString(), path: path, audioSessionType: audioSessionType(), detail: detail };
@@ -1205,7 +1268,7 @@
           try { var rp2 = playCtx.resume(); if (rp2 && rp2.catch) rp2.catch(function(){}); } catch(e) {}
         }
       });
-      if (playCtx.state !== "running") playCtx.resume();
+      if (playCtx.state !== "running") { try { var rp3 = playCtx.resume(); if (rp3 && rp3.catch) rp3.catch(function(err){ dbg("AUDIO", "Mic-meter AudioContext resume() rejected (handled): " + (err && err.message ? err.message : err)); }); } catch(e) {} }
       dbg("AUDIO-ROUTE", "Mic-meter AudioContext created latencyHint=playback state=" + playCtx.state + " sampleRate=" + playCtx.sampleRate);
     } catch(e) { playCtx = null; }
     return playCtx;
@@ -1214,9 +1277,11 @@
   function unlockAudio(){
     // Prime the MEDIA element inside the tap (silent WAV), so replies
     // queued later from recognition callbacks can play as media
-    // without a fresh gesture. Also declares the playback session
-    // before the mic opens, so activation starts as music, not call.
-    setMediaAudioSession("user gesture unlock");
+    // without a fresh gesture. Deliberately does NOT declare the
+    // "playback" category: this runs before the mic opens, and
+    // playback cannot capture (InvalidStateError). The category
+    // switches to "playback" only when a reply actually plays.
+    dbg("AUDIO-ROUTE", "User-gesture unlock — priming media element, NOT declaring playback before mic capture; audioSessionType=" + audioSessionType());
     if (!replyAudio || audioUnlocked || speaking || mediaPlayingChunk) return;
     try {
       if (!silentWavUrl) silentWavUrl = URL.createObjectURL(samplesToWavBlob(new Float32Array(1200), 24000));
@@ -1254,6 +1319,9 @@
   function stopKokoro(){
     playGen++;
     clearMediaPlayback();
+    // Playback stopped: if the mic is live, return to the capture
+    // category now so listening can resume (and any mic open works).
+    if (micOn && audioSessionType() === "playback") setCaptureAudioSession("reply playback stopped — returning to capture category before listening resumes");
     if (previewingVoice) { previewingVoice = null; updatePreviewButtons(); }
   }
   function startOutputMonitor(){
@@ -1344,9 +1412,10 @@
     kokoroLog.speakAttempts.push("[" + dbgTs() + "] speakKokoro attempt: " + JSON.stringify(text) + " voice=" + voice + " preview=" + !!opts.isPreview);
     dbg("KOKORO-SPEAK", "Attempt: " + JSON.stringify(text) + " voice=" + voice + " preview=" + !!opts.isPreview + " modelState=" + kokoroLog.state + " warmed=" + kokoroWarmed);
     if (!replyAudio) { dbg("KOKORO-SPEAK", "No media <audio> element — falling back"); onFallback(); return; }
-    // Declare the media/music category before generating, so the
-    // reply activates like music even though the mic is still live.
-    setMediaAudioSession(opts.isPreview ? "voice sample playback" : "reply playback");
+    // Do NOT declare "playback" yet: generation can take seconds and
+    // the mic is still live. The category switches to "playback" in
+    // pumpMediaQueue(), right before the media element actually plays.
+    dbg("AUDIO-ROUTE", "Generating " + (opts.isPreview ? "voice sample" : "reply") + " — category stays \"" + audioSessionType() + "\" until audio actually plays");
     var gen = ++playGen;
     speaking = true;
     setStatus("speaking", "Speaking", opts.isPreview ? ("Sampling " + voiceById(voice).name + "…") : "Answering out loud…", "Tap “Stop speaking” to interrupt.");
@@ -1434,6 +1503,9 @@
       };
       replyAudio.src = url;
       replyAudio.volume = 1;
+      // Audio is about to actually play through the media element:
+      // NOW switch to the playback (music) category.
+      setMediaAudioSession((opts.isPreview ? "voice sample" : "reply") + " actually playing through media element");
       var p = null;
       try { p = replyAudio.play(); } catch(e) { p = null; dbg("AUDIO-ROUTE", "Media element play() threw: " + (e && e.message ? e.message : e)); }
       if (p && p.then) {
@@ -1482,7 +1554,7 @@
         var stream = tts.stream(text, { voice: voice, speed: speed });
         function pull(){
           return stream.next().then(function(res){
-            if (fellBack || gen !== playGen) { if (stream.return) { try { stream.return(); } catch(e) {} } return; }
+            if (fellBack || gen !== playGen) { if (stream.return) { try { var sret = stream.return(); if (sret && sret.catch) sret.catch(function(){}); } catch(e) {} } return; }
             if (res.done) return;
             var a = res.value && res.value.audio;
             if (a && a.audio && a.audio.length) {
@@ -1539,8 +1611,7 @@
     // Fallback only (Kokoro deadline/failure). speechSynthesis is NOT
     // the media-element path, so its route is logged as unconfirmed —
     // the normal Kokoro path above is the media/music route.
-    setMediaAudioSession("browser-voice fallback playback");
-    dbg("AUDIO-ROUTE", "Fallback playback via speechSynthesis (NOT media element) — route unconfirmed; this should be rare");
+    dbg("AUDIO-ROUTE", "Fallback playback via speechSynthesis (NOT media element) — route unconfirmed; this should be rare. Category switches to playback in doSpeak(), when it actually speaks.");
     dbg("TTS-FALLBACK", "speakBrowser() called: " + JSON.stringify(text) + " speechSynthesis=" + (!!tts));
     if (!tts) { dbg("TTS-FALLBACK", "No speechSynthesis — cannot speak, finishing turn"); finishSpeaking(); return; }
     var wasActive = false;
@@ -1613,6 +1684,7 @@
       finishSpeaking();
     };
     try { tts.resume(); } catch(e) {}
+    setMediaAudioSession("browser-voice fallback actually speaking");
     tts.speak(u);
   }
   function finishSpeaking(){
@@ -1621,6 +1693,9 @@
     var wasSpeaking = speaking;
     speaking = false;
     dbg("SPEAK", "finishSpeaking() — speaking: " + wasSpeaking + " -> false | pendingReply=false | micOn=" + micOn + (micOn ? " | recognition resumes next" : ""));
+    if (micOn && (wasSpeaking || audioSessionType() === "playback")) {
+      setCaptureAudioSession("reply finished — switching back to capture category before resuming listening");
+    }
     if (micOn) {
       setStatus("listening", mode === "ptt" ? "Mic on — hold to talk" : "Listening", mode === "ptt" ? "Mic is live" : "Listening… go ahead", mode === "ptt" ? "Hold the button (or keep it simple: switch to Hands-free)." : "Speak, then pause — I'll answer.");
       resumeRecognition();
@@ -1979,7 +2054,7 @@
           : (micSelect.options[micSelect.selectedIndex] ? micSelect.options[micSelect.selectedIndex].textContent : "Auto — clearest mic wins");
       }
       return devs;
-    });
+    }).catch(function(err){ dbg("MIC", "refreshMicList failed (handled): " + (err && err.message ? err.message : err)); return []; });
   }
   function updateMicMeta(note){
     var track = stream ? stream.getAudioTracks()[0] : null;
@@ -2008,106 +2083,451 @@
     sourceNode.connect(analyser); // analyser only — never to speakers (feedback)
     startMeter();
   }
-  // Auto-clearest check: briefly listen to EVERY connected mic at once
-  // and score how clearly each hears speech (level, speech-band share,
-  // clipping). The winner stays live; losers are closed. Runs before
-  // recognition starts, on Re-check, and when a new mic connects
-  // between replies — never mid-reply, never by reloading anything.
-  function probeClearestMic(devs, durationMs){
-    var token = ++micProbeToken;
-    var ctx = ensurePlayCtx();
-    if (!ctx || !stream || devs.length < 2) return Promise.resolve(null);
-    var track = stream.getAudioTracks()[0];
-    var curSettings = {};
-    try { curSettings = track ? track.getSettings() : {}; } catch(e) {}
-    var candidates = [{ deviceId: curSettings.deviceId || "", label: track ? track.label : "Current mic", stream: stream, own: false }];
-    var opens = devs.filter(function(d){ return d.deviceId !== curSettings.deviceId; }).map(function(d){
-      return navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: d.deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
-        .then(function(st){ candidates.push({ deviceId: d.deviceId, label: d.label, stream: st, own: true }); })
-        .catch(function(err){ dbg("MIC-AUTO", "Could not open " + d.label + " for check: " + (err && err.name ? err.name : err)); });
+  // ---------- Single-stream microphone manager ----------
+  // iOS — especially an in-app WKWebView — throws InvalidStateError
+  // when a page holds or opens a second microphone stream. Rules:
+  //  * Every getUserMedia open is serialized through one chain, so two
+  //    opens can never be in flight at once from this page.
+  //  * Auto scoring opens each mic ONE AT A TIME and fully stops and
+  //    releases the previous track (plus a settle wait) before opening
+  //    the next. The page never holds two mic streams at once.
+  //  * Before every open the audio session is declared
+  //    "play-and-record" — "playback" cannot capture.
+  //  * On InvalidStateError: stop ALL mic tracks this page holds,
+  //    wait briefly, then retry ONCE with the default mic only.
+  //  * Every open attempt, track stop, and InvalidStateError is logged.
+  function waitMs(ms){ return new Promise(function(resolve){ setTimeout(resolve, ms); }); }
+  function defaultMicConstraints(){
+    return { audio: { echoCancellation: MIC_AUDIO_CONSTRAINTS.echoCancellation, noiseSuppression: MIC_AUDIO_CONSTRAINTS.noiseSuppression, autoGainControl: MIC_AUDIO_CONSTRAINTS.autoGainControl } };
+  }
+  function heldMicCount(){
+    return heldMicStreams.length + ((stream && heldMicStreams.indexOf(stream) < 0) ? 1 : 0);
+  }
+  function annotateMicError(err, props){
+    var target = err;
+    try {
+      Object.keys(props).forEach(function(k){ target[k] = props[k]; });
+      if (target.micAttempt === undefined && props.micAttempt !== undefined) throw new Error("not extensible");
+    } catch(e) {
+      target = new Error(err && err.message ? err.message : String(err));
+      target.name = err && err.name ? err.name : "Error";
+      Object.keys(props).forEach(function(k){ target[k] = props[k]; });
+    }
+    return target;
+  }
+  function stopMicStream(s, reason){
+    if (!s) return 0;
+    var idx = heldMicStreams.indexOf(s);
+    if (idx >= 0) heldMicStreams.splice(idx, 1);
+    var tracks = [];
+    try { tracks = s.getTracks(); } catch(e) {}
+    var stopped = 0;
+    if (!tracks.length) dbg("MIC-TRACK-STOP", "Stream had no tracks to stop — reason=" + reason + " heldStreamsNow=" + heldMicStreams.length);
+    tracks.forEach(function(t){
+      var line = "track stop label=" + (t.label || "(unlabelled)") + " kind=" + t.kind +
+        " readyStateBefore=" + t.readyState + " enabled=" + t.enabled + " muted=" + t.muted +
+        " reason=" + reason + " heldStreamsAfterRemoval=" + heldMicStreams.length;
+      try { t.stop(); stopped++; } catch(e) { line += " stop() threw " + (e && e.message ? e.message : e); }
+      line += " readyStateAfter=" + t.readyState;
+      micTrackStopHistory.push("[" + dbgTs() + "] " + line);
+      if (micTrackStopHistory.length > 200) micTrackStopHistory.splice(0, micTrackStopHistory.length - 200);
+      dbg("MIC-TRACK-STOP", line);
     });
-    return Promise.all(opens).then(function(){
-      if (token !== micProbeToken || !micOn) { cleanup(); return null; }
-      if (candidates.length < 2) { cleanup(); return null; }
-      candidates.forEach(function(c){
-        c.an = ctx.createAnalyser(); c.an.fftSize = 1024;
-        c.src = ctx.createMediaStreamSource(c.stream);
-        c.src.connect(c.an);
-        c.samples = []; c.band = 0; c.bandN = 0; c.clip = 0; c.frames = 0;
-      });
-      dbg("MIC-AUTO", "Checking " + candidates.length + " mics for " + durationMs + "ms — clearest speech wins");
-      var buf = new Uint8Array(1024), freq = new Uint8Array(512);
-      var iv = setInterval(function(){
-        candidates.forEach(function(c){
-          c.an.getByteTimeDomainData(buf);
-          var sum = 0, clip = 0;
-          for (var i=0;i<buf.length;i++){ var d=(buf[i]-128)/128; sum+=d*d; if (Math.abs(d)>0.98) clip++; }
-          c.samples.push(Math.sqrt(sum/buf.length));
-          c.clip += clip/buf.length; c.frames++;
-          c.an.getByteFrequencyData(freq);
-          var binHz = ctx.sampleRate/2/freq.length, lo=0, hi=0;
-          for (var j=0;j<freq.length;j++){ var hz=j*binHz; hi+=freq[j]; if (hz>=300 && hz<=3400) lo+=freq[j]; }
-          if (hi>0) { c.band += lo/hi; c.bandN++; }
-        });
-      }, 50);
-      function cleanup(){
-        candidates.forEach(function(c){
-          if (c.src) { try { c.src.disconnect(); } catch(e) {} }
-          if (c.own && c.stream) c.stream.getTracks().forEach(function(t){ t.stop(); });
-        });
+    lastMicTrackStopAt = Date.now();
+    if (stream === s) {
+      stream = null;
+      if (sourceNode) { try { sourceNode.disconnect(); } catch(e) {} sourceNode = null; }
+    }
+    return stopped;
+  }
+  function stopAllMicTracks(reason){
+    var streams = heldMicStreams.slice();
+    if (stream && streams.indexOf(stream) < 0) streams.push(stream);
+    dbg("MIC", "stopAllMicTracks — stopping " + streams.length + " held stream(s): " + reason);
+    var n = 0;
+    streams.forEach(function(s){ n += stopMicStream(s, reason); });
+    stream = null;
+    dbg("MIC", "stopAllMicTracks done — stopped " + n + " track(s), heldStreamsNow=" + heldMicStreams.length);
+    return n;
+  }
+  function openMicOnce(constraints, label, reason){
+    var attempt = ++micOpenSeq;
+    var heldBefore = heldMicCount();
+    var concurrent = micOpenInFlight > 0;
+    micOpenInFlight++;
+    setCaptureAudioSession("before opening microphone — attempt #" + attempt + " (" + reason + ")");
+    var cat = audioSessionType();
+    var attemptLine = "ATTEMPT #" + attempt + " label=" + label + " reason=" + reason +
+      " constraints=" + JSON.stringify(constraints) + " heldStreamsBefore=" + heldBefore +
+      " concurrentOpen=" + concurrent + " audioSessionType=" + cat;
+    gumHistory.push("[" + dbgTs() + "] " + attemptLine);
+    dbg("MIC-OPEN", attemptLine);
+    if (heldBefore > 0 || concurrent) {
+      dbg("MIC-OPEN", "WARNING attempt #" + attempt + " is opening while this page already " +
+        (heldBefore > 0 ? "holds " + heldBefore + " mic stream(s)" : "has another mic open in flight") +
+        " — iOS may throw InvalidStateError because the page tried to open the mic twice");
+    }
+    var raw;
+    try { raw = navigator.mediaDevices.getUserMedia(constraints); }
+    catch(e) { raw = Promise.reject(e); }
+    return raw.then(function(s){
+      micOpenInFlight--;
+      if (heldMicStreams.indexOf(s) < 0) heldMicStreams.push(s);
+      var tr = null, tset = {};
+      try { tr = s.getAudioTracks()[0]; tset = tr ? tr.getSettings() : {}; } catch(e) {}
+      var line = "SUCCESS #" + attempt + " label=" + (tr ? tr.label : label) +
+        " settings=" + JSON.stringify(tset) + " heldStreamsNow=" + heldMicStreams.length +
+        " audioSessionType=" + audioSessionType() + " permissionStateNow=" + micPermissionState;
+      gumHistory.push("[" + dbgTs() + "] " + line);
+      dbg("MIC-OPEN", line);
+      return s;
+    }, function(err){
+      micOpenInFlight--;
+      var name = err && err.name ? err.name : "?";
+      var line = "FAILED #" + attempt + " label=" + label + " name=" + name +
+        " message=" + (err && err.message ? err.message : String(err)) +
+        " heldStreamsBefore=" + heldBefore + " concurrentOpen=" + concurrent +
+        " audioSessionTypeAtAttempt=" + cat + " reason=" + reason;
+      gumHistory.push("[" + dbgTs() + "] " + line);
+      dbg("MIC-OPEN", line);
+      if (name === "InvalidStateError") {
+        var cause = (heldBefore > 0 || concurrent)
+          ? "page already held/opening another mic stream (opened twice)"
+          : (cat === "playback"
+            ? "audioSession category was playback, which cannot capture audio"
+            : "another app or tab is using the mic, or iOS had not released it yet");
+        micInvalidStateHistory.push("[" + dbgTs() + "] " + line + " likelyCause=" + cause);
+        dbg("MIC-INVALIDSTATE", line + " likelyCause=" + cause);
       }
-      return new Promise(function(resolve){
-        setTimeout(function(){
-          clearInterval(iv);
-          if (token !== micProbeToken || !micOn) { cleanup(); resolve(null); return; }
-          candidates.forEach(function(c){
-            var sorted = c.samples.slice().sort(function(a,b){ return a-b; });
-            var p75 = sorted.length ? sorted[Math.floor(sorted.length*0.75)] : 0;
-            var p25 = sorted.length ? sorted[Math.floor(sorted.length*0.25)] : 0;
-            var bandRatio = c.bandN ? c.band/c.bandN : 0;
-            var clipFrac = c.frames ? c.clip/c.frames : 0;
-            c.level = p75;
-            // Clear = loud speech, mostly in the speech band, not clipping,
-            // standing out from its own noise floor.
-            c.score = p75 * (0.55 + 0.45*bandRatio) * Math.max(0.2, 1 - clipFrac*3) * Math.min(1.6, 0.7 + (p75/(p25+0.002))*0.15);
-          });
-          candidates.sort(function(a,b){ return b.score - a.score; });
-          lastMicScores = candidates.map(function(c){ return { label: c.label, level: Number(c.level.toFixed(4)), score: Number(c.score.toFixed(4)) }; });
-          dbg("MIC-AUTO", "Scores: " + JSON.stringify(lastMicScores));
-          var winner = candidates[0];
-          var heardSpeech = winner.level > 0.008;
-          if (!heardSpeech) {
-            dbg("MIC-AUTO", "No speech heard during check — keeping current mic (" + (track ? track.label : "?") + ")");
-            cleanup();
-            resolve({ kept: true, silent: true, label: track ? track.label : "" });
-            return;
-          }
-          if (winner.own) {
-            // Adopt the winning stream as the live mic.
-            var old = stream;
-            stream = winner.stream; winner.own = false;
-            if (old && old !== stream) old.getTracks().forEach(function(t){ t.stop(); });
-            wireMicAnalyser();
-            dbg("MIC-AUTO", "Switched live mic to clearest: " + winner.label);
-          } else {
-            dbg("MIC-AUTO", "Current mic is already clearest: " + winner.label);
-          }
-          cleanup();
-          updateMicMeta("clearest of " + candidates.length + " checked");
-          resolve({ kept: !winner.own, label: winner.label });
-        }, durationMs);
+      throw annotateMicError(err, {
+        micHeldBefore: heldBefore, micConcurrentOpen: concurrent,
+        micAudioSessionType: cat, micAttempt: attempt
       });
     });
   }
+  // Serialized open. Resolves { stream, retryUsed }. On
+  // InvalidStateError (unless retryInvalidState:false): stop all held
+  // mic tracks, wait 350ms, retry once with the default mic only.
+  function openMicStream(constraints, label, reason, opts){
+    opts = opts || {};
+    function doOpen(){
+      var settleWait = 0;
+      if (lastMicTrackStopAt) {
+        var since = Date.now() - lastMicTrackStopAt;
+        if (since < 200) settleWait = 200 - since;
+      }
+      var start = settleWait > 0
+        ? (dbg("MIC-OPEN", "Waiting " + settleWait + "ms for iOS to release the previous mic track before opening " + label), waitMs(settleWait))
+        : Promise.resolve();
+      return start.then(function(){
+        var first = openMicOnce(constraints, label, reason);
+        var raced = first, timedOut = false, timer = null;
+        if (opts.timeoutMs) {
+          raced = Promise.race([first, new Promise(function(resolve, reject){
+            timer = setTimeout(function(){
+              timedOut = true;
+              var e = new Error("mic-timeout"); e.name = "MicTimeoutError";
+              reject(e);
+            }, opts.timeoutMs);
+          })]);
+          // A late arrival after the timeout is released immediately.
+          first.then(function(s){
+            if (timedOut) stopMicStream(s, "late getUserMedia arrival after " + opts.timeoutMs + "ms timeout — releasing immediately");
+          }, function(){});
+        }
+        return raced.then(function(s){
+          if (timer) clearTimeout(timer);
+          return { stream: s, retryUsed: false };
+        }, function(err){
+          if (timer) clearTimeout(timer);
+          if (!err || err.name !== "InvalidStateError" || opts.retryInvalidState === false) throw err;
+          dbg("MIC-INVALIDSTATE", "Recovery for attempt #" + (err.micAttempt || "?") +
+            ": stopping ALL mic tracks this page holds, waiting 350ms, then retrying ONCE with the default mic only");
+          var stopped = stopAllMicTracks("InvalidStateError recovery before default-mic retry (" + reason + ")");
+          dbg("MIC-INVALIDSTATE", "Recovery stopped " + stopped + " track(s); heldStreamsNow=" + heldMicStreams.length + "; waiting 350ms before default-mic retry");
+          return waitMs(350).then(function(){
+            return openMicOnce(defaultMicConstraints(), "default microphone (InvalidStateError retry)",
+              reason + " — InvalidStateError retry, default mic only");
+          }).then(function(s){
+            dbg("MIC-INVALIDSTATE", "Default-mic retry SUCCEEDED after InvalidStateError");
+            return { stream: s, retryUsed: true };
+          }, function(err2){
+            dbg("MIC-INVALIDSTATE", "Default-mic retry also FAILED name=" + (err2 && err2.name ? err2.name : "?") +
+              " message=" + (err2 && err2.message ? err2.message : err2));
+            throw annotateMicError(err2, {
+              micRetryAttempted: true,
+              micFirstHeldBefore: err.micHeldBefore, micFirstConcurrentOpen: err.micConcurrentOpen,
+              micFirstAudioSessionType: err.micAudioSessionType
+            });
+          });
+        });
+      });
+    }
+    var task = micOpenChain.then(doOpen, doOpen);
+    micOpenChain = task.then(function(){}, function(){});
+    return task;
+  }
+  function micErrorInfo(err){
+    var name = err && err.name ? err.name : "unknown error";
+    var held = err && err.micFirstHeldBefore !== undefined ? err.micFirstHeldBefore : (err ? err.micHeldBefore : undefined);
+    var concurrent = err && err.micFirstConcurrentOpen !== undefined ? err.micFirstConcurrentOpen : (err ? err.micConcurrentOpen : undefined);
+    var cat = err && err.micFirstAudioSessionType !== undefined ? err.micFirstAudioSessionType : (err ? err.micAudioSessionType : undefined);
+    var retryNote = err && err.micRetryAttempted
+      ? " This page already stopped every mic track it held, waited, and retried once with the default mic only — iOS still refused."
+      : "";
+    if (name === "InvalidStateError") {
+      if ((held && held > 0) || concurrent) {
+        return {
+          title: "Microphone opened twice (InvalidStateError)",
+          text: "This page tried to open the microphone while it already held another mic stream, which iOS refuses." + retryNote +
+            " Tap the mic again — Auto now checks mics one at a time. If it repeats, tap Copy Debug Log and paste it in the chat."
+        };
+      }
+      if (cat === "playback") {
+        return {
+          title: "Microphone blocked by audio category (InvalidStateError)",
+          text: "iOS refused capture because the audio session category was \"playback\", which cannot record." + retryNote +
+            " The page now declares \"play-and-record\" before opening the mic — tap the mic again, and copy the debug log if it repeats."
+        };
+      }
+      return {
+        title: "Microphone is busy (InvalidStateError)",
+        text: "Another app or tab is likely using the microphone, or iOS hasn't released it yet — this page was not holding another mic stream when it tried." + retryNote +
+          " Close other apps or tabs using the mic, wait a few seconds, then tap the mic again."
+      };
+    }
+    if (name === "NotReadableError") {
+      return {
+        title: "Microphone is busy (NotReadableError)",
+        text: "Another app or tab is likely using the microphone, or the mic hardware couldn't be read." + retryNote +
+          " Close other apps or tabs using the mic, wait a few seconds, then tap the mic again."
+      };
+    }
+    return {
+      title: "Microphone problem",
+      text: "The mic couldn't be opened (" + name + ")." + retryNote + " Close other apps using the mic and try again."
+    };
+  }
+  // Auto-clearest check: score EVERY connected mic ONE AT A TIME.
+  // The current mic is scored first while it is the sole stream, then
+  // fully stopped and released before the next mic opens, and so on —
+  // the page never holds two getUserMedia streams at once (iOS throws
+  // InvalidStateError when it does). The winner is reopened as the
+  // sole live stream. Runs before recognition starts, on Re-check, and
+  // when a new mic connects between replies — never mid-reply.
+  function scoreMicStream(s, label, durationMs, token){
+    return new Promise(function(resolve){
+      var ctx = ensurePlayCtx();
+      if (!ctx) { resolve({ failed: true }); return; }
+      var an = ctx.createAnalyser(); an.fftSize = 1024;
+      var src = null;
+      try { src = ctx.createMediaStreamSource(s); src.connect(an); }
+      catch(e) { dbg("MIC-AUTO", "Could not analyse " + label + ": " + (e && e.message ? e.message : e)); resolve({ failed: true }); return; }
+      var samples = [], band = 0, bandN = 0, clip = 0, frames = 0;
+      var buf = new Uint8Array(1024), freq = new Uint8Array(512);
+      var done = false, iv = null, to = null;
+      function finish(kind){
+        if (done) return;
+        done = true;
+        if (iv) clearInterval(iv);
+        if (to) clearTimeout(to);
+        if (src) { try { src.disconnect(); } catch(e) {} }
+        if (kind === "cancelled") { resolve({ cancelled: true }); return; }
+        var sorted = samples.slice().sort(function(a,b){ return a-b; });
+        var p75 = sorted.length ? sorted[Math.floor(sorted.length*0.75)] : 0;
+        var p25 = sorted.length ? sorted[Math.floor(sorted.length*0.25)] : 0;
+        var bandRatio = bandN ? band/bandN : 0;
+        var clipFrac = frames ? clip/frames : 0;
+        // Clear = loud speech, mostly in the speech band, not clipping,
+        // standing out from its own noise floor.
+        var score = p75 * (0.55 + 0.45*bandRatio) * Math.max(0.2, 1 - clipFrac*3) * Math.min(1.6, 0.7 + (p75/(p25+0.002))*0.15);
+        dbg("MIC-AUTO", "Scored " + label + " level=" + p75.toFixed(4) + " score=" + score.toFixed(4) + " samples=" + samples.length);
+        resolve({ level: p75, score: score });
+      }
+      iv = setInterval(function(){
+        if (token !== micProbeToken || !micOn) { finish("cancelled"); return; }
+        an.getByteTimeDomainData(buf);
+        var sum = 0, clipN = 0;
+        for (var i=0;i<buf.length;i++){ var d=(buf[i]-128)/128; sum+=d*d; if (Math.abs(d)>0.98) clipN++; }
+        samples.push(Math.sqrt(sum/buf.length));
+        clip += clipN/buf.length; frames++;
+        an.getByteFrequencyData(freq);
+        var binHz = ctx.sampleRate/2/freq.length, lo=0, hi=0;
+        for (var j=0;j<freq.length;j++){ var hz=j*binHz; hi+=freq[j]; if (hz>=300 && hz<=3400) lo+=freq[j]; }
+        if (hi>0) { band += lo/hi; bandN++; }
+      }, 50);
+      to = setTimeout(function(){ finish("done"); }, durationMs);
+    });
+  }
+  function probeClearestMic(devs, durationMs){
+    if (micProbeInFlight) {
+      dbg("MIC-AUTO", "Auto mic check already running — not starting a second one (one stream at a time)");
+      return micProbeInFlight;
+    }
+    var token = ++micProbeToken;
+    var ctx = ensurePlayCtx();
+    if (!ctx || !stream || devs.length < 2) return Promise.resolve(null);
+    recogHold = true;
+    var liveTrack = stream.getAudioTracks()[0];
+    var curSettings = {};
+    try { curSettings = liveTrack ? liveTrack.getSettings() : {}; } catch(e) {}
+    var original = { deviceId: curSettings.deviceId || "", label: liveTrack ? liveTrack.label : "Current mic", isOriginal: true, level: 0, score: -1, scored: false };
+    var candidates = [original];
+    devs.forEach(function(d){
+      if (d.deviceId !== original.deviceId) candidates.push({ deviceId: d.deviceId, label: d.label, isOriginal: false, level: 0, score: -1, scored: false });
+    });
+    if (candidates.length < 2) { recogHold = false; return Promise.resolve(null); }
+    dbg("MIC-AUTO", "Checking " + candidates.length + " mics ONE AT A TIME (" + durationMs + "ms each, previous track fully stopped before the next opens) — order: " +
+      candidates.map(function(c){ return c.label; }).join(" -> ") + " | heldStreamsNow=" + heldMicCount());
+
+    function adopt(s, note){
+      stream = s;
+      try { wireMicAnalyser(); } catch(e) {}
+      updateMicMeta(note);
+      dbg("MIC-AUTO", "Live mic now: " + activeMicLabel + " | heldStreamsNow=" + heldMicCount());
+    }
+    function failAfterProbe(err, context){
+      dbg("MIC-AUTO", "Could not restore a live mic after Auto check (" + context + "): " +
+        (err && err.name ? err.name : "?") + " " + (err && err.message ? err.message : err));
+      micOn = false; stream = null; recogHold = false;
+      stopRecognition(); stopSrWatchdog(); pendingReply = false;
+      orb.disabled = false;
+      orb.setAttribute("aria-label", "Start talking");
+      orbHint.textContent = "Tap the mic to start talking";
+      var info = micErrorInfo(err);
+      setStatus("error", "Mic blocked", "Couldn't open the microphone", "");
+      showError(info.title, info.text + " (Auto mic check: " + context + ".)", IN_APP);
+      micMeta.textContent = "Mic could not be reopened after the Auto check. Tap the mic to try again.";
+      return { failed: true, error: err, label: "" };
+    }
+    function recoverDefault(err, context){
+      dbg("MIC-INVALIDSTATE", "Auto check aborted by InvalidStateError (" + context + ") — stopping all held mic tracks, waiting 350ms, reopening default mic only");
+      stopAllMicTracks("Auto mic check InvalidStateError recovery — " + context);
+      return waitMs(350).then(function(){
+        return openMicStream(defaultMicConstraints(), "default microphone (Auto check recovery)",
+          context + " — InvalidStateError recovery, default mic only", { retryInvalidState: false });
+      }).then(function(res){
+        if (token !== micProbeToken || !micOn) {
+          stopMicStream(res.stream, "Auto recovery finished after mic was stopped");
+          return null;
+        }
+        adopt(res.stream, "default mic after InvalidStateError recovery");
+        return { recovered: true, kept: false, label: activeMicLabel };
+      }).catch(function(err2){
+        if (token !== micProbeToken || !micOn) return null;
+        return failAfterProbe(annotateMicError(err2, {
+          micRetryAttempted: true,
+          micFirstHeldBefore: err ? err.micHeldBefore : undefined,
+          micFirstConcurrentOpen: err ? err.micConcurrentOpen : undefined,
+          micFirstAudioSessionType: err ? err.micAudioSessionType : undefined
+        }), context);
+      });
+    }
+    function reopenTarget(target, context, silent){
+      if (token !== micProbeToken || !micOn) return Promise.resolve(null);
+      if (heldMicCount() > 0) stopAllMicTracks("enforcing one-stream rule before reopening " + target.label);
+      var constraints = target.deviceId
+        ? { audio: { deviceId: { exact: target.deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } }
+        : defaultMicConstraints();
+      return openMicStream(constraints, target.label, "Auto mic check reopen — " + context, { retryInvalidState: true })
+        .then(function(res){
+          if (token !== micProbeToken || !micOn) {
+            stopMicStream(res.stream, "Auto winner reopened after mic was stopped");
+            return null;
+          }
+          adopt(res.stream, (res.retryUsed ? "default mic after InvalidStateError retry · " : "") +
+            (silent ? "no speech during check — kept original mic" : "clearest of " + candidates.length + " checked one at a time"));
+          return { kept: !!target.isOriginal && !res.retryUsed, silent: !!silent, recovered: !!res.retryUsed, label: activeMicLabel };
+        }).catch(function(err){
+          if (token !== micProbeToken || !micOn) return null;
+          return failAfterProbe(err, context);
+        });
+    }
+    function finishScoring(){
+      var scored = candidates.filter(function(c){ return c.scored; });
+      lastMicScores = scored.slice().sort(function(a,b){ return b.score - a.score; })
+        .map(function(c){ return { label: c.label, level: Number(c.level.toFixed(4)), score: Number(c.score.toFixed(4)) }; });
+      dbg("MIC-AUTO", "Sequential scores: " + JSON.stringify(lastMicScores) + " | heldStreamsNow=" + heldMicCount());
+      if (!scored.length) return reopenTarget(original, "no candidate could be scored — restoring original mic", true);
+      var winner = scored.slice().sort(function(a,b){ return b.score - a.score; })[0];
+      var silent = winner.level <= 0.008;
+      if (silent) dbg("MIC-AUTO", "No speech heard during check — reopening current mic (" + original.label + ")");
+      else dbg("MIC-AUTO", "Clearest mic: " + winner.label + " — reopening it as the sole live stream");
+      return reopenTarget(silent ? original : winner, silent ? "silent check, keep original" : "clearest mic winner", silent);
+    }
+    function step(i){
+      if (token !== micProbeToken || !micOn) {
+        dbg("MIC-AUTO", "Auto check cancelled before candidate " + (i+1) + " — micOn=" + micOn);
+        return Promise.resolve(null);
+      }
+      if (i >= candidates.length) return finishScoring();
+      var c = candidates[i];
+      dbg("MIC-AUTO", "Candidate " + (i+1) + " of " + candidates.length + ": " + c.label + " | heldStreamsBefore=" + heldMicCount());
+      var openPromise;
+      if (c.isOriginal && stream) {
+        dbg("MIC-AUTO", "Scoring current live mic first while it is the sole stream: " + c.label);
+        openPromise = Promise.resolve({ stream: stream, retryUsed: false });
+      } else {
+        if (heldMicCount() > 0) stopAllMicTracks("enforcing one-stream rule before Auto candidate " + c.label);
+        openPromise = openMicStream(
+          { audio: { deviceId: { exact: c.deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } },
+          c.label, "Auto mic scoring candidate " + (i+1) + " of " + candidates.length + " (one at a time)",
+          { retryInvalidState: false });
+      }
+      return openPromise.then(function(res){
+        var s = res.stream;
+        if (token !== micProbeToken || !micOn) {
+          stopMicStream(s, "Auto candidate opened after check was cancelled");
+          return null;
+        }
+        return scoreMicStream(s, c.label, durationMs, token).then(function(scored){
+          // Fully stop and release this mic before the next one opens.
+          stopMicStream(s, "Auto scoring finished for " + c.label + " — releasing before next mic");
+          if (scored.cancelled) {
+            dbg("MIC-AUTO", "Auto check cancelled while scoring " + c.label);
+            return null;
+          }
+          if (!scored.failed) { c.level = scored.level; c.score = scored.score; c.scored = true; }
+          if (token !== micProbeToken || !micOn) return null;
+          return waitMs(200).then(function(){
+            dbg("MIC-AUTO", "Settle wait done after " + c.label + " — heldStreamsNow=" + heldMicCount());
+            return step(i+1);
+          });
+        });
+      }).catch(function(err){
+        dbg("MIC-AUTO", "Could not open " + c.label + " for check: " +
+          (err && err.name ? err.name : "?") + " " + (err && err.message ? err.message : err));
+        if (token !== micProbeToken || !micOn) return null;
+        if (err && err.name === "InvalidStateError") return recoverDefault(err, "opening " + c.label + " during Auto check");
+        return waitMs(200).then(function(){ return step(i+1); });
+      });
+    }
+    micProbeInFlight = step(0).then(function(res){
+      recogHold = false;
+      micProbeInFlight = null;
+      return res;
+    }, function(err){
+      dbg("MIC-AUTO", "Auto check failed unexpectedly (handled): " + (err && err.message ? err.message : err));
+      recogHold = false;
+      micProbeInFlight = null;
+      if (micOn && !stream) return failAfterProbe(err, "unexpected Auto check failure");
+      return null;
+    });
+    return micProbeInFlight;
+  }
   function autoCheckMic(reason){
     if (!micOn || micSelect.value !== "auto") return Promise.resolve(null);
+    if (micProbeInFlight) {
+      dbg("MIC-AUTO", "Auto check already running — waiting for it instead of starting another (" + reason + ")");
+      return micProbeInFlight.then(function(){ return null; }, function(){ return null; });
+    }
     recogHold = true;
     pauseRecognition();
     return micDevices().then(function(devs){
       knownMicCount = devs.length;
       if (devs.length < 2) { recogHold = false; updateMicMeta(); return null; }
-      setStatus("listening", "Checking mics…", "Choosing the clearest mic — keep talking…", "Listening to " + devs.length + " microphones for a moment (" + reason + ").");
-      return probeClearestMic(devs, 1800).then(function(res){
+      setStatus("listening", "Checking mics…", "Choosing the clearest mic — keep talking…", "Checking " + devs.length + " microphones one at a time (" + reason + ").");
+      return probeClearestMic(devs, 1200).then(function(res){
         recogHold = false;
         if (res && res.silent) updateMicMeta("no speech during check — tap Re-check while talking");
         return res;
@@ -2130,7 +2550,9 @@
   }
 
   function startMic(){
-    dbg("MIC", "startMic() called — mode=" + mode + " micMode=" + micSelect.value + " permissionState=" + micPermissionState);
+    dbg("MIC", "startMic() called — mode=" + mode + " micMode=" + micSelect.value + " permissionState=" + micPermissionState + " heldStreamsNow=" + heldMicCount());
+    if (micStarting) { dbg("MIC", "startMic() ignored — a mic open is already in progress (not opening twice)"); return; }
+    if (micOn) { dbg("MIC", "startMic() ignored — mic already on (not opening twice)"); return; }
     hideError();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       dbg("MIC", "getUserMedia NOT AVAILABLE");
@@ -2138,6 +2560,7 @@
       showError("This browser can't open a microphone here", "getUserMedia isn't available — usually because the page isn't on a secure (https) connection or the browser is too old. Try Chrome, Edge, or Safari over https.");
       return;
     }
+    micStarting = true;
     // Voice-chat processing OFF: echoCancellation/noiseSuppression/
     // autoGainControl are the flags that make iOS treat this as a
     // phone call (earpiece/HFP route, CarPlay hands-free). Off, the
@@ -2145,27 +2568,30 @@
     // stream only feeds the meter/auto-pick; recognition pauses
     // during replies, so no self-transcription without echo cancel.
     var constraints = { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } };
-    setMediaAudioSession("before opening microphone — activation must start as media, not call");
+    // Capture category BEFORE opening the mic. Declaring "playback"
+    // here is what broke capture with InvalidStateError — playback
+    // cannot record. openMicStream re-declares this before the open.
+    setCaptureAudioSession("before opening microphone in startMic — capture requires play-and-record, never playback");
     if (micSelect.value && micSelect.value !== "auto") constraints.audio.deviceId = { exact: micSelect.value };
+    var selectedLabel = micSelect.value === "auto"
+      ? "default microphone (Auto starts here, then checks the others one at a time)"
+      : (micSelect.value && micSelect.options[micSelect.selectedIndex]
+        ? micSelect.options[micSelect.selectedIndex].textContent
+        : "default microphone");
     orb.disabled = true;
     orbHint.textContent = "Asking for the mic…";
     setStatus("thinking", "Asking for the mic…", "Waiting for the browser to answer…", "If no permission prompt appears within a few seconds, this browser may be blocking the mic — see the note at the top of the page.");
     // In an in-app browser / WKWebView, getUserMedia can hang forever: no
-    // prompt, no error, button looks dead. Race it against a 5-second
-    // timeout so the tap always ends in visible feedback.
-    var gumDone = false;
-    var rawGum = navigator.mediaDevices.getUserMedia(constraints);
-    rawGum.then(function(s){ if (gumDone) { s.getTracks().forEach(function(t){ t.stop(); }); } }, function(){});
-    var gumTimeout = new Promise(function(resolve, reject){
-      setTimeout(function(){ reject(new Error("mic-timeout")); }, 5000);
-    });
-    dbg("MIC", "getUserMedia() calling with constraints=" + JSON.stringify(constraints));
-    Promise.race([rawGum, gumTimeout]).then(function(s){
-      gumDone = true;
-      stream = s;
+    // prompt, no error, button looks dead. The 5-second timeout inside
+    // openMicStream makes the tap always end in visible feedback, and a
+    // late-arriving stream is stopped immediately. On InvalidStateError
+    // openMicStream stops all held tracks, waits, and retries once with
+    // the default mic only.
+    openMicStream(constraints, selectedLabel, "startMic", { timeoutMs: 5000, retryInvalidState: true }).then(function(res){
+      micStarting = false;
+      stream = res.stream;
       micOn = true;
-      try { var tr = s.getAudioTracks()[0]; var tset = tr ? tr.getSettings() : {}; gumHistory.push("[" + dbgTs() + "] SUCCESS label=" + (tr ? tr.label : "?") + " settings=" + JSON.stringify(tset)); dbg("MIC", "getUserMedia SUCCESS label=" + (tr ? tr.label : "?") + " settings=" + JSON.stringify(tset) + " permissionStateNow=" + micPermissionState); } catch(e) { gumHistory.push("[" + dbgTs() + "] SUCCESS (track read failed)"); dbg("MIC", "getUserMedia SUCCESS"); }
-      dbg("AUDIO-ROUTE", "Mic live — audioSessionType now=" + audioSessionType() + " (\"play-and-record\" here would mean iOS forced a call-like session despite media declaration + processing off; replies re-declare \"playback\" and use the media element)");
+      dbg("AUDIO-ROUTE", "Mic live — audioSessionType now=" + audioSessionType() + " (\"play-and-record\" is correct while capturing; replies switch to \"playback\" only while actually playing through the media element, then back before listening resumes)");
       resetSrWatchdog();
       if (!SR) setSrStatus("err", "Mic is live, but SpeechRecognition is NOT available here — no transcription can arrive. Type below or open in Safari.");
       else setSrStatus("idle", "Mic live — starting recognition. This line must show INTERIM/FINAL text; mic level alone is not transcription." + srCountsSuffix());
@@ -2173,12 +2599,13 @@
       orb.setAttribute("aria-label", "Stop — turn mic off");
       orbHint.textContent = "Mic is on — tap the mic to stop";
       try { wireMicAnalyser(); } catch(e) { /* meter is decorative; chat still works */ }
-      updateMicMeta();
+      updateMicMeta(res.retryUsed ? "default mic after InvalidStateError retry" : undefined);
       startTimer();
       requestWakeLock();
       // Auto mode with several mics: pick the clearest BEFORE
-      // recognition starts, so the check never eats a phrase.
-      // One mic (the usual phone case) starts instantly.
+      // recognition starts, so the check never eats a phrase. Mics are
+      // scored one at a time — never two streams at once. One mic
+      // (the usual phone case) starts instantly.
       var beginListening = function(){
         if (!micOn) return;
         setStatus("listening",
@@ -2192,9 +2619,10 @@
           knownMicCount = devs.length;
           refreshMicList();
           if (devs.length > 1 && micOn) {
-            setStatus("listening", "Checking mics…", "Choosing the clearest mic — say a few words…", "Listening to " + devs.length + " microphones for a moment.");
-            probeClearestMic(devs, 1800).then(function(res){
-              if (res && res.silent) updateMicMeta("no speech during check — tap Re-check while talking");
+            setStatus("listening", "Checking mics…", "Choosing the clearest mic — say a few words…", "Checking " + devs.length + " microphones one at a time.");
+            probeClearestMic(devs, 1200).then(function(res2){
+              if (!micOn || (res2 && res2.failed)) return;
+              if (res2 && res2.silent) updateMicMeta("no speech during check — tap Re-check while talking");
               beginListening();
             });
           } else beginListening();
@@ -2215,9 +2643,10 @@
         dbg("MIC", "Welcome message shown as TEXT ONLY (not spoken) — speaking it here used to abort the just-started recognition session before the user ever spoke.");
       }
     }).catch(function(err){
-      gumDone = true;
-      gumHistory.push("[" + dbgTs() + "] FAILED name=" + (err && err.name ? err.name : "?") + " message=" + (err && err.message ? err.message : String(err)));
-      dbg("MIC", "getUserMedia FAILED name=" + (err && err.name ? err.name : "?") + " message=" + (err && err.message ? err.message : err));
+      micStarting = false;
+      dbg("MIC", "startMic() FAILED name=" + (err && err.name ? err.name : "?") +
+        " message=" + (err && err.message ? err.message : err) +
+        " retryAttempted=" + !!(err && err.micRetryAttempted) + " heldStreamsNow=" + heldMicCount());
       orb.disabled = false;
       orb.setAttribute("aria-label", "Start talking");
       orbHint.textContent = "Tap the mic to start talking";
@@ -2230,7 +2659,8 @@
       } else if (err && (err.name === "NotFoundError" || err.name === "OverconstrainedError")) {
         showError("No microphone found", "No audio input device was available, or the selected mic is unplugged. Check a mic is connected, pick Auto under Microphone, and try again.");
       } else {
-        showError("Microphone problem", "The mic couldn't be opened (" + (err && err.name ? err.name : "unknown error") + "). Close other apps using the mic and try again.");
+        var info = micErrorInfo(err);
+        showError(info.title, info.text, IN_APP);
       }
     });
   }
@@ -2238,6 +2668,7 @@
   function stopMic(){
     dbg("MIC", "stopMic() called — micLevelSamples=" + micLevelHistory.length + " srResults=" + srResultCount + " finals=" + srFinalCount);
     micProbeToken++;
+    recogHold = false;
     pendingMicRecheck = false;
     releaseWakeLock();
     stopRecognition();
@@ -2259,7 +2690,8 @@
       dbg("AUDIO-ROUTE", "Mic stopped — meter AudioContext suspended, audioSessionType=" + audioSessionType());
     }
     analyser = null; meterRunning = false;
-    if (stream) { stream.getTracks().forEach(function(t){ t.stop(); }); stream = null; }
+    stopAllMicTracks("stopMic — user turned mic off");
+    stream = null;
     micOn = false;
     orb.disabled = false;
     orb.setAttribute("aria-label", "Start talking");
@@ -2503,7 +2935,7 @@
     if (document.hidden) return;
     // Back in view: revive audio + listening instead of leaving a
     // dead stream that looks like the page refreshed itself.
-    if (micOn && playCtx && playCtx.state !== "running") { try { playCtx.resume(); } catch(e) {} }
+    if (micOn && playCtx && playCtx.state !== "running") { try { var vrp = playCtx.resume(); if (vrp && vrp.catch) vrp.catch(function(err){ dbg("AUDIO", "Visibility resume() rejected (handled): " + (err && err.message ? err.message : err)); }); } catch(e) {} }
     if (micOn) {
       requestWakeLock();
       if (analyser) startMeter();
@@ -2512,7 +2944,7 @@
   });
   window.addEventListener("pagehide", function(){ dbg("ENV", "pagehide — browser is shelving/unloading the page"); });
   window.addEventListener("beforeunload", function(){
-    if (stream) stream.getTracks().forEach(function(t){ t.stop(); });
+    stopAllMicTracks("page unloading");
   });
 })();
 </script>
