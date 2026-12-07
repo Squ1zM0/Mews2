@@ -53,7 +53,8 @@
     }
   }
   *{box-sizing:border-box}
-  html,body{margin:0;padding:0}
+  html,body{margin:0;padding:0;overscroll-behavior-y:none}
+  button,summary,.orb,.chip{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
   body{
     font-family:system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     background:var(--bg);
@@ -169,7 +170,29 @@
   .field select{width:100%;border:1px solid var(--line2);background:var(--panel);color:var(--ink);border-radius:10px;padding:10px 12px;min-height:46px}
   .field input[type="range"]{width:100%;accent-color:var(--accent-bright);min-height:36px}
   .rangeval{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:12px;color:var(--muted)}
-  .micmeta{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:10px;padding:9px 11px;background:var(--panel2);word-break:break-word}
+  .micmeta{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:10px;padding:9px 11px;background:var(--panel);word-break:break-word}
+  /* Slim collapsed option sections (mic + voice) */
+  details.slim{border:1px solid var(--line);border-radius:12px;background:var(--panel2);overflow:hidden}
+  details.slim>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 13px;cursor:pointer;font-weight:650;font-size:14.5px;min-height:48px}
+  details.slim>summary::-webkit-details-marker{display:none}
+  details.slim .sumsub{display:block;font-weight:500;color:var(--muted);font-size:12.5px;margin-top:1px}
+  details.slim .chev{flex:none;color:var(--muted);font-size:15px;transition:transform .18s}
+  details.slim[open] .chev{transform:rotate(180deg)}
+  .slimbody{padding:2px 12px 12px;display:grid;gap:10px}
+  .microw{display:flex;gap:8px}
+  .microw select{flex:1;min-width:0}
+  .microw .btn{flex:none;padding:10px 14px}
+  /* Voice cards */
+  .voicegrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .voicecard{display:flex;align-items:center;gap:6px;border:1px solid var(--line2);background:var(--panel);color:var(--ink);border-radius:12px;padding:6px 8px 6px 4px;min-height:56px}
+  .vmain{flex:1;min-width:0;background:none;border:none;color:inherit;text-align:left;padding:4px 2px 4px 7px;min-height:44px}
+  .voicecard[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+  .vmeta{flex:1;min-width:0}
+  .vname{font-weight:700;font-size:14px;line-height:1.2;display:block}
+  .vname .vcheck{color:var(--accent);font-weight:800}
+  .vdesc{color:var(--muted);font-size:11.5px;line-height:1.3;display:block}
+  .vplay{flex:none;width:38px;height:38px;min-height:38px;border-radius:50%;border:1px solid var(--line2);background:var(--panel2);color:var(--ink);display:grid;place-items:center;padding:0;font-size:13px}
+  .vplay[data-playing="true"]{background:var(--accent-bright);border-color:var(--accent);color:#10130a}
   .ttsmon{display:flex;align-items:flex-start;gap:8px;margin-top:10px;font-size:13px;color:var(--ink2)}
   .ttsdot{width:9px;height:9px;border-radius:50%;background:var(--muted);flex:none;margin-top:5px}
   .ttsdot[data-state="playing"]{background:var(--accent-bright);box-shadow:0 0 0 4px var(--accent-soft)}
@@ -263,9 +286,13 @@
   <div class="intro">
     <div class="kicker">Try it now · Microphone in, voice out</div>
     <h1>Talk to it. It talks back.</h1>
-    <p>Tap the <strong>big microphone button</strong> in the middle of the panel, allow the microphone, and just speak. This page listens with your browser's speech recognition, shows your words live, and keeps a transcript. Replies are spoken by <strong>Kokoro-82M</strong>, the open-source speech model, in <strong>am_michael</strong> — a calm, warm American male voice at a relaxed 0.9× — running entirely inside this page: no server, no key, $0 forever (Apache 2.0). The first reply downloads the model once (about 92 MB) and your browser caches it after that. If Kokoro can't load on a device, your browser's built-in voice stands in, so you can feel how the loop works either way.</p>
+    <p>Tap the <strong>big microphone button</strong> in the middle of the panel, allow the microphone, and just speak. This page listens with your browser's speech recognition, shows your words live, and keeps a transcript. Replies are spoken by <strong>Kokoro-82M</strong>, the open-source speech model, in <strong>am_michael</strong> — a calm, warm American male voice at a relaxed 0.9× — running entirely inside this page: no server, no key, $0 forever (Apache 2.0). The model starts loading as soon as this page opens (about 92 MB once, cached after that) so the first reply speaks without a wait. If Kokoro can't load on a device, your browser's built-in voice stands in, so you can feel how the loop works either way.</p>
   </div>
 
+  <div class="banner warn" id="reloadBanner" role="alert">
+    <strong>The browser reloaded this page</strong>
+    <p>That reload came from the browser (usually memory pressure on the phone), not from anything you tapped — the conversation in the tab was cleared with it. Tap the mic to pick back up; this build uses far less memory while talking to stop it happening again.</p>
+  </div>
   <div class="banner warn" id="noSrBanner" role="alert">
     <strong>Speech recognition isn't available in this browser</strong>
     <p>Your mic level and waveform below will still work, and you can type in the box under the transcript to hear replies spoken back. For full talk-to-it mode, open this page in Chrome or Edge on desktop/Android, or the latest Safari. Nothing is wrong with your mic — this browser just doesn't offer the live transcription API.</p>
@@ -356,45 +383,40 @@
       </div>
 
       <div class="settings">
-        <div class="field">
-          <label for="micSelect">Microphone</label>
-          <select id="micSelect"><option value="">Default microphone</option></select>
-        </div>
-        <div class="field">
-          <label for="kokoroVoice">Speaking voice — Kokoro-82M, in the browser</label>
-          <select id="kokoroVoice">
-            <option value="am_michael" selected>am_michael — American male, calm &amp; warm</option>
-            <option value="am_fenrir">am_fenrir — American male, deep</option>
-            <option value="am_adam">am_adam — American male</option>
-            <option value="am_eric">am_eric — American male</option>
-            <option value="am_liam">am_liam — American male</option>
-            <option value="am_onyx">am_onyx — American male</option>
-            <option value="am_puck">am_puck — American male</option>
-            <option value="af_heart">af_heart — American female</option>
-            <option value="af_bella">af_bella — American female</option>
-            <option value="bf_emma">bf_emma — British female</option>
-            <option value="bm_george">bm_george — British male</option>
-          </select>
-          <p class="fieldnote">Replies are spoken by <b>Kokoro-82M</b> via <span class="mono">kokoro-js</span>, running entirely in this page — WASM with the q8 model forced (never WebGPU, which reloads the page on iOS Safari). $0 forever, Apache 2.0, no server, no key. The first reply downloads the model once (about 92 MB) and your browser caches it; the monitor under the test button shows the download and always says which voice you actually heard. If Kokoro can't load on a device, the browser voice further down speaks instead. Model: <a href="https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX" target="_blank" rel="noopener">Kokoro-82M on Hugging Face</a>.</p>
-        </div>
-        <div class="field">
-          <label for="voiceSelect">Fallback voice (browser — only if Kokoro can't load)</label>
-          <select id="voiceSelect"><option value="">Browser default voice</option></select>
-        </div>
-        <div class="field">
-          <label>Reply voice test &amp; output monitor</label>
-          <button class="btn" id="ttsTestBtn" type="button" style="width:100%">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6.5 9H3v6h3.5L11 19V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>
-            Test the reply voice
-          </button>
-          <div class="ttsmon"><span class="ttsdot" id="ttsDot" data-state="idle"></span><span id="ttsState">Not tested yet — tap the test button and listen. This monitor shows which voice answered — Kokoro-82M or the browser fallback — and whether the audio actually started playing.</span></div>
-          <div class="leveltrack ttsbar" aria-hidden="true"><div class="levelfill" id="ttsBar"></div></div>
-        </div>
-        <div class="field">
-          <label for="rateRange">Speaking speed <span class="rangeval" id="rateVal">0.9×</span></label>
-          <input type="range" id="rateRange" min="0.7" max="1.4" step="0.05" value="0.9">
-        </div>
-        <div class="micmeta" id="micMeta">Mic not started yet. Device, sample rate and track settings will show here once it's live — handy for checking the right mic is picked up.</div>
+        <details class="slim" id="micDetails">
+          <summary><span>Microphone<span class="sumsub" id="micSummary">Auto — clearest mic wins</span></span><span class="chev" aria-hidden="true">▾</span></summary>
+          <div class="slimbody">
+            <div class="micmeta" id="micMeta">Mic not started yet. On start, Auto checks every connected microphone and keeps the one hearing you clearest.</div>
+            <div class="field">
+              <label for="micSelect">Input</label>
+              <div class="microw">
+                <select id="micSelect"><option value="auto" selected>Auto — clearest microphone</option><option value="">System default</option></select>
+                <button class="btn" id="micRecheckBtn" type="button">Re-check</button>
+              </div>
+              <p class="fieldnote">Auto briefly listens to each connected mic and keeps the clearest — say a few words while it checks, or tap Re-check while talking. A newly connected mic is checked between replies. Speech recognition itself uses your browser's chosen input.</p>
+            </div>
+          </div>
+        </details>
+
+        <details class="slim" id="voiceDetails">
+          <summary><span>Speaking voice<span class="sumsub" id="voiceSummary">Michael · calm &amp; warm · 0.9×</span></span><span class="chev" aria-hidden="true">▾</span></summary>
+          <div class="slimbody">
+            <div class="voicegrid" id="voiceGrid" role="group" aria-label="Kokoro speaking voices"></div>
+            <p class="fieldnote">Tap a card to pick that voice; tap ▶ to hear a sample. Voices are <b>Kokoro-82M</b> running in this page (WASM, q8) — $0, no server, no key; the model downloads once (about 92 MB) and is cached. <a href="https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX" target="_blank" rel="noopener">Model on Hugging Face</a>.</p>
+            <div class="field">
+              <label for="rateRange">Speaking speed <span class="rangeval" id="rateVal">0.9×</span></label>
+              <input type="range" id="rateRange" min="0.7" max="1.4" step="0.05" value="0.9">
+            </div>
+            <div class="field">
+              <label for="voiceSelect">Fallback voice (browser — only if Kokoro is too slow or can't load)</label>
+              <select id="voiceSelect"><option value="">Auto — best browser voice</option></select>
+            </div>
+            <div>
+              <div class="ttsmon" style="margin-top:0"><span class="ttsdot" id="ttsDot" data-state="idle"></span><span id="ttsState">Voice output monitor — tap ▶ on any card to hear that voice; this line shows which voice actually spoke and whether playback started.</span></div>
+              <div class="leveltrack ttsbar" aria-hidden="true"><div class="levelfill" id="ttsBar"></div></div>
+            </div>
+          </div>
+        </details>
       </div>
     </section>
 
@@ -477,7 +499,7 @@
       <p>A few things that make or break a first try:</p>
       <ul class="checklist">
         <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Use headphones in hands-free mode.</b> Without them the mic can hear the reply voice and transcribe itself.</span></li>
-        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Watch the level meter.</b> Talking normally should push it into the green-yellow. Flat line = wrong mic selected; change it in the Microphone dropdown.</span></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Watch the level meter.</b> Talking normally should push it into the green-yellow. Flat line = the mic isn't hearing you; open Microphone below and tap Re-check while talking — Auto keeps the clearest input.</span></li>
         <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Pause to send.</b> In hands-free mode it answers when you stop talking for a beat. Push to talk gives you exact control instead.</span></li>
         <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>You can interrupt.</b> Hit “Stop speaking” any time to cut a reply off, or just start a new message.</span></li>
         <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Permission is per-open.</b> The browser asks for the mic each time this page needs it. If you blocked it, re-allow microphone access in the browser's site settings and tap the mic button again.</span></li>
@@ -495,7 +517,7 @@
   // ---------- Elements ----------
   var $ = function(id){ return document.getElementById(id); };
   var orbHint = $("orbHint");
-  var ttsTestBtn = $("ttsTestBtn"), ttsState = $("ttsState"), ttsDot = $("ttsDot"), ttsBar = $("ttsBar");
+  var ttsState = $("ttsState"), ttsDot = $("ttsDot"), ttsBar = $("ttsBar");
   var statusPill = $("statusPill"), statusText = $("statusText");
   var statusLine = $("statusLine"), subLine = $("subLine");
   var timerEl = $("timer");
@@ -507,7 +529,8 @@
   var speakToggle = $("speakToggle"), interruptBtn = $("interruptBtn");
   var modeHF = $("modeHandsFree"), modePTT = $("modePtt"), pttBtn = $("pttBtn"), modeHint = $("modeHint");
   var micSelect = $("micSelect"), voiceSelect = $("voiceSelect");
-  var kokoroVoice = $("kokoroVoice");
+  var voiceGrid = $("voiceGrid"), voiceSummary = $("voiceSummary");
+  var micSummary = $("micSummary"), micRecheckBtn = $("micRecheckBtn");
   var rateRange = $("rateRange"), rateVal = $("rateVal");
   var micMeta = $("micMeta");
   var errBanner = $("errBanner"), errTitle = $("errTitle"), errText = $("errText");
@@ -541,8 +564,81 @@
   var srStuckShown = false;
   var srWatchdogInt = null;
   var pendingReply = false;   // a final result is being turned into a reply — don't restart SR into it
+  var recogHold = false;      // mic-clearest check running — SR must not restart into it
 
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+
+  // ---------- Speaking voices (Kokoro cards) ----------
+  var VOICES = [
+    { id:"am_michael", name:"Michael", desc:"American male · calm & warm" },
+    { id:"am_fenrir",  name:"Fenrir",  desc:"American male · deep" },
+    { id:"am_adam",    name:"Adam",    desc:"American male" },
+    { id:"am_eric",    name:"Eric",    desc:"American male" },
+    { id:"am_liam",    name:"Liam",    desc:"American male" },
+    { id:"am_onyx",    name:"Onyx",    desc:"American male" },
+    { id:"am_puck",    name:"Puck",    desc:"American male" },
+    { id:"af_heart",   name:"Heart",   desc:"American female" },
+    { id:"af_bella",   name:"Bella",   desc:"American female" },
+    { id:"bf_emma",    name:"Emma",    desc:"British female" },
+    { id:"bm_george",  name:"George",  desc:"British male" }
+  ];
+  var selectedVoice = "am_michael";
+  var previewingVoice = null;
+  function voiceById(id){ for (var i=0;i<VOICES.length;i++) if (VOICES[i].id===id) return VOICES[i]; return VOICES[0]; }
+  function updateVoiceSummary(){
+    var v = voiceById(selectedVoice);
+    var speed = rateRange ? Number(rateRange.value).toFixed(2).replace(/0$/,"") : "0.9";
+    if (voiceSummary) voiceSummary.textContent = v.name + " · " + (v.desc.split("· ")[1] || v.desc) + " · " + speed + "×";
+    if (voiceGrid) voiceGrid.querySelectorAll(".voicecard").forEach(function(c){
+      var on = c.getAttribute("data-voice") === selectedVoice;
+      c.setAttribute("aria-pressed", String(on));
+      var chk = c.querySelector(".vcheck"); if (chk) chk.textContent = on ? " ✓" : "";
+    });
+  }
+  function updatePreviewButtons(){
+    if (!voiceGrid) return;
+    voiceGrid.querySelectorAll(".vplay").forEach(function(b){
+      var on = b.getAttribute("data-voice") === previewingVoice;
+      b.setAttribute("data-playing", String(on));
+      b.textContent = on ? "■" : "▶";
+      b.setAttribute("aria-label", (on ? "Stop sample of " : "Play sample of ") + voiceById(b.getAttribute("data-voice")).name);
+    });
+  }
+  function buildVoiceCards(){
+    if (!voiceGrid) return;
+    voiceGrid.innerHTML = "";
+    VOICES.forEach(function(v){
+      var card = document.createElement("div");
+      card.className = "voicecard";
+      card.setAttribute("data-voice", v.id);
+      card.setAttribute("aria-pressed", String(v.id === selectedVoice));
+      var meta = document.createElement("span"); meta.className = "vmeta";
+      var nm = document.createElement("span"); nm.className = "vname";
+      nm.textContent = v.name;
+      var chk = document.createElement("span"); chk.className = "vcheck"; chk.textContent = v.id === selectedVoice ? " ✓" : "";
+      nm.appendChild(chk);
+      var ds = document.createElement("span"); ds.className = "vdesc"; ds.textContent = v.desc;
+      meta.appendChild(nm); meta.appendChild(ds);
+      var main = document.createElement("button");
+      main.type = "button"; main.className = "vmain";
+      main.setAttribute("aria-label", "Use " + v.name + " voice — " + v.desc);
+      main.appendChild(meta);
+      main.addEventListener("click", function(){
+        selectedVoice = v.id; kokoroLog.voice = v.id;
+        updateVoiceSummary();
+        dbg("UI", "Speaking voice selected: " + v.id + " (" + v.name + ")");
+      });
+      var play = document.createElement("button");
+      play.type = "button"; play.className = "vplay";
+      play.setAttribute("data-voice", v.id); play.setAttribute("data-playing","false");
+      play.textContent = "▶";
+      play.setAttribute("aria-label", "Play sample of " + v.name);
+      play.addEventListener("click", function(){ previewVoice(v.id); });
+      card.appendChild(main); card.appendChild(play);
+      voiceGrid.appendChild(card);
+    });
+    updateVoiceSummary();
+  }
 
   // ---------- Platform detection ----------
   var UA = navigator.userAgent || "";
@@ -588,15 +684,16 @@
   var conversationHistory = []; // {who, text, iso, elapsedMs}
   var replyAttempts = []; // {iso, elapsedMs, userText, replyText, path}
   var gumHistory = []; // getUserMedia attempts
-  var kokoroLog = { state: "not-started", model: "onnx-community/Kokoro-82M-v1.0-ONNX", lib: "https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js", device: "wasm", dtype: "q8", voice: "am_michael", progressEvents: [], lastError: null, loadStartedAt: null, loadFinishedAt: null, speakAttempts: [] };
+  var kokoroLog = { state: "not-started", model: "onnx-community/Kokoro-82M-v1.0-ONNX", lib: "https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js", device: "wasm", dtype: "q8", voice: "am_michael", progressEvents: [], lastError: null, loadStartedAt: null, loadFinishedAt: null, speakAttempts: [], loadMs: null, warmupMs: null, lastFirstAudioMs: null };
   var micPermissionState = "unknown (not queried yet)";
+  var activeMicId = "", activeMicLabel = "", lastMicScores = [], micProbeToken = 0, pendingMicRecheck = false, knownMicCount = -1;
   var lastMicLevelSampleAt = 0;
   function dbgTs(){ var n = new Date(); return n.toISOString() + " (+" + (Date.now()-PAGE_LOADED_AT) + "ms)"; }
   function dbg(cat, msg){
     try {
       var line = "[" + dbgTs() + "] [" + cat + "] " + String(msg == null ? "" : msg);
       debugEvents.push(line);
-      if (debugEvents.length > 3000) debugEvents.splice(0, debugEvents.length - 3000);
+      if (debugEvents.length > 1200) debugEvents.splice(0, debugEvents.length - 1200);
       if (window.console && console.log) console.log(line);
     } catch(e) {}
   }
@@ -640,6 +737,12 @@
   dbg("SR-SUPPORT", "SpeechRecognition=" + (!!window.SpeechRecognition) + " webkitSpeechRecognition=" + (!!window.webkitSpeechRecognition) + " resolved SR constructor=" + (SR ? "present" : "NULL — no transcription possible in this browser"));
   dbg("KOKORO", "Initial state=not-started model=" + kokoroLog.model + " device=wasm dtype=q8 voice selector default=am_michael");
   dbg("TTS-SUPPORT", "speechSynthesis=" + ("speechSynthesis" in window) + " AudioContext=" + (!!(window.AudioContext||window.webkitAudioContext)));
+  var NAV_TYPE = "unknown";
+  try { var navEntries = performance.getEntriesByType ? performance.getEntriesByType("navigation") : []; if (navEntries && navEntries[0]) NAV_TYPE = navEntries[0].type; } catch(e) {}
+  dbg("ENV", "Navigation type=" + NAV_TYPE + " (reload = the browser reloaded this tab, e.g. memory pressure)");
+  if (NAV_TYPE === "reload") { var rb = $("reloadBanner"); if (rb) rb.classList.add("show"); }
+  window.addEventListener("error", function(ev){ dbg("PAGE-ERROR", (ev && ev.message ? ev.message : "unknown") + (ev && ev.filename ? " @ " + ev.filename + ":" + ev.lineno : "")); });
+  window.addEventListener("unhandledrejection", function(ev){ dbg("PAGE-ERROR", "Unhandled rejection: " + (ev && ev.reason && ev.reason.message ? ev.reason.message : ev && ev.reason)); });
 
   function buildDebugLog(){
     var lines = [];
@@ -662,7 +765,7 @@
     lines.push("getUserMedia available: " + (!!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)));
     lines.push("Mic permission (Permissions API): " + micPermissionState);
     lines.push("Mic currently on: " + micOn + " | Mode: " + mode + " | Speaking: " + speaking + " | pendingReply: " + pendingReply);
-    lines.push("Selected mic (dropdown value): " + (micSelect ? (micSelect.value || "(default)") : "?"));
+    lines.push("Mic mode: " + (micSelect ? micSelect.value : "?") + " | Active mic: " + (activeMicLabel || "(none)") + " | Auto-check scores: " + (lastMicScores.length ? JSON.stringify(lastMicScores) : "(no multi-mic check yet)"));
     lines.push("Mic meta (live track info): " + (micMeta ? micMeta.textContent : "?"));
     if (stream) {
       try { stream.getAudioTracks().forEach(function(t,i){ var s = {}; try { s = t.getSettings(); } catch(e) {} lines.push("Live track " + i + ": label=" + t.label + " enabled=" + t.enabled + " muted=" + t.muted + " readyState=" + t.readyState + " settings=" + JSON.stringify(s)); }); } catch(e) { lines.push("Live track read error: " + e.message); }
@@ -693,11 +796,11 @@
     lines.push("");
     lines.push("--- KOKORO-82M (REPLY VOICE) ---");
     lines.push("State: " + kokoroLog.state + " | Model: " + kokoroLog.model + " | Lib: " + kokoroLog.lib);
-    lines.push("Device: wasm (forced) | dtype: q8 (forced) | Voice selected: " + (kokoroVoice ? kokoroVoice.value : "?") + " | Speed: " + (rateRange ? rateRange.value : "?") + "x");
+    lines.push("Device: wasm (forced) | dtype: q8 (forced) | Voice selected: " + selectedVoice + " | Speed: " + (rateRange ? rateRange.value : "?") + "x | Load ms: " + kokoroLog.loadMs + " | Warmup ms: " + kokoroLog.warmupMs + " | Last time-to-first-audio ms: " + kokoroLog.lastFirstAudioMs);
     lines.push("Load started: " + (kokoroLog.loadStartedAt || "(not started)") + " | Load finished: " + (kokoroLog.loadFinishedAt || "(not finished)"));
     lines.push("Last error: " + (kokoroLog.lastError || "(none)"));
     lines.push("TTS monitor now: " + (ttsState ? ttsState.textContent : "?"));
-    lines.push("Playback AudioContext: " + (playCtx ? ("state=" + playCtx.state + " sampleRate=" + playCtx.sampleRate) : "(not created)"));
+    lines.push("Shared AudioContext (mic meter + playback, one context): " + (playCtx ? ("state=" + playCtx.state + " sampleRate=" + playCtx.sampleRate) : "(not created)"));
     lines.push("Progress events (" + kokoroLog.progressEvents.length + "):");
     if (!kokoroLog.progressEvents.length) lines.push("  (none — model load not started or no progress callbacks fired)");
     kokoroLog.progressEvents.forEach(function(p){ lines.push("  " + p); });
@@ -817,38 +920,38 @@
 
   // ---------- Demo brain (local, scripted) ----------
   var facts = [
-    "Sound travels at about 343 metres per second in air — so there's a tiny delay between the reply leaving a speaker across the room and reaching you, and your brain just edits it out.",
-    "The human voice can produce roughly a hundred distinct sounds, but English only uses about 44 of them.",
-    "Your voice is as unique as a fingerprint — the shape of your vocal tract gives it a pattern systems can recognise.",
-    "The first computer speech synthesis that sang was an IBM 704 in 1961 — it performed Daisy Bell, which is why HAL sings it in 2001: A Space Odyssey."
+    "Here's one. Sound travels at about 343 metres per second in air.",
+    "Here's one. English uses only about 44 of the hundred sounds your voice can make.",
+    "Here's one. Your voice is as unique as a fingerprint.",
+    "Here's one. The first computer to sing was an IBM 704 in 1961. It sang Daisy Bell."
   ];
   var factIdx = 0;
   function brain(raw){
     var s = " " + raw.toLowerCase().trim() + " ";
     turnCount++;
-    if (/\b(hello|hi|hey)\b/.test(s) && s.length < 40) return "Hello! I can hear you loud and clear. The loop works — you talk, I listen, I answer out loud. Ask me how voice chat works, or just keep talking.";
-    if (s.indexOf("can you hear") !== -1) return "Yes, I can hear you. Your words showed up in the live caption and in the transcript. That's the speech recognition stage doing its job.";
-    if (s.indexOf("your name") !== -1) return "I'm the demo voice on this page — a small script running locally in your browser. In Mews2 I'd be Nemotron doing the thinking, with Kokoro giving me a voice.";
-    if (s.indexOf("how does") !== -1 && (s.indexOf("voice") !== -1 || s.indexOf("work") !== -1 || s.indexOf("this") !== -1)) return "Three stages. First, speech recognition turns your voice into text — that's the live caption. Second, a language model reads the text and writes a reply. Third, text-to-speech reads the reply out loud. Here the voice is Kokoro-82M, the open-source model, running right in this page — your browser's voice only stands in if the model can't load. In Mews2, Nemotron would do the listening and thinking.";
+    if (/\b(hello|hi|hey)\b/.test(s) && s.length < 40) return "Hello! I can hear you loud and clear. Ask me how voice chat works, or just keep talking.";
+    if (s.indexOf("can you hear") !== -1) return "Yes, I can hear you. Your words landed in the caption and the transcript.";
+    if (s.indexOf("your name") !== -1) return "I'm the demo voice on this page. In Mews2, Nemotron would think and Kokoro would speak.";
+    if (s.indexOf("how does") !== -1 && (s.indexOf("voice") !== -1 || s.indexOf("work") !== -1 || s.indexOf("this") !== -1)) return "Three stages. Recognition turns your voice into text. A model writes the reply. Kokoro reads it out loud, right in this page.";
     if (s.indexOf("time") !== -1 && (s.indexOf("what") !== -1 || s.indexOf("tell") !== -1)) return "It's " + new Date().toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) + " right now, your local time.";
     if (s.indexOf("date") !== -1 || s.indexOf("today") !== -1 && s.indexOf("what") !== -1) return "Today is " + new Date().toLocaleDateString([], {weekday:"long", month:"long", day:"numeric", year:"numeric"}) + ".";
-    if (s.indexOf("joke") !== -1) return "Why did the microphone go to the doctor? It had a bad case of feedback. I'll be here all week — mostly because I live in this tab.";
+    if (s.indexOf("joke") !== -1) return "Why did the microphone go to the doctor? It had a bad case of feedback.";
     if (s.indexOf("interesting") !== -1 || s.indexOf("fact") !== -1){ var f = facts[factIdx % facts.length]; factIdx++; return f; }
-    if (s.indexOf("thank") !== -1) return "You're welcome. Anything else you want to test — try interrupting me mid-sentence with the Stop speaking button.";
-    if (s.indexOf("bye") !== -1 || s.indexOf("goodbye") !== -1) return "Goodbye for now. Tap Stop when you're done and the mic turns fully off. The transcript stays in this tab until you close it.";
-    if (s.indexOf("weather") !== -1) return "I can't check the weather from this page — I'm a local demo with no internet lookup. In the full Mews2 setup, that's exactly the kind of thing the model stage would go and fetch.";
-    if (s.indexOf("test") !== -1) return "Test received. Mic's live, transcription's running, and this reply proves the speaker works too. All three stages check out.";
+    if (s.indexOf("thank") !== -1) return "You're welcome. Try interrupting me with the Stop speaking button.";
+    if (s.indexOf("bye") !== -1 || s.indexOf("goodbye") !== -1) return "Goodbye for now. Tap the mic to turn it fully off.";
+    if (s.indexOf("weather") !== -1) return "I can't check the weather from this page. In Mews2, the model would go and fetch it.";
+    if (s.indexOf("test") !== -1) return "Test received. Mic, transcription and speaker all check out.";
     if (s.trim().endsWith("?")) {
       var qs = [
-        "Good question. This demo script can't really answer that one — but notice the flow: your question was transcribed, and this reply is being spoken back. A real model in the middle is the only missing piece.",
-        "I heard the question — it landed in the transcript. My scripted brain doesn't know the answer, but in Mews2 this is where Nemotron Lightning would take over and actually answer it."
+        "Good question. This demo script can't answer that one yet. In Mews2, Nemotron would.",
+        "I heard the question. My scripted brain doesn't know, but Nemotron Lightning would answer it in Mews2."
       ];
       return qs[turnCount % qs.length];
     }
     var acks = [
-      "Got it — I heard: \u201C" + raw.trim() + "\u201D. That's transcribed and logged. Keep going, or ask me how voice chat works.",
-      "Heard you: \u201C" + raw.trim() + "\u201D. In the full version a model would respond to the meaning, not just echo it — but the listening and speaking you're testing right now are the real thing.",
-      "That came through cleanly: \u201C" + raw.trim() + "\u201D. Notice there's no typing lag — that's the whole appeal of talking over typing."
+      "Got it. I heard: \u201C" + raw.trim() + "\u201D. Keep going.",
+      "Heard you. \u201C" + raw.trim() + "\u201D. In Mews2 a model would answer the meaning.",
+      "That came through cleanly. \u201C" + raw.trim() + "\u201D."
     ];
     return acks[turnCount % acks.length];
   }
@@ -858,7 +961,7 @@
     if (!("speechSynthesis" in window)) return;
     var voices = window.speechSynthesis.getVoices();
     var current = voiceSelect.value;
-    voiceSelect.innerHTML = '<option value="">Browser default voice</option>';
+    voiceSelect.innerHTML = '<option value="">Auto — best browser voice</option>';
     voices.forEach(function(v, i){
       var o = document.createElement("option");
       o.value = String(i);
@@ -921,18 +1024,41 @@
   // Kokoro-82M via kokoro-js: the whole model runs in the browser on
   // ONNX Runtime Web. Device is FORCED to "wasm" and dtype to "q8" —
   // never let it auto-select WebGPU: on iOS Safari the WebGPU path
-  // makes the page reload. Voice comes from the dropdown (am_michael
-  // by default), speed from the slider (0.9x default). The model
-  // (~92 MB) downloads once from the Hugging Face CDN on first use and
-  // is cached by the browser after that. $0 forever, Apache 2.0,
-  // no server, no key.
+  // makes the page reload. Voice comes from the cards (Michael by
+  // default), speed from the slider (0.9x default). The model
+  // (~92 MB) downloads once from the Hugging Face CDN and is cached
+  // by the browser after that. $0 forever, Apache 2.0, no server, no key.
+  //
+  // Speed + stability rules (the "still don't hear the agent" fix):
+  //  * The model preloads on page open and warms up with a tiny
+  //    discarded generation, so first-use costs (phonemizer WASM,
+  //    voice file, ONNX session) are paid BEFORE the first reply.
+  //  * ALL Kokoro inference is serialized through one queue. Two
+  //    overlapping generations on an iPhone spike memory/CPU hard
+  //    enough for Safari to reload the tab mid-conversation.
+  //  * One shared AudioContext serves the mic meter AND playback;
+  //    separate contexts fight over the iOS audio session and can
+  //    leave playback suspended (scheduled, but silent).
+  //  * A reply that hasn't produced first audio within the deadline
+  //    falls back to the browser voice — never minutes of silence.
   var KOKORO_LIB = "https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js";
   var KOKORO_MODEL = "onnx-community/Kokoro-82M-v1.0-ONNX";
+  var KOKORO_REPLY_DEADLINE_MS = 7000;
   var playCtx = null, playGain = null, playAnalyser = null;
   var playSources = [], playGen = 0;
   var kokoroTTS = null, kokoroLoading = null;
+  var kokoroQueue = Promise.resolve();
+  var kokoroWarmed = false, kokoroWarming = null;
+  function enqueueKokoro(task){
+    var run = kokoroQueue.then(task, task);
+    kokoroQueue = run.then(function(){}, function(){});
+    return run;
+  }
   function ensurePlayCtx(){
-    if (playCtx) { if (playCtx.state === "suspended") { try { playCtx.resume(); } catch(e) {} } return playCtx; }
+    if (playCtx) {
+      if (playCtx.state !== "running") { try { var rp = playCtx.resume(); if (rp && rp.catch) rp.catch(function(){}); } catch(e) {} }
+      return playCtx;
+    }
     try {
       playCtx = new (window.AudioContext || window.webkitAudioContext)();
       playGain = playCtx.createGain();
@@ -940,17 +1066,38 @@
       playAnalyser.fftSize = 256;
       playGain.connect(playAnalyser);
       playAnalyser.connect(playCtx.destination);
-      if (playCtx.state === "suspended") playCtx.resume();
+      playCtx.addEventListener("statechange", function(){
+        dbg("AUDIO", "Shared AudioContext state -> " + playCtx.state);
+        if (playCtx.state !== "running" && (speaking || micOn) && !document.hidden) {
+          try { var rp2 = playCtx.resume(); if (rp2 && rp2.catch) rp2.catch(function(){}); } catch(e) {}
+        }
+      });
+      if (playCtx.state !== "running") playCtx.resume();
     } catch(e) { playCtx = null; }
     return playCtx;
   }
+  var audioUnlocked = false;
+  function unlockAudio(){
+    // iOS only lets audio out after a gesture unlocks the context.
+    // Play one silent sample inside the tap so later replies (queued
+    // from recognition callbacks) are audible immediately.
+    var ctx = ensurePlayCtx();
+    if (!ctx || audioUnlocked) return;
+    audioUnlocked = true;
+    try {
+      var buf = ctx.createBuffer(1, 1, ctx.sampleRate);
+      var src = ctx.createBufferSource();
+      src.buffer = buf; src.connect(playGain); src.start(0);
+      dbg("AUDIO", "Playback unlocked inside user gesture, ctx state=" + ctx.state);
+    } catch(e) {}
+  }
   function stopKokoro(){
     playGen++;
-    playSources.forEach(function(s){ try { s.onended = null; s.stop(); } catch(e) {} });
+    playSources.forEach(function(src){ try { src.onended = null; src.stop(); } catch(e) {} });
     playSources = [];
+    if (previewingVoice) { previewingVoice = null; updatePreviewButtons(); }
   }
   function startOutputMonitor(){
-    // Drives the monitor bar from the actual Kokoro output signal.
     stopTtsMonitorBar();
     if (!playAnalyser) return;
     var data = new Uint8Array(playAnalyser.fftSize);
@@ -961,34 +1108,41 @@
       for (var i = 0; i < data.length; i++) { var d = (data[i]-128)/128; sum += d*d; }
       var rms = Math.sqrt(sum / data.length);
       ttsBar.style.width = Math.min(100, Math.round(rms * 340)) + "%";
-    }, 90);
+    }, 120);
   }
   function loadKokoro(){
-    if (kokoroTTS) { dbg("KOKORO", "loadKokoro() — already loaded, returning cached instance"); return Promise.resolve(kokoroTTS); }
-    if (kokoroLoading) { dbg("KOKORO", "loadKokoro() — load already in progress, returning same promise"); return kokoroLoading; }
-    kokoroLog.state = "loading"; kokoroLog.loadStartedAt = new Date().toISOString(); kokoroLog.voice = kokoroVoice ? kokoroVoice.value : "am_michael";
-    dbg("KOKORO", "loadKokoro() START — model=" + KOKORO_MODEL + " device=wasm dtype=q8 lib=" + KOKORO_LIB);
+    if (kokoroTTS) return Promise.resolve(kokoroTTS);
+    if (kokoroLoading) return kokoroLoading;
+    var loadT0 = Date.now();
+    kokoroLog.state = "loading"; kokoroLog.loadStartedAt = new Date().toISOString(); kokoroLog.voice = selectedVoice;
+    dbg("KOKORO", "loadKokoro() START — model=" + KOKORO_MODEL + " device=wasm dtype=q8");
     ttsMonitor("starting", "Loading Kokoro-82M in this page (WASM, q8) — the first run downloads the model once, about 92 MB; your browser caches it after that…");
+    var lastProgressAt = 0;
     kokoroLoading = import(KOKORO_LIB).then(function(mod){
       return mod.KokoroTTS.from_pretrained(KOKORO_MODEL, {
         dtype: "q8",
         device: "wasm",
-        progress_callback: function(p){
-          var entry = "[" + dbgTs() + "] " + JSON.stringify(p || {});
-          kokoroLog.progressEvents.push(entry);
-          dbg("KOKORO-PROGRESS", JSON.stringify(p || {}));
-          if (p && p.status === "progress" && typeof p.progress === "number" && isFinite(p.progress)) {
-            ttsMonitor("starting", "Downloading the Kokoro-82M model — " + Math.round(p.progress) + "% (one-time, about 92 MB; cached after this).");
-          } else if (p && p.status === "ready") {
-            ttsMonitor("starting", "Kokoro-82M model ready — generating the reply…");
+        progress_callback: function(pr){
+          if (!pr) return;
+          if (pr.status === "progress" && typeof pr.progress === "number" && isFinite(pr.progress)) {
+            // Throttle: progress spam costs CPU on the phone.
+            if (Date.now() - lastProgressAt < 300) return;
+            lastProgressAt = Date.now();
+            ttsMonitor("starting", "Downloading the Kokoro-82M model — " + Math.round(pr.progress) + "% (one-time, about 92 MB; cached after this).");
+            return;
           }
+          kokoroLog.progressEvents.push("[" + dbgTs() + "] " + JSON.stringify(pr));
+          if (kokoroLog.progressEvents.length > 40) kokoroLog.progressEvents.splice(0, kokoroLog.progressEvents.length - 40);
+          dbg("KOKORO-PROGRESS", JSON.stringify(pr));
+          if (pr.status === "ready") ttsMonitor("starting", "Kokoro-82M model ready — warming the voice up…");
         }
       });
     }).then(function(tts){
       kokoroTTS = tts;
       kokoroLoading = null;
       kokoroLog.state = "loaded"; kokoroLog.loadFinishedAt = new Date().toISOString();
-      dbg("KOKORO", "loadKokoro() SUCCESS — model ready at " + kokoroLog.loadFinishedAt);
+      kokoroLog.loadMs = Date.now() - loadT0;
+      dbg("KOKORO", "loadKokoro() SUCCESS in " + kokoroLog.loadMs + "ms");
       return tts;
     }).catch(function(err){
       kokoroLoading = null;
@@ -998,44 +1152,87 @@
     });
     return kokoroLoading;
   }
-  function speakKokoro(text, onFallback){
-    kokoroLog.speakAttempts.push("[" + dbgTs() + "] speakKokoro attempt: " + JSON.stringify(text) + " voice=" + (kokoroVoice ? kokoroVoice.value : "?") + " speed=" + (rateRange ? rateRange.value : "?"));
-    dbg("KOKORO-SPEAK", "Attempt: " + JSON.stringify(text) + " voice=" + (kokoroVoice ? kokoroVoice.value : "?"));
-    if (!ensurePlayCtx()) { dbg("KOKORO-SPEAK", "No playback AudioContext — falling back to browser voice"); kokoroLog.speakAttempts.push("[" + dbgTs() + "] FALLBACK (no AudioContext) for: " + JSON.stringify(text)); onFallback(); return; }
+  function warmupKokoro(){
+    if (kokoroWarmed || kokoroWarming) return kokoroWarming || Promise.resolve();
+    kokoroWarming = enqueueKokoro(function(){
+      if (kokoroWarmed || !kokoroTTS) return;
+      var t0 = Date.now();
+      dbg("KOKORO", "Warmup generation START (tiny discarded phrase — primes phonemizer, voice file, ONNX session)");
+      return kokoroTTS.generate("Hi.", { voice: selectedVoice, speed: 1 }).then(function(){
+        kokoroWarmed = true;
+        kokoroLog.warmupMs = Date.now() - t0;
+        dbg("KOKORO", "Warmup DONE in " + kokoroLog.warmupMs + "ms — first reply should start speaking fast now");
+        if (!speaking) ttsMonitor("idle", "Kokoro-82M ready in " + voiceById(selectedVoice).name + " — replies will speak in this voice. Tap ▶ on a card to sample another.");
+      }).catch(function(err){
+        dbg("KOKORO", "Warmup failed (non-fatal, first reply pays the cost): " + (err && err.message ? err.message : err));
+      });
+    }).then(function(){ kokoroWarming = null; }, function(){ kokoroWarming = null; });
+    return kokoroWarming;
+  }
+  function preloadKokoro(reason){
+    try {
+      var conn = navigator.connection;
+      if (conn && conn.saveData) { dbg("KOKORO", "Preload skipped — data saver on (" + reason + ")"); return; }
+    } catch(e) {}
+    dbg("KOKORO", "Preload requested (" + reason + ") state=" + kokoroLog.state + " warmed=" + kokoroWarmed);
+    loadKokoro().then(function(){ warmupKokoro(); }).catch(function(){});
+  }
+  // opts: { voice, deadlineMs, isPreview, onFallback, onDone }
+  function speakKokoro(text, opts){
+    opts = opts || {};
+    var voice = opts.voice || selectedVoice;
+    var onFallback = opts.onFallback || function(){ finishSpeaking(); };
+    var t0 = Date.now();
+    kokoroLog.speakAttempts.push("[" + dbgTs() + "] speakKokoro attempt: " + JSON.stringify(text) + " voice=" + voice + " preview=" + !!opts.isPreview);
+    dbg("KOKORO-SPEAK", "Attempt: " + JSON.stringify(text) + " voice=" + voice + " preview=" + !!opts.isPreview + " modelState=" + kokoroLog.state + " warmed=" + kokoroWarmed);
+    if (!ensurePlayCtx()) { dbg("KOKORO-SPEAK", "No AudioContext — falling back"); onFallback(); return; }
     var gen = ++playGen;
     speaking = true;
-    setStatus("speaking", "Speaking", "Answering out loud…", "Tap “Stop speaking” to interrupt.");
+    setStatus("speaking", "Speaking", opts.isPreview ? ("Sampling " + voiceById(voice).name + "…") : "Answering out loud…", "Tap “Stop speaking” to interrupt.");
     pauseRecognition();
-    var started = false, streamDone = false, finished = false;
+    var started = false, streamDone = false, finished = false, fellBack = false;
     var nextTime = 0, lastSrc = null;
+    var deadlineMs = opts.deadlineMs || KOKORO_REPLY_DEADLINE_MS;
     var watchdog = setTimeout(function(){
-      if (gen !== playGen || started) return;
-      // Model still not speaking after 3 minutes (very slow first
-      // download): let the browser voice take this reply — Kokoro
-      // keeps loading in the background for the next one.
-      stopKokoro();
-      dbg("KOKORO-SPEAK", "WATCHDOG 180s — no audio started, falling back to browser voice for: " + JSON.stringify(text));
-      kokoroLog.speakAttempts.push("[" + dbgTs() + "] FALLBACK (watchdog timeout) for: " + JSON.stringify(text));
-      ttsMonitor("error", "Kokoro is taking a long time to get going — the browser voice is speaking this reply instead. Kokoro keeps loading in the background; watch this monitor and try the test button again shortly.");
-      onFallback();
-    }, 180000);
+      if (gen !== playGen || started || fellBack) return;
+      // No first audio in time: the browser voice takes THIS reply so
+      // the user hears an answer in seconds, not silence. Kokoro keeps
+      // loading/warming in the background for the next turn. The
+      // queued generation checks `fellBack` and skips itself.
+      fellBack = true;
+      playGen++;
+      dbg("KOKORO-SPEAK", "DEADLINE " + deadlineMs + "ms — no first audio, browser voice takes this reply: " + JSON.stringify(text));
+      kokoroLog.speakAttempts.push("[" + dbgTs() + "] FALLBACK (deadline " + deadlineMs + "ms) for: " + JSON.stringify(text));
+      if (opts.isPreview) {
+        previewingVoice = null; updatePreviewButtons();
+        ttsMonitor("error", "That sample took too long to generate on this device. Kokoro is still warming up — try ▶ again in a few seconds.");
+        finishSpeaking();
+        if (opts.onDone) opts.onDone();
+      } else {
+        ttsMonitor("error", "Kokoro didn't start in time, so the browser voice is speaking this reply. Kokoro keeps warming up for the next one.");
+        onFallback();
+      }
+    }, deadlineMs);
     function finishPlayback(){
       if (finished || gen !== playGen) return;
       finished = true;
       clearTimeout(watchdog);
       stopTtsMonitorBar();
-      dbg("KOKORO-SPEAK", "ENDED — Kokoro playback finished (speak is over, speaking -> false via finishSpeaking), voice=" + kokoroVoice.value + " text=" + JSON.stringify(text));
-      kokoroLog.speakAttempts.push("[" + dbgTs() + "] ENDED playback finished: " + JSON.stringify(text));
-      ttsMonitor("idle", "Playback finished (Kokoro-82M, " + kokoroVoice.value + ").");
+      dbg("KOKORO-SPEAK", "ENDED — playback finished voice=" + voice + " totalMs=" + (Date.now()-t0));
+      kokoroLog.speakAttempts.push("[" + dbgTs() + "] ENDED: " + JSON.stringify(text));
+      ttsMonitor("idle", "Playback finished (Kokoro-82M, " + voiceById(voice).name + ").");
+      if (opts.isPreview) { previewingVoice = null; updatePreviewButtons(); }
       finishSpeaking();
+      if (opts.onDone) opts.onDone();
     }
     function schedule(samples, rate){
+      if (playCtx.state !== "running") { try { playCtx.resume(); } catch(e) {} }
       var buf = playCtx.createBuffer(1, samples.length, rate || 24000);
       buf.copyToChannel(samples, 0);
       var src = playCtx.createBufferSource();
       src.buffer = buf;
       src.connect(playGain);
-      if (!nextTime || nextTime < playCtx.currentTime) nextTime = playCtx.currentTime + 0.05;
+      if (!nextTime || nextTime < playCtx.currentTime) nextTime = playCtx.currentTime + 0.03;
       src.start(nextTime);
       nextTime += buf.duration;
       playSources.push(src);
@@ -1043,62 +1240,69 @@
       src.onended = function(){
         var i = playSources.indexOf(src);
         if (i !== -1) playSources.splice(i, 1);
-        // Only the final source of a fully generated reply ends the turn —
-        // a mid-stream source can finish while the next chunk is still
-        // being generated on a slow device.
         if (src === lastSrc && streamDone) finishPlayback();
       };
     }
-    loadKokoro().then(function(tts){
-      if (gen !== playGen) return null;
-      ttsMonitor("starting", "Kokoro-82M is generating the reply in " + kokoroVoice.value + "…");
-      var speed = parseFloat(rateRange.value) || 0.9;
-      var stream = tts.stream(text, { voice: kokoroVoice.value, speed: speed });
-      // Pull chunks one at a time (no for-await) so a stopped or
-      // superseded generation unwinds cleanly between chunks.
-      function pull(){
-        return stream.next().then(function(res){
-          if (gen !== playGen) { if (stream.return) { try { stream.return(); } catch(e) {} } return; }
-          if (res.done) return;
-          var a = res.value && res.value.audio;
-          if (a && a.audio && a.audio.length) {
-            schedule(a.audio, a.sampling_rate || 24000);
-            if (!started) {
-              started = true;
-              clearTimeout(watchdog);
-              dbg("KOKORO-SPEAK", "First audio chunk scheduled — playback STARTED, voice=" + kokoroVoice.value + " speed=" + speed);
-              kokoroLog.speakAttempts.push("[" + dbgTs() + "] PLAYBACK STARTED: " + JSON.stringify(text));
-              ttsMonitor("playing", "Playing — Kokoro-82M is speaking in " + kokoroVoice.value + " at " + speed.toFixed(2).replace(/0$/, "") + "×, generated right in this page.");
-              startOutputMonitor();
+    enqueueKokoro(function(){
+      if (fellBack || gen !== playGen) { dbg("KOKORO-SPEAK", "Queued generation skipped — superseded or deadline fallback already spoke"); return; }
+      return loadKokoro().then(function(tts){
+        if (fellBack || gen !== playGen) return null;
+        ttsMonitor("starting", "Kokoro-82M is generating in " + voiceById(voice).name + "…");
+        var speed = parseFloat(rateRange.value) || 0.9;
+        var stream = tts.stream(text, { voice: voice, speed: speed });
+        function pull(){
+          return stream.next().then(function(res){
+            if (fellBack || gen !== playGen) { if (stream.return) { try { stream.return(); } catch(e) {} } return; }
+            if (res.done) return;
+            var a = res.value && res.value.audio;
+            if (a && a.audio && a.audio.length) {
+              schedule(a.audio, a.sampling_rate || 24000);
+              if (!started) {
+                started = true;
+                clearTimeout(watchdog);
+                kokoroLog.lastFirstAudioMs = Date.now() - t0;
+                dbg("KOKORO-SPEAK", "First audio scheduled in " + kokoroLog.lastFirstAudioMs + "ms — playback STARTED voice=" + voice + " ctxState=" + playCtx.state);
+                kokoroLog.speakAttempts.push("[" + dbgTs() + "] PLAYBACK STARTED in " + kokoroLog.lastFirstAudioMs + "ms: " + JSON.stringify(text));
+                ttsMonitor("playing", "Playing — Kokoro-82M speaking in " + voiceById(voice).name + ", generated in this page.");
+                startOutputMonitor();
+              }
             }
-          }
-          return pull();
-        });
-      }
-      return pull();
-    }).then(function(){
-      if (gen !== playGen) return;
-      streamDone = true;
-      clearTimeout(watchdog);
-      if (!started) {
-        // Model loaded but produced no audio at all.
-        stopKokoro();
-        dbg("KOKORO-SPEAK", "FAILED — model produced NO audio, falling back: " + JSON.stringify(text));
-        kokoroLog.speakAttempts.push("[" + dbgTs() + "] FALLBACK (no audio produced) for: " + JSON.stringify(text));
-        ttsMonitor("error", "Kokoro-82M produced no audio for that reply. The browser voice is speaking it instead.");
-        onFallback();
-      } else if (playSources.length === 0) {
-        finishPlayback();
-      }
-    }).catch(function(err){
-      if (gen !== playGen) return; // stopped or superseded on purpose
-      clearTimeout(watchdog);
-      stopKokoro();
-      dbg("KOKORO-SPEAK", "FAILED — error: " + (err && err.message ? err.message : err) + " — falling back for: " + JSON.stringify(text));
-      kokoroLog.speakAttempts.push("[" + dbgTs() + "] FALLBACK (error: " + (err && err.message ? err.message : "load error") + ") for: " + JSON.stringify(text));
-      kokoroLog.lastError = (err && err.message ? err.message : String(err));
-      ttsMonitor("error", "Kokoro-82M couldn't run in this browser (" + (err && err.message ? err.message : "load error") + "). It needs a network connection for the one-time model download — the browser voice is speaking this reply instead.");
-      onFallback();
+            return pull();
+          });
+        }
+        return pull();
+      }).then(function(){
+        if (fellBack || gen !== playGen) return;
+        streamDone = true;
+        clearTimeout(watchdog);
+        if (!started) {
+          fellBack = true;
+          dbg("KOKORO-SPEAK", "FAILED — no audio produced, falling back: " + JSON.stringify(text));
+          if (opts.isPreview) { previewingVoice = null; updatePreviewButtons(); ttsMonitor("error", "Kokoro produced no audio for that sample."); finishSpeaking(); if (opts.onDone) opts.onDone(); }
+          else { ttsMonitor("error", "Kokoro produced no audio — the browser voice is speaking this reply."); onFallback(); }
+        } else if (playSources.length === 0) {
+          finishPlayback();
+        }
+      }).catch(function(err){
+        if (fellBack || gen !== playGen) return;
+        fellBack = true;
+        clearTimeout(watchdog);
+        dbg("KOKORO-SPEAK", "FAILED — " + (err && err.message ? err.message : err) + " — falling back");
+        kokoroLog.lastError = (err && err.message ? err.message : String(err));
+        if (opts.isPreview) { previewingVoice = null; updatePreviewButtons(); ttsMonitor("error", "Kokoro couldn't generate that sample (" + kokoroLog.lastError + ")."); finishSpeaking(); if (opts.onDone) opts.onDone(); }
+        else { ttsMonitor("error", "Kokoro couldn't run here (" + kokoroLog.lastError + ") — the browser voice is speaking this reply."); onFallback(); }
+      });
+    });
+  }
+  function previewVoice(id){
+    unlockTTS(); unlockAudio();
+    if (previewingVoice === id) { stopTts(); ttsMonitor("idle", "Sample stopped."); finishSpeaking(); return; }
+    stopTts();
+    previewingVoice = id;
+    updatePreviewButtons();
+    dbg("UI", "Voice sample requested: " + id);
+    speakKokoro("Hi, I'm " + voiceById(id).name + ". This is how I'll sound.", {
+      voice: id, isPreview: true, deadlineMs: 20000
     });
   }
 
@@ -1108,7 +1312,7 @@
     stopTts();
     // Kokoro-82M is the speaking voice. If it can't load or run on
     // this device, the browser voice speaks the reply instead — never silence.
-    speakKokoro(text, function(){ speakBrowser(text); });
+    speakKokoro(text, { onFallback: function(){ speakBrowser(text); } });
   }
   function speakBrowser(text){
     dbg("TTS-FALLBACK", "speakBrowser() called: " + JSON.stringify(text) + " speechSynthesis=" + (!!tts));
@@ -1128,9 +1332,20 @@
     var u = new SpeechSynthesisUtterance(text);
     u.rate = parseFloat(rateRange.value) || 1;
     var idx = voiceSelect.value;
-    if (idx !== "") {
-      var voices = tts.getVoices();
-      if (voices[parseInt(idx,10)]) u.voice = voices[parseInt(idx,10)];
+    var allVoices = tts.getVoices();
+    if (idx !== "" && allVoices[parseInt(idx,10)]) {
+      u.voice = allVoices[parseInt(idx,10)];
+    } else if (allVoices.length) {
+      // Auto fallback: prefer a natural en-US male voice over the
+      // robotic-sounding default female voice.
+      var en = allVoices.filter(function(v){ return /^en([-_]|$)/i.test(v.lang || ""); });
+      var pool = en.length ? en : allVoices;
+      var maleNames = /aaron|daniel|fred|alex|david|george|arthur|brian|christopher|eric|guy|james|liam|matthew|michael|ryan|thomas|william/i;
+      var pick = null;
+      for (var vi=0; vi<pool.length; vi++) { if (maleNames.test(pool[vi].name) && /en[-_]US/i.test(pool[vi].lang||"")) { pick = pool[vi]; break; } }
+      if (!pick) for (var vj=0; vj<pool.length; vj++) { if (maleNames.test(pool[vj].name)) { pick = pool[vj]; break; } }
+      if (!pick) pick = pool.filter(function(v){ return v.default; })[0] || pool[0];
+      if (pick) { u.voice = pick; dbg("TTS-FALLBACK", "Auto fallback voice: " + pick.name + " (" + pick.lang + ")"); }
     }
     speaking = true;
     ttsUtterStarted = false;
@@ -1142,7 +1357,7 @@
       ttsWatchdog = null;
       if (!ttsUtterStarted) {
         // The browser accepted the reply but never started playing it.
-        ttsMonitor("error", "No playback started. On an iPhone, the silent switch on the side of the phone mutes spoken replies — flip it off, turn the volume up, then tap “Test the reply voice”.");
+        ttsMonitor("error", "No playback started. On an iPhone, the silent switch on the side of the phone mutes spoken replies — flip it off, turn the volume up, then tap ▶ on a voice card.");
         stopTtsMonitorBar();
         finishSpeaking();
       }
@@ -1166,7 +1381,7 @@
       if (ttsWatchdog) { clearTimeout(ttsWatchdog); ttsWatchdog = null; }
       stopTtsMonitorBar();
       if (ev && ev.error && ev.error !== "interrupted" && ev.error !== "canceled") {
-        ttsMonitor("error", "Playback error (" + ev.error + "). Try the browser default voice in the Reply voice dropdown.");
+        ttsMonitor("error", "Playback error (" + ev.error + "). Try a different fallback voice under Speaking voice.");
       }
       finishSpeaking();
     };
@@ -1182,6 +1397,14 @@
     if (micOn) {
       setStatus("listening", mode === "ptt" ? "Mic on — hold to talk" : "Listening", mode === "ptt" ? "Mic is live" : "Listening… go ahead", mode === "ptt" ? "Hold the button (or keep it simple: switch to Hands-free)." : "Speak, then pause — I'll answer.");
       resumeRecognition();
+      if (pendingMicRecheck && micSelect.value === "auto") {
+        pendingMicRecheck = false;
+        dbg("MIC-AUTO", "Running queued mic re-check between replies");
+        pauseRecognition();
+        autoCheckMic("queued re-check").then(function(){
+          if (micOn && mode === "handsfree" && !speaking && !pendingReply) resumeRecognition();
+        });
+      }
     } else {
       setStatus("idle", "Idle — mic off", "Ready when you are", "Level & waveform stay on this device; transcription is done by your browser’s speech service.");
     }
@@ -1197,12 +1420,7 @@
     speakToggle.lastChild.textContent = speakReplies ? " Voice replies on" : " Voice replies off";
     if (!speakReplies) { stopTts(); ttsMonitor("idle", "Voice replies off — playback stopped."); finishSpeaking(); }
   });
-  rateRange.addEventListener("input", function(){ rateVal.textContent = Number(rateRange.value).toFixed(2).replace(/0$/,"") + "×"; });
-  ttsTestBtn.addEventListener("click", function(){
-    unlockTTS();
-    ensurePlayCtx();
-    speak("This is Michael — the Kokoro voice, calm and warm. If you can hear me clearly, Kokoro playback is working.", true);
-  });
+  rateRange.addEventListener("input", function(){ rateVal.textContent = Number(rateRange.value).toFixed(2).replace(/0$/,"") + "×"; updateVoiceSummary(); });
 
   // ---------- Handle a completed utterance ----------
   function handleUserText(text){
@@ -1231,7 +1449,7 @@
       speak(reply);
       // Safety: if neither TTS path claims the turn, release the lock.
       setTimeout(function(){ if (pendingReply && !speaking) { pendingReply = false; if (micOn) resumeRecognition(); } }, 1200);
-    }, 450);
+    }, 60);
   }
 
   // ---------- Speech recognition ----------
@@ -1351,6 +1569,7 @@
     dbg("SR", "startRecognition() called micOn=" + micOn + " recogActive=" + recogActive + " speaking=" + speaking + " pendingReply=" + pendingReply + " SR=" + !!SR);
     if (!SR) { setSrStatus("err", "webkitSpeechRecognition / SpeechRecognition is NOT available in this browser — mic level will move, but no transcription can ever arrive. Type below or open in Safari."); return; }
     if (!micOn) { dbg("SR", "startRecognition() aborted — mic is OFF"); return; }
+    if (recogHold) { dbg("SR", "startRecognition() held — mic check running"); return; }
     if (!recog) recog = buildRecognition();
     recogWanted = true;
     startSrWatchdog();
@@ -1378,7 +1597,7 @@
     dbg("SR", "Restart scheduled (" + reason + ") in " + (delayMs || 250) + "ms — recogWanted=" + recogWanted + " micOn=" + micOn + " speaking=" + speaking + " pendingReply=" + pendingReply + " recogActive=" + recogActive);
     recogRestartTimer = setTimeout(function(){
       recogRestartTimer = null;
-      if (recogWanted && micOn && !speaking && !pendingReply && !recogActive) {
+      if (recogWanted && micOn && !speaking && !pendingReply && !recogActive && !recogHold) {
         recogRestartCount++;
         dbg("SR", "RESTART #" + recogRestartCount + " — starting recognition again (" + reason + ")");
         try { recog.start(); recogActive = true; }
@@ -1389,6 +1608,7 @@
     }, delayMs || 250);
   }
   function resumeRecognition(){
+    recogHold = false;
     if (!SR || !micOn || speaking || pendingReply) return;
     recogWanted = true;
     startSrWatchdog();
@@ -1404,11 +1624,11 @@
   }
 
   // ---------- Mic + analyser ----------
+  var DARK_MQ = window.matchMedia("(prefers-color-scheme: dark)");
   function drawIdleWave(){
     var w = wave.width, h = wave.height;
     wctx.clearRect(0,0,w,h);
-    var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-    wctx.strokeStyle = dark ? "#39402f" : "#cdd2bf";
+    wctx.strokeStyle = DARK_MQ.matches ? "#39402f" : "#cdd2bf";
     wctx.lineWidth = 2;
     wctx.beginPath();
     wctx.moveTo(0, h/2); wctx.lineTo(w, h/2);
@@ -1416,17 +1636,23 @@
   }
   drawIdleWave();
 
+  var meterRunning = false, meterLastDraw = 0;
   function startMeter(){
+    if (meterRunning || !analyser) return;
+    meterRunning = true;
     var buffer = new Uint8Array(analyser.fftSize);
-    var freq = new Uint8Array(analyser.frequencyBinCount);
-    function frame(){
-      if (!analyser) return;
+    function frame(now){
+      if (!analyser || !micOn) { meterRunning = false; return; }
+      rafId = requestAnimationFrame(frame);
+      // ~30fps is plenty for a meter; 60fps canvas work heats the
+      // phone and adds to the memory/CPU pressure that reloads tabs.
+      if (document.hidden || (now && now - meterLastDraw < 33)) return;
+      meterLastDraw = now || Date.now();
       analyser.getByteTimeDomainData(buffer);
       // waveform
       var w = wave.width, h = wave.height;
-      var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
       wctx.clearRect(0,0,w,h);
-      wctx.strokeStyle = dark ? "#2a2f24" : "#dde0d4";
+      wctx.strokeStyle = DARK_MQ.matches ? "#2a2f24" : "#dde0d4";
       wctx.lineWidth = 1;
       wctx.beginPath(); wctx.moveTo(0,h/2); wctx.lineTo(w,h/2); wctx.stroke();
       wctx.strokeStyle = speaking ? "#f5a623" : "#76b900";
@@ -1441,7 +1667,6 @@
       }
       wctx.stroke();
       // level (RMS -> dB-ish)
-      analyser.getByteFrequencyData(freq);
       var sum = 0;
       for (var i = 0; i < buffer.length; i++) { var d = (buffer[i]-128)/128; sum += d*d; }
       var rms = Math.sqrt(sum / buffer.length);
@@ -1455,7 +1680,7 @@
       if (micOn && Date.now() - lastMicLevelSampleAt >= 1000) {
         lastMicLevelSampleAt = Date.now();
         micLevelHistory.push({ iso: new Date().toISOString(), elapsedMs: Date.now()-PAGE_LOADED_AT, db: levelVal.textContent, pct: pct, rms: rms.toFixed(4), srResults: srResultCount });
-        if (micLevelHistory.length > 600) micLevelHistory.splice(0, micLevelHistory.length - 600);
+        if (micLevelHistory.length > 240) micLevelHistory.splice(0, micLevelHistory.length - 240);
       }
       // --- Stuck detection: accumulate time at speech level while SR should be listening ---
       (function(){
@@ -1479,9 +1704,8 @@
       ring1.style.transform = "scale(" + (1 + Math.min(0.16, rms*0.85)).toFixed(3) + ")";
       ring2.style.transform = "scale(" + (1 + Math.min(0.10, rms*0.5)).toFixed(3) + ")";
       ring3.style.transform = "scale(" + (1 + Math.min(0.06, rms*0.3)).toFixed(3) + ")";
-      rafId = requestAnimationFrame(frame);
     }
-    frame();
+    rafId = requestAnimationFrame(frame);
   }
 
   function startTimer(){
@@ -1495,27 +1719,189 @@
   }
   function stopTimer(){ if (timerInt) clearInterval(timerInt); timerInt = null; }
 
-  function refreshMicList(){
-    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
-    navigator.mediaDevices.enumerateDevices().then(function(devs){
-      var current = micSelect.value;
-      micSelect.innerHTML = '<option value="">Default microphone</option>';
-      var n = 0;
+  function micDevices(){
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return Promise.resolve([]);
+    return navigator.mediaDevices.enumerateDevices().then(function(devs){
+      var seen = {}, out = [];
       devs.forEach(function(d){
-        if (d.kind === "audioinput") {
-          n++;
-          var o = document.createElement("option");
-          o.value = d.deviceId;
-          o.textContent = d.label || ("Microphone " + n);
-          micSelect.appendChild(o);
-        }
+        if (d.kind !== "audioinput" || !d.deviceId || seen[d.deviceId]) return;
+        seen[d.deviceId] = true;
+        out.push({ deviceId: d.deviceId, label: d.label || "Microphone" });
       });
-      if (current) micSelect.value = current;
-    }).catch(function(){});
+      return out;
+    }).catch(function(){ return []; });
+  }
+  function refreshMicList(){
+    return micDevices().then(function(devs){
+      knownMicCount = devs.length;
+      var current = micSelect.value || "auto";
+      micSelect.innerHTML = '<option value="auto">Auto — clearest microphone</option><option value="">System default</option>';
+      devs.forEach(function(d){
+        var o = document.createElement("option");
+        o.value = d.deviceId;
+        o.textContent = d.label;
+        micSelect.appendChild(o);
+      });
+      micSelect.value = current;
+      if (micSelect.value !== current) micSelect.value = "auto";
+      if (!micOn && micSummary) {
+        micSummary.textContent = micSelect.value === "auto"
+          ? (devs.length > 1 ? "Auto — clearest of " + devs.length + " mics" : "Auto — clearest mic wins")
+          : (micSelect.options[micSelect.selectedIndex] ? micSelect.options[micSelect.selectedIndex].textContent : "Auto — clearest mic wins");
+      }
+      return devs;
+    });
+  }
+  function updateMicMeta(note){
+    var track = stream ? stream.getAudioTracks()[0] : null;
+    var st = {};
+    try { st = track ? track.getSettings() : {}; } catch(e) {}
+    activeMicLabel = track ? (track.label || "Microphone") : "";
+    activeMicId = st.deviceId || activeMicId || "";
+    micMeta.textContent = "Live: " + (activeMicLabel || "microphone") +
+      (st.sampleRate ? " · " + st.sampleRate + " Hz" : "") +
+      " · echo cancellation " + (st.echoCancellation ? "on" : "off") +
+      " · noise suppression " + (st.noiseSuppression ? "on" : "off") +
+      (note ? " · " + note : "") + ".";
+    if (micSummary) {
+      micSummary.textContent = micSelect.value === "auto"
+        ? "Auto · " + activeMicLabel + (knownMicCount > 1 ? " — clearest of " + knownMicCount : "")
+        : activeMicLabel;
+    }
+  }
+  function wireMicAnalyser(){
+    var ctx = ensurePlayCtx();
+    if (!ctx || !stream) return;
+    audioCtx = ctx; // one shared context: mic meter + playback
+    if (sourceNode) { try { sourceNode.disconnect(); } catch(e) {} }
+    if (!analyser) { analyser = ctx.createAnalyser(); analyser.fftSize = 2048; }
+    sourceNode = ctx.createMediaStreamSource(stream);
+    sourceNode.connect(analyser); // analyser only — never to speakers (feedback)
+    startMeter();
+  }
+  // Auto-clearest check: briefly listen to EVERY connected mic at once
+  // and score how clearly each hears speech (level, speech-band share,
+  // clipping). The winner stays live; losers are closed. Runs before
+  // recognition starts, on Re-check, and when a new mic connects
+  // between replies — never mid-reply, never by reloading anything.
+  function probeClearestMic(devs, durationMs){
+    var token = ++micProbeToken;
+    var ctx = ensurePlayCtx();
+    if (!ctx || !stream || devs.length < 2) return Promise.resolve(null);
+    var track = stream.getAudioTracks()[0];
+    var curSettings = {};
+    try { curSettings = track ? track.getSettings() : {}; } catch(e) {}
+    var candidates = [{ deviceId: curSettings.deviceId || "", label: track ? track.label : "Current mic", stream: stream, own: false }];
+    var opens = devs.filter(function(d){ return d.deviceId !== curSettings.deviceId; }).map(function(d){
+      return navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: d.deviceId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+        .then(function(st){ candidates.push({ deviceId: d.deviceId, label: d.label, stream: st, own: true }); })
+        .catch(function(err){ dbg("MIC-AUTO", "Could not open " + d.label + " for check: " + (err && err.name ? err.name : err)); });
+    });
+    return Promise.all(opens).then(function(){
+      if (token !== micProbeToken || !micOn) { cleanup(); return null; }
+      if (candidates.length < 2) { cleanup(); return null; }
+      candidates.forEach(function(c){
+        c.an = ctx.createAnalyser(); c.an.fftSize = 1024;
+        c.src = ctx.createMediaStreamSource(c.stream);
+        c.src.connect(c.an);
+        c.samples = []; c.band = 0; c.bandN = 0; c.clip = 0; c.frames = 0;
+      });
+      dbg("MIC-AUTO", "Checking " + candidates.length + " mics for " + durationMs + "ms — clearest speech wins");
+      var buf = new Uint8Array(1024), freq = new Uint8Array(512);
+      var iv = setInterval(function(){
+        candidates.forEach(function(c){
+          c.an.getByteTimeDomainData(buf);
+          var sum = 0, clip = 0;
+          for (var i=0;i<buf.length;i++){ var d=(buf[i]-128)/128; sum+=d*d; if (Math.abs(d)>0.98) clip++; }
+          c.samples.push(Math.sqrt(sum/buf.length));
+          c.clip += clip/buf.length; c.frames++;
+          c.an.getByteFrequencyData(freq);
+          var binHz = ctx.sampleRate/2/freq.length, lo=0, hi=0;
+          for (var j=0;j<freq.length;j++){ var hz=j*binHz; hi+=freq[j]; if (hz>=300 && hz<=3400) lo+=freq[j]; }
+          if (hi>0) { c.band += lo/hi; c.bandN++; }
+        });
+      }, 50);
+      function cleanup(){
+        candidates.forEach(function(c){
+          if (c.src) { try { c.src.disconnect(); } catch(e) {} }
+          if (c.own && c.stream) c.stream.getTracks().forEach(function(t){ t.stop(); });
+        });
+      }
+      return new Promise(function(resolve){
+        setTimeout(function(){
+          clearInterval(iv);
+          if (token !== micProbeToken || !micOn) { cleanup(); resolve(null); return; }
+          candidates.forEach(function(c){
+            var sorted = c.samples.slice().sort(function(a,b){ return a-b; });
+            var p75 = sorted.length ? sorted[Math.floor(sorted.length*0.75)] : 0;
+            var p25 = sorted.length ? sorted[Math.floor(sorted.length*0.25)] : 0;
+            var bandRatio = c.bandN ? c.band/c.bandN : 0;
+            var clipFrac = c.frames ? c.clip/c.frames : 0;
+            c.level = p75;
+            // Clear = loud speech, mostly in the speech band, not clipping,
+            // standing out from its own noise floor.
+            c.score = p75 * (0.55 + 0.45*bandRatio) * Math.max(0.2, 1 - clipFrac*3) * Math.min(1.6, 0.7 + (p75/(p25+0.002))*0.15);
+          });
+          candidates.sort(function(a,b){ return b.score - a.score; });
+          lastMicScores = candidates.map(function(c){ return { label: c.label, level: Number(c.level.toFixed(4)), score: Number(c.score.toFixed(4)) }; });
+          dbg("MIC-AUTO", "Scores: " + JSON.stringify(lastMicScores));
+          var winner = candidates[0];
+          var heardSpeech = winner.level > 0.008;
+          if (!heardSpeech) {
+            dbg("MIC-AUTO", "No speech heard during check — keeping current mic (" + (track ? track.label : "?") + ")");
+            cleanup();
+            resolve({ kept: true, silent: true, label: track ? track.label : "" });
+            return;
+          }
+          if (winner.own) {
+            // Adopt the winning stream as the live mic.
+            var old = stream;
+            stream = winner.stream; winner.own = false;
+            if (old && old !== stream) old.getTracks().forEach(function(t){ t.stop(); });
+            wireMicAnalyser();
+            dbg("MIC-AUTO", "Switched live mic to clearest: " + winner.label);
+          } else {
+            dbg("MIC-AUTO", "Current mic is already clearest: " + winner.label);
+          }
+          cleanup();
+          updateMicMeta("clearest of " + candidates.length + " checked");
+          resolve({ kept: !winner.own, label: winner.label });
+        }, durationMs);
+      });
+    });
+  }
+  function autoCheckMic(reason){
+    if (!micOn || micSelect.value !== "auto") return Promise.resolve(null);
+    recogHold = true;
+    pauseRecognition();
+    return micDevices().then(function(devs){
+      knownMicCount = devs.length;
+      if (devs.length < 2) { recogHold = false; updateMicMeta(); return null; }
+      setStatus("listening", "Checking mics…", "Choosing the clearest mic — keep talking…", "Listening to " + devs.length + " microphones for a moment (" + reason + ").");
+      return probeClearestMic(devs, 1800).then(function(res){
+        recogHold = false;
+        if (res && res.silent) updateMicMeta("no speech during check — tap Re-check while talking");
+        return res;
+      });
+    }).catch(function(err){ recogHold = false; dbg("MIC-AUTO", "Check failed: " + (err && err.message ? err.message : err)); return null; });
+  }
+  // Keep the screen awake while talking so a sleep/wake cycle can't
+  // break the stream mid-conversation.
+  var wakeLock = null;
+  function requestWakeLock(){
+    if (!("wakeLock" in navigator) || wakeLock) return;
+    navigator.wakeLock.request("screen").then(function(wl){
+      wakeLock = wl;
+      dbg("ENV", "Wake lock held while mic is on");
+      wl.addEventListener("release", function(){ wakeLock = null; });
+    }).catch(function(err){ dbg("ENV", "Wake lock unavailable: " + (err && err.message ? err.message : err)); });
+  }
+  function releaseWakeLock(){
+    if (wakeLock) { try { wakeLock.release(); } catch(e) {} wakeLock = null; }
   }
 
   function startMic(){
-    dbg("MIC", "startMic() called — mode=" + mode + " selectedDevice=" + (micSelect.value || "(default)") + " permissionState=" + micPermissionState);
+    dbg("MIC", "startMic() called — mode=" + mode + " micMode=" + micSelect.value + " permissionState=" + micPermissionState);
     hideError();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       dbg("MIC", "getUserMedia NOT AVAILABLE");
@@ -1524,7 +1910,7 @@
       return;
     }
     var constraints = { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
-    if (micSelect.value) constraints.audio.deviceId = { exact: micSelect.value };
+    if (micSelect.value && micSelect.value !== "auto") constraints.audio.deviceId = { exact: micSelect.value };
     orb.disabled = true;
     orbHint.textContent = "Asking for the mic…";
     setStatus("thinking", "Asking for the mic…", "Waiting for the browser to answer…", "If no permission prompt appears within a few seconds, this browser may be blocking the mic — see the note at the top of the page.");
@@ -1549,29 +1935,37 @@
       orb.disabled = false;
       orb.setAttribute("aria-label", "Stop — turn mic off");
       orbHint.textContent = "Mic is on — tap the mic to stop";
-      try {
-        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        if (audioCtx.state === "suspended") audioCtx.resume();
-        analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 2048;
-        sourceNode = audioCtx.createMediaStreamSource(stream);
-        sourceNode.connect(analyser);
-        startMeter();
-      } catch(e) { /* meter is decorative; chat still works */ }
-      var track = stream.getAudioTracks()[0];
-      var st = track ? track.getSettings() : {};
-      micMeta.textContent = "Live: " + (track ? track.label : "microphone") +
-        (st.sampleRate ? " · " + st.sampleRate + " Hz" : "") +
-        (st.channelCount ? " · " + st.channelCount + " ch" : "") +
-        " · echo cancellation " + (st.echoCancellation ? "on" : "off") +
-        " · noise suppression " + (st.noiseSuppression ? "on" : "off") + ".";
-      refreshMicList();
+      try { wireMicAnalyser(); } catch(e) { /* meter is decorative; chat still works */ }
+      updateMicMeta();
       startTimer();
-      setStatus("listening",
-        mode === "ptt" ? "Mic on — hold to talk" : "Listening",
-        mode === "ptt" ? "Mic is live" : "Listening… go ahead",
-        mode === "ptt" ? "Hold the button below while you speak." : (SR ? "Speak, then pause — I'll answer." : "Transcription isn't available in this browser — type below instead."));
-      if (mode === "handsfree") startRecognition();
+      requestWakeLock();
+      // Auto mode with several mics: pick the clearest BEFORE
+      // recognition starts, so the check never eats a phrase.
+      // One mic (the usual phone case) starts instantly.
+      var beginListening = function(){
+        if (!micOn) return;
+        setStatus("listening",
+          mode === "ptt" ? "Mic on — hold to talk" : "Listening",
+          mode === "ptt" ? "Mic is live" : "Listening… go ahead",
+          mode === "ptt" ? "Hold the button below while you speak." : (SR ? "Speak, then pause — I'll answer." : "Transcription isn't available in this browser — type below instead."));
+        if (mode === "handsfree") startRecognition();
+      };
+      if (micSelect.value === "auto") {
+        micDevices().then(function(devs){
+          knownMicCount = devs.length;
+          refreshMicList();
+          if (devs.length > 1 && micOn) {
+            setStatus("listening", "Checking mics…", "Choosing the clearest mic — say a few words…", "Listening to " + devs.length + " microphones for a moment.");
+            probeClearestMic(devs, 1800).then(function(res){
+              if (res && res.silent) updateMicMeta("no speech during check — tap Re-check while talking");
+              beginListening();
+            });
+          } else beginListening();
+        }).catch(function(){ beginListening(); });
+      } else {
+        refreshMicList();
+        beginListening();
+      }
       if (turnCount === 0 && !log.querySelector(".msg")) {
         // Welcome is TEXT ONLY — deliberately not spoken. speak() runs
         // pauseRecognition(), which aborts the recognition session that
@@ -1597,7 +1991,7 @@
       } else if (err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")) {
         showError("Microphone permission was denied", "The browser blocked the mic for this page. Allow microphone access in the browser's site settings (usually the lock/tune icon by the address bar), then tap the microphone button again. Nothing was recorded.");
       } else if (err && (err.name === "NotFoundError" || err.name === "OverconstrainedError")) {
-        showError("No microphone found", "No audio input device was available, or the selected mic is unplugged. Check a mic is connected, pick “Default microphone” in the dropdown, and try again.");
+        showError("No microphone found", "No audio input device was available, or the selected mic is unplugged. Check a mic is connected, pick Auto under Microphone, and try again.");
       } else {
         showError("Microphone problem", "The mic couldn't be opened (" + (err && err.name ? err.name : "unknown error") + "). Close other apps using the mic and try again.");
       }
@@ -1606,6 +2000,9 @@
 
   function stopMic(){
     dbg("MIC", "stopMic() called — micLevelSamples=" + micLevelHistory.length + " srResults=" + srResultCount + " finals=" + srFinalCount);
+    micProbeToken++;
+    pendingMicRecheck = false;
+    releaseWakeLock();
     stopRecognition();
     stopSrWatchdog();
     pendingReply = false;
@@ -1616,8 +2013,9 @@
     if (rafId) cancelAnimationFrame(rafId);
     rafId = null;
     if (sourceNode) { try { sourceNode.disconnect(); } catch(e) {} sourceNode = null; }
-    if (audioCtx) { try { audioCtx.close(); } catch(e) {} audioCtx = null; }
-    analyser = null;
+    // The shared AudioContext stays open for playback/previews —
+    // closing and recreating it is an iOS audio-session hazard.
+    analyser = null; meterRunning = false;
     if (stream) { stream.getTracks().forEach(function(t){ t.stop(); }); stream = null; }
     micOn = false;
     orb.disabled = false;
@@ -1629,6 +2027,7 @@
     levelVal.textContent = "— dB";
     capText.textContent = "";
     micMeta.textContent = "Mic is off. Nothing is being captured.";
+    if (micSummary) micSummary.textContent = micSelect.value === "auto" ? "Auto — clearest mic wins" : "Off";
     stopTimer();
     drawIdleWave();
     setStatus("idle", "Idle — mic off", "Ready when you are", "Level & waveform stay on this device; transcription is done by your browser’s speech service.");
@@ -1639,17 +2038,35 @@
     // The tap is a user gesture: prime speech synthesis here so spoken
     // replies later in the session are allowed to make sound on iOS.
     unlockTTS();
-    ensurePlayCtx();
+    unlockAudio();
     if (tts) { try { tts.resume(); } catch(e) {} }
     if (micOn) { stopMic(); }
     else {
-      // Start the one-time Kokoro model download now, in the background,
-      // so it's ready by the time the first reply needs speaking.
-      loadKokoro().catch(function(){});
+      preloadKokoro("mic orb tap");
       startMic();
     }
   });
-  micSelect.addEventListener("change", function(){ if (micOn) { stopMic(); startMic(); } });
+  micSelect.addEventListener("change", function(){
+    dbg("UI", "Mic mode changed -> " + micSelect.value);
+    if (!micOn) { refreshMicList(); return; }
+    if (micSelect.value === "auto") {
+      pauseRecognition();
+      autoCheckMic("switched to Auto").then(function(){ if (micOn && mode === "handsfree" && !speaking && !pendingReply) resumeRecognition(); });
+    } else { stopMic(); startMic(); }
+  });
+  if (micRecheckBtn) micRecheckBtn.addEventListener("click", function(){
+    unlockTTS(); unlockAudio();
+    if (!micOn) { micSelect.value = "auto"; preloadKokoro("mic re-check"); startMic(); return; }
+    if (speaking || pendingReply) { pendingMicRecheck = true; dbg("MIC-AUTO", "Re-check queued until reply finishes"); return; }
+    micSelect.value = "auto";
+    pauseRecognition();
+    autoCheckMic("Re-check tapped").then(function(){
+      if (micOn && mode === "handsfree" && !speaking && !pendingReply) {
+        setStatus("listening", "Listening", "Listening… go ahead", "Speak, then pause — I'll answer.");
+        resumeRecognition();
+      }
+    });
+  });
 
   // ---------- Modes ----------
   function setMode(m){
@@ -1705,13 +2122,13 @@
       // Typed fallback must work even when speech recognition is stuck/dead:
       // prime audio inside this submit gesture so the Kokoro reply can play.
       unlockTTS();
-      ensurePlayCtx();
-      loadKokoro().catch(function(){});
+      unlockAudio();
+      preloadKokoro("typed message");
       handleUserText(v);
     }
   });
   document.querySelectorAll(".chip").forEach(function(ch){
-    ch.addEventListener("click", function(){ unlockTTS(); ensurePlayCtx(); handleUserText(ch.getAttribute("data-say")); });
+    ch.addEventListener("click", function(){ unlockTTS(); unlockAudio(); preloadKokoro("prompt chip"); handleUserText(ch.getAttribute("data-say")); });
   });
 
   // ---------- Copy Debug Log ----------
@@ -1817,10 +2234,40 @@
     setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 400);
   });
 
+  buildVoiceCards();
   refreshMicList();
+  // Preload + warm Kokoro as soon as the page opens so the first
+  // reply speaks immediately instead of paying model/voice/phonemizer
+  // first-use costs after the user has already spoken.
+  setTimeout(function(){ preloadKokoro("page open"); }, 700);
+  document.addEventListener("pointerdown", function(){ unlockAudio(); preloadKokoro("first tap"); }, { once: true });
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
-    navigator.mediaDevices.addEventListener("devicechange", refreshMicList);
+    navigator.mediaDevices.addEventListener("devicechange", function(){
+      var before = knownMicCount;
+      refreshMicList().then(function(devs){
+        dbg("MIC", "devicechange — mics " + before + " -> " + devs.length);
+        if (!micOn || micSelect.value !== "auto" || devs.length === before) return;
+        if (speaking || pendingReply) { pendingMicRecheck = true; dbg("MIC-AUTO", "New mic connected — re-check queued until reply finishes"); return; }
+        pauseRecognition();
+        autoCheckMic("mic connected/disconnected").then(function(){
+          if (micOn && mode === "handsfree" && !speaking && !pendingReply) resumeRecognition();
+        });
+      });
+    });
   }
+  document.addEventListener("visibilitychange", function(){
+    dbg("ENV", "Visibility -> " + document.visibilityState + " micOn=" + micOn + " speaking=" + speaking);
+    if (document.hidden) return;
+    // Back in view: revive audio + listening instead of leaving a
+    // dead stream that looks like the page refreshed itself.
+    if (playCtx && playCtx.state !== "running") { try { playCtx.resume(); } catch(e) {} }
+    if (micOn) {
+      requestWakeLock();
+      if (analyser) startMeter();
+      if (mode === "handsfree" && !speaking && !pendingReply && !recogActive) resumeRecognition();
+    }
+  });
+  window.addEventListener("pagehide", function(){ dbg("ENV", "pagehide — browser is shelving/unloading the page"); });
   window.addEventListener("beforeunload", function(){
     if (stream) stream.getTracks().forEach(function(t){ t.stop(); });
   });
