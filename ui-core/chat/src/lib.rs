@@ -9,7 +9,8 @@
 //! - `UserBubble`: the user's own message. Not visible in c1; styled from
 //!   the dark theme, right aligned.
 //! - `OptionsWidget`: dashed rounded rectangle buttons, white text.
-//! - `Composer`: dark pill, plus icon left, microphone right.
+//! - `Composer`: dark pill, plus icon left, microphone right, blue send
+//!   button that appears while typing (fix pass 12).
 //! - `ChatView`: header + message list + composer, the full chat screen.
 //!
 //! The demo messages in `ChatView` are the verbatim text visible in c1.
@@ -41,9 +42,12 @@ pub enum ChatRole {
 }
 
 /// A single message plus, for assistant messages, an optional options
-/// widget shown directly under the bubble (as in c1).
+/// widget shown directly under the bubble (as in c1). `id` is a local
+/// stable key for the message list (fix pass 12): message text alone is
+/// not unique, a user can send the same text twice.
 #[derive(Clone, PartialEq)]
 pub struct ChatMessage {
+    pub id: u64,
     pub role: ChatRole,
     pub text: String,
     pub options: Vec<String>,
@@ -52,6 +56,7 @@ pub struct ChatMessage {
 impl ChatMessage {
     pub fn assistant(text: &str) -> Self {
         Self {
+            id: 0,
             role: ChatRole::Assistant,
             text: text.to_string(),
             options: Vec::new(),
@@ -60,6 +65,7 @@ impl ChatMessage {
 
     pub fn assistant_with_options(text: &str, options: &[&str]) -> Self {
         Self {
+            id: 0,
             role: ChatRole::Assistant,
             text: text.to_string(),
             options: options.iter().map(|s| s.to_string()).collect(),
@@ -68,6 +74,7 @@ impl ChatMessage {
 
     pub fn user(text: &str) -> Self {
         Self {
+            id: 0,
             role: ChatRole::User,
             text: text.to_string(),
             options: Vec::new(),
@@ -248,8 +255,12 @@ pub fn OptionsWidget(
 }
 
 /// Composer: dark pill with a plus icon at left and a microphone at right.
-/// The placeholder names the agent and is short enough to fit the
-/// composer ("Message Cobalt", F17).
+/// While the composer holds text the microphone scoots left and a blue
+/// send button appears at the far right (fix pass 12, Freddy's word);
+/// with the composer empty there is no send button. Tapping send, or
+/// pressing Enter, fires `on_send` with the draft text. Sending the
+/// message to the backend is function phase; ChatView appends it to the
+/// local list at frame level.
 #[component]
 pub fn Composer(
     /// Placeholder text, for example "Message Cobalt".
@@ -266,7 +277,20 @@ pub fn Composer(
     /// the dictate dialog; dictation itself is function phase.
     #[prop(default = Callback::new(|_| ()))]
     on_dictate: Callback<()>,
+    /// Fired with the draft text when the send button is tapped or
+    /// Enter is pressed while the composer holds non-blank text.
+    #[prop(default = Callback::new(|_| ()))]
+    on_send: Callback<String>,
 ) -> impl IntoView {
+    let has_text = move || !draft.get().trim().is_empty();
+    let send = move || {
+        let text = draft.get();
+        if !text.trim().is_empty() {
+            on_send.run(text);
+        }
+    };
+    let send_on_click = send;
+    let send_on_enter = send;
     view! {
         <div class="mews-composer-wrap">
             <div class="mews-composer">
@@ -285,6 +309,11 @@ pub fn Composer(
                     placeholder=placeholder
                     prop:value=move || draft.get()
                     on:input=move |ev| draft.set(event_target_value(&ev))
+                    on:keydown=move |ev| {
+                        if ev.key() == "Enter" {
+                            send_on_enter();
+                        }
+                    }
                 />
                 <button
                     class="mews-composer-icon"
@@ -297,6 +326,18 @@ pub fn Composer(
                         <line x1="12" y1="17" x2="12" y2="22" />
                     </svg>
                 </button>
+                <Show when=has_text>
+                    <button
+                        class="mews-composer-send"
+                        aria-label="Send message"
+                        on:click=move |_| send_on_click()
+                    >
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="12" y1="19" x2="12" y2="5" />
+                            <polyline points="5 12 12 5 19 12" />
+                        </svg>
+                    </button>
+                </Show>
             </div>
         </div>
     }
@@ -315,18 +356,31 @@ pub fn Composer(
 /// overlays that need backend data are function phase and stay inert.
 #[component]
 pub fn ChatView() -> impl IntoView {
-    let messages = vec![
-        ChatMessage::assistant(
-            "I see. So the audit doc is the source of truth, the UI inventory is the shape of every surface, and the plan is to get the shape of all apps, buttons, and functions as close to the T as possible, as close an approximation of what Mews2 currently looks like as can be done. Phase 1 is a clone, the clean rebuild is Phase 3 only.",
-        ),
-        ChatMessage::assistant_with_options(
-            "One honest gap: the docs do not give exact pixel shape, button size, color, spacing, or type. I did not invent those. That part needs your phone. Screenshots of each iOS screen, in order, Chat, Feed, Ideas, Goals, Library, side panel, Settings, status screen, long-press menu, approval card, and a chat with an artifact and a document, and I will update the inventory from those, never from memory.\n\nWant to start that capture now, or hold it for later?",
-            &[
-                "I'll send screenshots of the iOS app now",
-                "Hold the UI capture for later",
-            ],
-        ),
-    ];
+    // Demo content is the verbatim text visible in capture c1. The list
+    // is a signal (fix pass 12) so a sent message appends to it at
+    // frame level; ids are assigned here and at send time, never from
+    // the text, so the same text twice still keys uniquely.
+    let messages = RwSignal::new(vec![
+        {
+            let mut m = ChatMessage::assistant(
+                "I see. So the audit doc is the source of truth, the UI inventory is the shape of every surface, and the plan is to get the shape of all apps, buttons, and functions as close to the T as possible, as close an approximation of what Mews2 currently looks like as can be done. Phase 1 is a clone, the clean rebuild is Phase 3 only.",
+            );
+            m.id = 0;
+            m
+        },
+        {
+            let mut m = ChatMessage::assistant_with_options(
+                "One honest gap: the docs do not give exact pixel shape, button size, color, spacing, or type. I did not invent those. That part needs your phone. Screenshots of each iOS screen, in order, Chat, Feed, Ideas, Goals, Library, side panel, Settings, status screen, long-press menu, approval card, and a chat with an artifact and a document, and I will update the inventory from those, never from memory.\n\nWant to start that capture now, or hold it for later?",
+                &[
+                    "I'll send screenshots of the iOS app now",
+                    "Hold the UI capture for later",
+                ],
+            );
+            m.id = 1;
+            m
+        },
+    ]);
+    let next_id = RwSignal::new(2u64);
 
     let draft = RwSignal::new(String::new());
     let drawer_open = RwSignal::new(false);
@@ -352,6 +406,32 @@ pub fn ChatView() -> impl IntoView {
     });
     on_cleanup(move || esc_handle.remove());
 
+    // Sending (fix pass 12): appends the draft as the user's own
+    // message at frame level and clears the composer; the mic returns
+    // and the send button disappears with the text. Sending to the
+    // backend is function phase, not done here.
+    let list_ref = NodeRef::<leptos::html::Div>::new();
+    let send_message = move |text: String| {
+        let text = text.trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        let id = next_id.get();
+        next_id.set(id + 1);
+        let mut message = ChatMessage::user(&text);
+        message.id = id;
+        messages.update(|list| list.push(message));
+        draft.set(String::new());
+    };
+    Effect::new(move |_| {
+        // Track the list so this re-runs on every send and keeps the
+        // newest message in view.
+        let _ = messages.get();
+        if let Some(el) = list_ref.get() {
+            el.set_scroll_top(el.scroll_height());
+        }
+    });
+
     view! {
         <div class="mews-chat">
             <ChatHeader
@@ -360,10 +440,10 @@ pub fn ChatView() -> impl IntoView {
                 on_call=Callback::new(move |_| call_open.set(true))
                 on_more=Callback::new(move |_| more_open.set(true))
             />
-            <div class="mews-messages">
+            <div class="mews-messages" node_ref=list_ref>
                 <For
-                    each=move || messages.clone()
-                    key=|message| message.text.clone()
+                    each=move || messages.get()
+                    key=|message| message.id
                     children=move |message: ChatMessage| {
                         let long_press_target = message.text.clone();
                         match message.role {
@@ -404,6 +484,7 @@ pub fn ChatView() -> impl IntoView {
                 draft=draft
                 on_attach=Callback::new(move |_| attach_open.set(true))
                 on_dictate=Callback::new(move |_| dictate_open.set(true))
+                on_send=Callback::new(move |text: String| send_message(text))
             />
             <Show when=move || drawer_open.get()>
                 <div

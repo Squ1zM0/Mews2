@@ -159,7 +159,8 @@ html, body {
 
 .mews-option:active { background: var(--mews-surface); }
 
-/* Composer: dark pill, plus icon left, microphone right. */
+/* Composer: dark pill, plus icon left, microphone right, blue send
+   button that appears while typing (fix pass 12). */
 .mews-composer-wrap {
   padding: 8px 16px calc(12px + env(safe-area-inset-bottom));
 }
@@ -184,6 +185,32 @@ html, body {
   color: var(--mews-text);
   cursor: pointer;
   padding: 4px;
+}
+
+/* Send button: blue circle with a white up arrow, shown only while the
+   composer holds text. It sits at the far right, past the microphone,
+   so the mic scoots left when it appears: the input is flex:1 and gives
+   up exactly the button's width. Small scale/fade entrance so the
+   appearance reads as a pop-in, not a jump. Flat solid style. */
+.mews-composer-send {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 999px;
+  background: var(--mews-accent);
+  color: #ffffff;
+  cursor: pointer;
+  padding: 0;
+  animation: mews-send-in 150ms ease-out;
+}
+
+@keyframes mews-send-in {
+  from { opacity: 0; transform: scale(0.6); }
+  to { opacity: 1; transform: scale(1); }
 }
 
 .mews-composer input {
