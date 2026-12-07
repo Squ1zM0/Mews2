@@ -1,0 +1,947 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>Live Voice Chat</title>
+<style>
+  :root{
+    --bg:#f4f5f1;
+    --bg2:#eceee8;
+    --panel:#ffffff;
+    --panel2:#f7f8f4;
+    --ink:#12140f;
+    --ink2:#3d4238;
+    --muted:#6b7163;
+    --line:#dde0d4;
+    --line2:#cdd2bf;
+    --accent:#5a8f00;
+    --accent-bright:#76b900;
+    --accent-ink:#ffffff;
+    --accent-soft:#eaf3d6;
+    --danger:#b42318;
+    --danger-soft:#fdecea;
+    --warn-bg:#fff7e0;
+    --warn-line:#e8cf7a;
+    --warn-ink:#5c4a00;
+    --shadow:0 10px 30px rgba(18,20,15,.08), 0 2px 8px rgba(18,20,15,.06);
+    --radius:18px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0e100c;
+      --bg2:#12140f;
+      --panel:#171a14;
+      --panel2:#1c2018;
+      --ink:#eef1e6;
+      --ink2:#c9cec0;
+      --muted:#9aa18f;
+      --line:#2a2f24;
+      --line2:#39402f;
+      --accent:#8fd41a;
+      --accent-bright:#a6e635;
+      --accent-ink:#12140f;
+      --accent-soft:#26331a;
+      --danger:#ff8a7a;
+      --danger-soft:#3a1d19;
+      --warn-bg:#2e2812;
+      --warn-line:#6b5c1e;
+      --warn-ink:#f3dd8a;
+      --shadow:0 10px 30px rgba(0,0,0,.35), 0 2px 8px rgba(0,0,0,.3);
+    }
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background:var(--bg);
+    color:var(--ink);
+    -webkit-font-smoothing:antialiased;
+    line-height:1.5;
+  }
+  button, [role="button"], select, summary, input:not([type="checkbox"],[type="radio"]){min-height:2.75rem}
+  button{font:inherit;cursor:pointer}
+  select, input[type="text"]{font:inherit}
+  .wrap{max-width:1180px;margin:0 auto;padding:20px 16px 40px}
+  @media (min-width:760px){.wrap{padding:28px 24px 56px}}
+
+  /* Intro */
+  .intro{max-width:760px}
+  .intro h1{font-family:system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;font-size:clamp(28px,4.5vw,42px);line-height:1.08;letter-spacing:-.02em;margin:6px 0 10px;font-weight:800}
+  .intro p{margin:0;color:var(--ink2);font-size:16.5px;max-width:62ch}
+  .intro p strong{color:var(--ink)}
+  .mono{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace}
+  .kicker{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);font-weight:600}
+
+  /* Layout */
+  .layout{display:grid;grid-template-columns:1fr;gap:16px;margin-top:22px}
+  @media (min-width:960px){.layout{grid-template-columns:420px 1fr;align-items:start}}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+  .stage{padding:22px 20px 20px;position:sticky;top:16px}
+  @media (max-width:959px){.stage{position:static}}
+
+  /* Status row */
+  .statusrow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  .pill{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line2);background:var(--panel2);border-radius:999px;padding:7px 12px;font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:12.5px;font-weight:600;letter-spacing:.02em}
+  .pill .dot{width:9px;height:9px;border-radius:50%;background:var(--muted);flex:none}
+  .pill[data-state="listening"] .dot{background:var(--accent-bright);box-shadow:0 0 0 4px var(--accent-soft)}
+  .pill[data-state="speaking"] .dot{background:#e8930c;box-shadow:0 0 0 4px rgba(232,147,12,.18)}
+  .pill[data-state="thinking"] .dot{background:#2f7fd0;box-shadow:0 0 0 4px rgba(47,127,208,.16)}
+  .pill[data-state="error"] .dot{background:var(--danger)}
+  .timer{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:13px;color:var(--muted)}
+
+  /* Orb */
+  .orbwrap{display:flex;flex-direction:column;align-items:center;padding:26px 0 6px}
+  .orb-stage{position:relative;width:196px;height:196px;display:grid;place-items:center}
+  .orb-ring{position:absolute;inset:0;border-radius:50%;border:1.5px solid var(--line2);transition:transform .08s linear, border-color .2s, opacity .2s}
+  .orb-ring.r2{inset:16px;opacity:.65}
+  .orb-ring.r3{inset:32px;opacity:.4}
+  .orb{
+    width:104px;height:104px;border-radius:50%;
+    background:radial-gradient(circle at 32% 28%, #c8f169 0%, var(--accent-bright) 42%, #4c7a00 100%);
+    display:grid;place-items:center;color:#10130a;
+    box-shadow:0 14px 34px rgba(118,185,0,.35), inset 0 -10px 22px rgba(0,0,0,.18), inset 0 8px 16px rgba(255,255,255,.35);
+    transition:transform .07s linear;
+    will-change:transform;
+  }
+  .orb svg{width:44px;height:44px}
+  .orb.idle{background:radial-gradient(circle at 32% 28%, #e6e9df 0%, #c3c9b6 45%, #8f9782 100%);box-shadow:0 10px 24px rgba(18,20,15,.14), inset 0 -8px 18px rgba(0,0,0,.12), inset 0 6px 12px rgba(255,255,255,.4);color:#39402f}
+  @media (prefers-color-scheme: dark){
+    .orb.idle{background:radial-gradient(circle at 32% 28%, #3a4033 0%, #2b3025 48%, #1b1f17 100%);color:#aeb69d;box-shadow:0 10px 24px rgba(0,0,0,.4), inset 0 -8px 18px rgba(0,0,0,.35), inset 0 6px 12px rgba(255,255,255,.06)}
+  }
+  .orb.speaking{background:radial-gradient(circle at 32% 28%, #ffd9a0 0%, #f5a623 45%, #b96f00 100%);box-shadow:0 14px 34px rgba(245,166,35,.35), inset 0 -10px 22px rgba(0,0,0,.18), inset 0 8px 16px rgba(255,255,255,.35)}
+  .statusline{margin-top:16px;text-align:center;font-weight:600;font-size:17px;min-height:26px}
+  .subline{text-align:center;color:var(--muted);font-size:13.5px;min-height:20px;max-width:34ch}
+
+  /* Waveform + level */
+  .wavebox{margin-top:18px;border:1px solid var(--line);background:var(--panel2);border-radius:12px;padding:10px 12px}
+  canvas#wave{width:100%;height:64px;display:block}
+  .levelrow{display:flex;align-items:center;gap:10px;margin-top:10px}
+  .levelrow label{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);flex:none}
+  .leveltrack{flex:1;height:10px;border-radius:999px;background:var(--bg2);border:1px solid var(--line);overflow:hidden}
+  .levelfill{height:100%;width:0%;background:linear-gradient(90deg, var(--accent-bright), #f5a623 78%, #e5484d 96%);transition:width .06s linear;border-radius:999px}
+  .levelval{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:12px;color:var(--muted);width:44px;text-align:right;flex:none}
+
+  /* Live caption */
+  .caption{margin-top:14px;border:1px dashed var(--line2);border-radius:12px;padding:10px 12px;min-height:48px;background:var(--panel)}
+  .caption .caplabel{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:2px}
+  .caption .captext{font-size:15.5px}
+  .caption .captext:empty::after{content:"What you say will appear here as you talk…";color:var(--muted);font-size:14px}
+
+  /* Controls */
+  .controls{margin-top:18px;display:grid;gap:10px}
+  .micbtn{
+    width:100%;border:none;border-radius:14px;padding:16px 18px;
+    background:var(--accent-bright);color:#12140f;
+    font-weight:700;font-size:17px;display:flex;align-items:center;justify-content:center;gap:10px;
+    box-shadow:0 8px 20px rgba(118,185,0,.28);
+  }
+  .micbtn:hover{filter:brightness(1.04)}
+  .micbtn:active{transform:translateY(1px)}
+  .micbtn.on{background:#e5484d;color:#fff;box-shadow:0 8px 20px rgba(229,72,77,.3)}
+  .micbtn svg{width:22px;height:22px;flex:none}
+  .micbtn:disabled{opacity:.55;cursor:not-allowed}
+  .btnrow{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .btn{
+    border:1px solid var(--line2);background:var(--panel);color:var(--ink);
+    border-radius:12px;padding:11px 12px;font-weight:600;font-size:14.5px;
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;
+  }
+  .btn:hover{background:var(--panel2)}
+  .btn[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--ink)}
+  .btn svg{width:17px;height:17px;flex:none}
+
+  .seg{display:flex;border:1px solid var(--line2);border-radius:12px;overflow:hidden}
+  .seg button{flex:1;border:none;background:var(--panel);color:var(--ink2);font-weight:600;font-size:14px;padding:11px 8px;min-height:48px}
+  .seg button + button{border-left:1px solid var(--line2)}
+  .seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+  .seglabel{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:6px;display:block}
+
+  .hint{font-size:13px;color:var(--muted);text-align:center;margin:2px 0 0}
+
+  /* Settings */
+  .settings{margin-top:16px;border-top:1px solid var(--line);padding-top:16px;display:grid;gap:12px}
+  .field label{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:6px}
+  .field select{width:100%;border:1px solid var(--line2);background:var(--panel);color:var(--ink);border-radius:10px;padding:10px 12px;min-height:46px}
+  .field input[type="range"]{width:100%;accent-color:var(--accent-bright);min-height:36px}
+  .rangeval{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:12px;color:var(--muted)}
+  .micmeta{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:10px;padding:9px 11px;background:var(--panel2);word-break:break-word}
+
+  /* Transcript */
+  .transcript-panel{display:flex;flex-direction:column;overflow:hidden}
+  .t-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 18px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .t-head h2{font-family:system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;font-size:18px;margin:0;font-weight:700}
+  .t-actions{display:flex;gap:8px;flex-wrap:wrap}
+  .smallbtn{border:1px solid var(--line2);background:var(--panel);color:var(--ink);border-radius:10px;padding:8px 12px;font-weight:600;font-size:13.5px;min-height:40px;display:inline-flex;align-items:center;gap:7px}
+  .smallbtn:hover{background:var(--panel2)}
+  .smallbtn svg{width:15px;height:15px}
+  .log{padding:16px 18px;display:flex;flex-direction:column;gap:12px;min-height:320px;max-height:62vh;overflow-y:auto}
+  @media (max-width:959px){.log{max-height:none}}
+  .empty{border:1.5px dashed var(--line2);border-radius:12px;padding:22px 18px;text-align:center;color:var(--muted)}
+  .empty strong{color:var(--ink2);display:block;font-size:15.5px;margin-bottom:4px}
+  .empty p{margin:0;font-size:14px}
+  .msg{display:flex;gap:10px;max-width:92%}
+  .msg .avatar{width:32px;height:32px;border-radius:50%;flex:none;display:grid;place-items:center;font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:11px;font-weight:700}
+  .msg.user{align-self:flex-end;flex-direction:row-reverse}
+  .msg.user .avatar{background:var(--ink);color:var(--bg)}
+  .msg.bot .avatar{background:var(--accent-soft);color:var(--accent);border:1px solid var(--line2)}
+  .bubble{border-radius:14px;padding:10px 13px;font-size:15px}
+  .msg.user .bubble{background:var(--ink);color:var(--bg);border-bottom-right-radius:4px}
+  .msg.bot .bubble{background:var(--panel2);border:1px solid var(--line);border-bottom-left-radius:4px}
+  .bubble .who{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;opacity:.65;display:block;margin-bottom:2px}
+  .bubble time{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:11px;opacity:.55;display:block;margin-top:4px}
+
+  /* Type instead */
+  .composer{border-top:1px solid var(--line);padding:14px 18px 16px;background:var(--panel)}
+  .composer form{display:flex;gap:10px}
+  .composer input[type="text"]{flex:1;border:1px solid var(--line2);border-radius:12px;padding:12px 14px;background:var(--panel);color:var(--ink);min-height:50px;min-width:0}
+  .composer input[type="text"]:focus{outline:2px solid var(--accent-bright);outline-offset:1px}
+  .sendbtn{border:none;background:var(--ink);color:var(--bg);border-radius:12px;padding:12px 18px;font-weight:700;min-height:50px}
+  .trychips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .chip{border:1px solid var(--line2);background:var(--panel2);color:var(--ink2);border-radius:999px;padding:8px 13px;font-size:13.5px;font-weight:500;min-height:38px}
+  .chip:hover{border-color:var(--accent);color:var(--ink)}
+
+  /* Banners */
+  .banner{border-radius:12px;padding:13px 15px;font-size:14.5px;margin-top:14px;display:none}
+  .banner.show{display:block}
+  .banner.warn{background:var(--warn-bg);border:1px solid var(--warn-line);color:var(--warn-ink)}
+  .banner.err{background:var(--danger-soft);border:1px solid var(--danger);color:var(--danger)}
+  .banner strong{display:block;margin-bottom:2px}
+  .banner p{margin:0}
+
+  /* Below sections */
+  .below{margin-top:16px;display:grid;gap:16px}
+  @media (min-width:960px){.below{grid-template-columns:1fr 1fr}}
+  .info{padding:20px}
+  .info h2{font-family:system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;font-size:19px;margin:0 0 6px;font-weight:700}
+  .info > p{margin:0 0 14px;color:var(--ink2);font-size:14.5px}
+  .steps{display:grid;gap:0}
+  .step{display:flex;gap:13px;padding:12px 0;border-top:1px solid var(--line)}
+  .step:first-child{border-top:none;padding-top:2px}
+  .stepnum{width:30px;height:30px;border-radius:50%;background:var(--accent-soft);border:1px solid var(--line2);color:var(--accent);font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-weight:700;font-size:13px;display:grid;place-items:center;flex:none;margin-top:2px}
+  .step h3{margin:0 0 2px;font-size:15px}
+  .step p{margin:0;color:var(--ink2);font-size:14px}
+  .step .tag{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:11px;color:var(--muted)}
+  .checklist{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+  .checklist li{display:flex;gap:10px;font-size:14.5px;color:var(--ink2)}
+  .checklist li b{color:var(--ink)}
+  .checklist svg{width:18px;height:18px;flex:none;margin-top:2px;color:var(--accent)}
+  .footnote{margin-top:18px;color:var(--muted);font-size:13px;max-width:70ch}
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  @media (prefers-reduced-motion: reduce){
+    .orb, .orb-ring, .levelfill{transition:none !important}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="intro">
+    <div class="kicker">Try it now · Microphone in, voice out</div>
+    <h1>Talk to it. It talks back.</h1>
+    <p>Tap <strong>Start talking</strong>, allow the microphone, and just speak. This page listens with your browser's speech recognition, shows your words live, answers out loud, and keeps a transcript — the same loop Mews2 voice chat will use, with no install and no key, just your browser, so you can feel how it works.</p>
+  </div>
+
+  <div class="banner warn" id="noSrBanner" role="alert">
+    <strong>Speech recognition isn't available in this browser</strong>
+    <p>Your mic level and waveform below will still work, and you can type in the box under the transcript to hear replies spoken back. For full talk-to-it mode, open this page in Chrome or Edge on desktop/Android, or the latest Safari. Nothing is wrong with your mic — this browser just doesn't offer the live transcription API.</p>
+  </div>
+  <div class="banner err" id="errBanner" role="alert">
+    <strong id="errTitle">Microphone problem</strong>
+    <p id="errText"></p>
+  </div>
+
+  <div class="layout">
+    <!-- ============ STAGE ============ -->
+    <section class="panel stage" aria-label="Voice controls">
+      <div class="statusrow">
+        <span class="pill" id="statusPill" data-state="idle"><span class="dot"></span><span id="statusText">Idle — mic off</span></span>
+        <span class="timer" id="timer" aria-label="Session timer">00:00</span>
+      </div>
+
+      <div class="orbwrap">
+        <div class="orb-stage" aria-hidden="true">
+          <div class="orb-ring" id="ring1"></div>
+          <div class="orb-ring r2" id="ring2"></div>
+          <div class="orb-ring r3" id="ring3"></div>
+          <div class="orb idle" id="orb">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3.5"/></svg>
+          </div>
+        </div>
+        <div class="statusline" id="statusLine">Ready when you are</div>
+        <div class="subline" id="subLine">Level &amp; waveform stay on this device; transcription is done by your browser's speech service.</div>
+      </div>
+
+      <div class="wavebox">
+        <canvas id="wave" width="640" height="128" aria-label="Live microphone waveform"></canvas>
+        <div class="levelrow">
+          <label for="levelFill">Mic level</label>
+          <div class="leveltrack"><div class="levelfill" id="levelFill"></div></div>
+          <span class="levelval" id="levelVal">— dB</span>
+        </div>
+      </div>
+
+      <div class="caption" aria-live="polite">
+        <span class="caplabel">Live caption — what it hears</span>
+        <span class="captext" id="capText"></span>
+      </div>
+
+      <div class="controls">
+        <button class="micbtn" id="micBtn" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3.5"/></svg>
+          <span id="micBtnLabel">Start talking</span>
+        </button>
+
+        <div>
+          <span class="seglabel" id="modeLabel">Listening mode</span>
+          <div class="seg" role="group" aria-labelledby="modeLabel">
+            <button type="button" id="modeHandsFree" aria-pressed="true">Hands-free</button>
+            <button type="button" id="modePtt" aria-pressed="false">Push to talk</button>
+          </div>
+        </div>
+
+        <button class="btn" id="pttBtn" type="button" style="display:none">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
+          Hold to talk
+        </button>
+
+        <div class="btnrow">
+          <button class="btn" id="speakToggle" type="button" aria-pressed="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6.5 9H3v6h3.5L11 19V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>
+            Voice replies on
+          </button>
+          <button class="btn" id="interruptBtn" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+            Stop speaking
+          </button>
+        </div>
+        <p class="hint" id="modeHint">Hands-free: it keeps listening and answers after each pause. Works best with headphones — otherwise it may hear its own voice.</p>
+      </div>
+
+      <div class="settings">
+        <div class="field">
+          <label for="micSelect">Microphone</label>
+          <select id="micSelect"><option value="">Default microphone</option></select>
+        </div>
+        <div class="field">
+          <label for="voiceSelect">Reply voice</label>
+          <select id="voiceSelect"><option value="">Browser default voice</option></select>
+        </div>
+        <div class="field">
+          <label for="rateRange">Speaking speed <span class="rangeval" id="rateVal">1.0×</span></label>
+          <input type="range" id="rateRange" min="0.7" max="1.4" step="0.05" value="1">
+        </div>
+        <div class="micmeta" id="micMeta">Mic not started yet. Device, sample rate and track settings will show here once it's live — handy for checking the right mic is picked up.</div>
+      </div>
+    </section>
+
+    <!-- ============ TRANSCRIPT ============ -->
+    <section class="panel transcript-panel" aria-label="Conversation transcript">
+      <div class="t-head">
+        <h2>Conversation</h2>
+        <div class="t-actions">
+          <button class="smallbtn" id="downloadBtn" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 21h16"/></svg>
+            Download transcript
+          </button>
+          <button class="smallbtn" id="clearBtn" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/></svg>
+            Clear
+          </button>
+        </div>
+      </div>
+
+      <div class="log" id="log" aria-live="polite">
+        <div class="empty" id="emptyState">
+          <strong>Nothing here yet</strong>
+          <p>Start talking on the left, or tap one of the prompts below the typing box to hear how a reply sounds.</p>
+        </div>
+      </div>
+
+      <div class="composer">
+        <form id="typeForm">
+          <label class="sr-only" for="typeInput">Type a message instead of speaking</label>
+          <input type="text" id="typeInput" placeholder="…or type here and press Send — it'll still answer out loud" autocomplete="off">
+          <button class="sendbtn" type="submit">Send</button>
+        </form>
+        <div class="trychips" aria-label="Try saying">
+          <button class="chip" type="button" data-say="Hello, can you hear me?">“Hello, can you hear me?”</button>
+          <button class="chip" type="button" data-say="How does voice chat work?">“How does voice chat work?”</button>
+          <button class="chip" type="button" data-say="What time is it?">“What time is it?”</button>
+          <button class="chip" type="button" data-say="Tell me something interesting">“Tell me something interesting”</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ============ BELOW ============ -->
+  <div class="below">
+    <section class="panel info" aria-label="How this maps to Mews2">
+      <h2>How this maps to Mews2</h2>
+      <p>You're using your browser's built-in speech tools right now so there's nothing to install and no key needed. The production version swaps each stage for the free NVIDIA stack on your existing key — same loop, better ears and voice:</p>
+      <div class="steps">
+        <div class="step">
+          <div class="stepnum">1</div>
+          <div>
+            <h3>Hearing <span class="tag">— here: browser speech recognition</span></h3>
+            <p>In Mews2: <b>Nemotron 3 Voicechat</b> (free endpoint, takes audio in) or Parakeet streaming ASR turns your speech into text.</p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="stepnum">2</div>
+          <div>
+            <h3>Thinking <span class="tag">— here: a small on-page demo script</span></h3>
+            <p>In Mews2: <b>Nemotron 3.5 Lightning</b> on the free tier reads the transcript and writes the reply — the replies here are scripted locally, so treat them as a feel for the flow, not real answers.</p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="stepnum">3</div>
+          <div>
+            <h3>Speaking <span class="tag">— here: browser text-to-speech</span></h3>
+            <p>In Mews2: <b>Magpie TTS</b> (free endpoint) voices the reply. All three stages share the same 40 requests/minute free-tier pool.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel info" aria-label="Getting a clean take">
+      <h2>Getting a clean take</h2>
+      <p>A few things that make or break a first try:</p>
+      <ul class="checklist">
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Use headphones in hands-free mode.</b> Without them the mic can hear the reply voice and transcribe itself.</span></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Watch the level meter.</b> Talking normally should push it into the green-yellow. Flat line = wrong mic selected; change it in the Microphone dropdown.</span></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Pause to send.</b> In hands-free mode it answers when you stop talking for a beat. Push to talk gives you exact control instead.</span></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>You can interrupt.</b> Hit “Stop speaking” any time to cut a reply off, or just start a new message.</span></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Permission is per-open.</b> The browser asks for the mic each time this page needs it. If you blocked it, re-allow microphone access in the browser's site settings and tap Start again.</span></li>
+      </ul>
+    </section>
+  </div>
+
+  <p class="footnote">How your voice is handled here: this page never records or stores audio, and the mic stream is only analysed on-device for the level meter and waveform. Live transcription is performed by your browser’s speech-recognition service, which in browsers like Chrome may send audio to the browser vendor’s servers for processing — check your browser’s privacy policy if that matters to you. Replies are generated by a small script on the page and spoken with your browser’s voice. The transcript lives only in this tab — download it before closing if you want to keep it.</p>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  // ---------- Elements ----------
+  var $ = function(id){ return document.getElementById(id); };
+  var micBtn = $("micBtn"), micBtnLabel = $("micBtnLabel");
+  var statusPill = $("statusPill"), statusText = $("statusText");
+  var statusLine = $("statusLine"), subLine = $("subLine");
+  var timerEl = $("timer");
+  var orb = $("orb"), ring1 = $("ring1"), ring2 = $("ring2"), ring3 = $("ring3");
+  var wave = $("wave"), wctx = wave.getContext("2d");
+  var levelFill = $("levelFill"), levelVal = $("levelVal");
+  var capText = $("capText");
+  var log = $("log"), emptyState = $("emptyState");
+  var speakToggle = $("speakToggle"), interruptBtn = $("interruptBtn");
+  var modeHF = $("modeHandsFree"), modePTT = $("modePtt"), pttBtn = $("pttBtn"), modeHint = $("modeHint");
+  var micSelect = $("micSelect"), voiceSelect = $("voiceSelect");
+  var rateRange = $("rateRange"), rateVal = $("rateVal");
+  var micMeta = $("micMeta");
+  var errBanner = $("errBanner"), errTitle = $("errTitle"), errText = $("errText");
+  var noSrBanner = $("noSrBanner");
+
+  // ---------- State ----------
+  var micOn = false;
+  var stream = null, audioCtx = null, analyser = null, sourceNode = null;
+  var rafId = null;
+  var mode = "handsfree"; // or "ptt"
+  var speakReplies = true;
+  var speaking = false;
+  var recog = null, recogActive = false, recogWanted = false;
+  var sessionStart = null, timerInt = null;
+  var turnCount = 0;
+  var lastHeard = "";
+  var pttHeld = false;
+
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  if (!SR) { noSrBanner.classList.add("show"); }
+
+  // ---------- Helpers ----------
+  function nowTime(){
+    var d = new Date();
+    return d.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
+  }
+  function setStatus(state, pillText, line, sub){
+    statusPill.setAttribute("data-state", state);
+    statusText.textContent = pillText;
+    if (line) statusLine.textContent = line;
+    if (sub !== undefined) subLine.textContent = sub;
+    orb.classList.toggle("idle", state === "idle" || state === "error");
+    orb.classList.toggle("speaking", state === "speaking");
+  }
+  function showError(title, text){
+    errTitle.textContent = title;
+    errText.textContent = text;
+    errBanner.classList.add("show");
+  }
+  function hideError(){ errBanner.classList.remove("show"); }
+
+  function addMsg(who, text){
+    if (emptyState) { emptyState.remove(); emptyState = null; }
+    var row = document.createElement("div");
+    row.className = "msg " + (who === "user" ? "user" : "bot");
+    var av = document.createElement("div");
+    av.className = "avatar";
+    av.textContent = who === "user" ? "YOU" : "VC";
+    av.setAttribute("aria-hidden","true");
+    var bub = document.createElement("div");
+    bub.className = "bubble";
+    var w = document.createElement("span");
+    w.className = "who";
+    w.textContent = who === "user" ? "You" : "Voice chat demo";
+    var body = document.createElement("span");
+    body.textContent = text;
+    var t = document.createElement("time");
+    t.textContent = nowTime();
+    bub.appendChild(w); bub.appendChild(body); bub.appendChild(t);
+    row.appendChild(av); row.appendChild(bub);
+    log.appendChild(row);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  // ---------- Demo brain (local, scripted) ----------
+  var facts = [
+    "Sound travels at about 343 metres per second in air — so there's a tiny delay between the reply leaving a speaker across the room and reaching you, and your brain just edits it out.",
+    "The human voice can produce roughly a hundred distinct sounds, but English only uses about 44 of them.",
+    "Your voice is as unique as a fingerprint — the shape of your vocal tract gives it a pattern systems can recognise.",
+    "The first computer speech synthesis that sang was an IBM 704 in 1961 — it performed Daisy Bell, which is why HAL sings it in 2001: A Space Odyssey."
+  ];
+  var factIdx = 0;
+  function brain(raw){
+    var s = " " + raw.toLowerCase().trim() + " ";
+    turnCount++;
+    if (/\b(hello|hi|hey)\b/.test(s) && s.length < 40) return "Hello! I can hear you loud and clear. The loop works — you talk, I listen, I answer out loud. Ask me how voice chat works, or just keep talking.";
+    if (s.indexOf("can you hear") !== -1) return "Yes, I can hear you. Your words showed up in the live caption and in the transcript. That's the speech recognition stage doing its job.";
+    if (s.indexOf("your name") !== -1) return "I'm the demo voice on this page — a small script running locally in your browser. In Mews2 I'd be Nemotron doing the thinking, with Magpie giving me a voice.";
+    if (s.indexOf("how does") !== -1 && (s.indexOf("voice") !== -1 || s.indexOf("work") !== -1 || s.indexOf("this") !== -1)) return "Three stages. First, speech recognition turns your voice into text — that's the live caption. Second, a language model reads the text and writes a reply. Third, text-to-speech reads the reply out loud. Here the ears and voice are your browser's built-in speech tools; in Mews2 they'd be NVIDIA's free models.";
+    if (s.indexOf("time") !== -1 && (s.indexOf("what") !== -1 || s.indexOf("tell") !== -1)) return "It's " + new Date().toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) + " right now, your local time.";
+    if (s.indexOf("date") !== -1 || s.indexOf("today") !== -1 && s.indexOf("what") !== -1) return "Today is " + new Date().toLocaleDateString([], {weekday:"long", month:"long", day:"numeric", year:"numeric"}) + ".";
+    if (s.indexOf("joke") !== -1) return "Why did the microphone go to the doctor? It had a bad case of feedback. I'll be here all week — mostly because I live in this tab.";
+    if (s.indexOf("interesting") !== -1 || s.indexOf("fact") !== -1){ var f = facts[factIdx % facts.length]; factIdx++; return f; }
+    if (s.indexOf("thank") !== -1) return "You're welcome. Anything else you want to test — try interrupting me mid-sentence with the Stop speaking button.";
+    if (s.indexOf("bye") !== -1 || s.indexOf("goodbye") !== -1) return "Goodbye for now. Tap Stop when you're done and the mic turns fully off. The transcript stays in this tab until you close it.";
+    if (s.indexOf("weather") !== -1) return "I can't check the weather from this page — I'm a local demo with no internet lookup. In the full Mews2 setup, that's exactly the kind of thing the model stage would go and fetch.";
+    if (s.indexOf("test") !== -1) return "Test received. Mic's live, transcription's running, and this reply proves the speaker works too. All three stages check out.";
+    if (s.trim().endsWith("?")) {
+      var qs = [
+        "Good question. This demo script can't really answer that one — but notice the flow: your question was transcribed, and this reply is being spoken back. A real model in the middle is the only missing piece.",
+        "I heard the question — it landed in the transcript. My scripted brain doesn't know the answer, but in Mews2 this is where Nemotron Lightning would take over and actually answer it."
+      ];
+      return qs[turnCount % qs.length];
+    }
+    var acks = [
+      "Got it — I heard: \u201C" + raw.trim() + "\u201D. That's transcribed and logged. Keep going, or ask me how voice chat works.",
+      "Heard you: \u201C" + raw.trim() + "\u201D. In the full version a model would respond to the meaning, not just echo it — but the listening and speaking you're testing right now are the real thing.",
+      "That came through cleanly: \u201C" + raw.trim() + "\u201D. Notice there's no typing lag — that's the whole appeal of talking over typing."
+    ];
+    return acks[turnCount % acks.length];
+  }
+
+  // ---------- Speech synthesis ----------
+  function loadVoices(){
+    if (!("speechSynthesis" in window)) return;
+    var voices = window.speechSynthesis.getVoices();
+    var current = voiceSelect.value;
+    voiceSelect.innerHTML = '<option value="">Browser default voice</option>';
+    voices.forEach(function(v, i){
+      var o = document.createElement("option");
+      o.value = String(i);
+      o.textContent = v.name + " (" + v.lang + ")" + (v.default ? " — default" : "");
+      voiceSelect.appendChild(o);
+    });
+    if (current) voiceSelect.value = current;
+  }
+  if ("speechSynthesis" in window) {
+    loadVoices();
+    window.speechSynthesis.onvoiceschanged = loadVoices;
+  }
+
+  function speak(text){
+    if (!speakReplies || !("speechSynthesis" in window)) {
+      finishSpeaking();
+      return;
+    }
+    window.speechSynthesis.cancel();
+    var u = new SpeechSynthesisUtterance(text);
+    u.rate = parseFloat(rateRange.value) || 1;
+    var idx = voiceSelect.value;
+    if (idx !== "") {
+      var voices = window.speechSynthesis.getVoices();
+      if (voices[parseInt(idx,10)]) u.voice = voices[parseInt(idx,10)];
+    }
+    speaking = true;
+    setStatus("speaking", "Speaking", "Answering out loud…", "Tap “Stop speaking” to interrupt.");
+    pauseRecognition();
+    u.onend = finishSpeaking;
+    u.onerror = finishSpeaking;
+    window.speechSynthesis.speak(u);
+  }
+  function finishSpeaking(){
+    if (!speaking && !micOn) return;
+    speaking = false;
+    if (micOn) {
+      setStatus("listening", mode === "ptt" ? "Mic on — hold to talk" : "Listening", mode === "ptt" ? "Mic is live" : "Listening… go ahead", mode === "ptt" ? "Hold the button (or keep it simple: switch to Hands-free)." : "Speak, then pause — I'll answer.");
+      resumeRecognition();
+    } else {
+      setStatus("idle", "Idle — mic off", "Ready when you are", "Level & waveform stay on this device; transcription is done by your browser’s speech service.");
+    }
+  }
+  interruptBtn.addEventListener("click", function(){
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    finishSpeaking();
+  });
+  speakToggle.addEventListener("click", function(){
+    speakReplies = !speakReplies;
+    speakToggle.setAttribute("aria-pressed", String(speakReplies));
+    speakToggle.lastChild.textContent = speakReplies ? " Voice replies on" : " Voice replies off";
+    if (!speakReplies && "speechSynthesis" in window) { window.speechSynthesis.cancel(); finishSpeaking(); }
+  });
+  rateRange.addEventListener("input", function(){ rateVal.textContent = Number(rateRange.value).toFixed(2).replace(/0$/,"") + "×"; });
+
+  // ---------- Handle a completed utterance ----------
+  function handleUserText(text){
+    var clean = text.trim();
+    if (!clean) return;
+    lastHeard = clean;
+    addMsg("user", clean);
+    capText.textContent = "";
+    setStatus("thinking", "Thinking", "Got it — thinking…", "");
+    setTimeout(function(){
+      var reply = brain(clean);
+      addMsg("bot", reply);
+      speak(reply);
+    }, 450);
+  }
+
+  // ---------- Speech recognition ----------
+  function buildRecognition(){
+    if (!SR) return null;
+    var r = new SR();
+    r.lang = "en-US";
+    r.interimResults = true;
+    r.continuous = true;
+    r.maxAlternatives = 1;
+    r.onresult = function(ev){
+      var interim = "", finalText = "";
+      for (var i = ev.resultIndex; i < ev.results.length; i++) {
+        var res = ev.results[i];
+        if (res.isFinal) finalText += res[0].transcript;
+        else interim += res[0].transcript;
+      }
+      if (interim) capText.textContent = interim;
+      if (finalText) handleUserText(finalText);
+    };
+    r.onerror = function(ev){
+      if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+        showError("Speech recognition was blocked", "The mic works, but this browser blocked the transcription service. Check the site permissions for microphone access, or use Chrome/Edge for full voice mode. Typing below still works.");
+        setStatus("error", "Transcription blocked", "Mic is on, transcription blocked", "Typing below still works, and replies will still be spoken.");
+      } else if (ev.error === "no-speech" || ev.error === "aborted") {
+        // benign — onend restart handles it
+      } else if (ev.error === "network") {
+        subLine.textContent = "Transcription hiccup (network) — still listening, try again.";
+      }
+    };
+    r.onend = function(){
+      recogActive = false;
+      if (recogWanted && micOn && !speaking) {
+        try { r.start(); recogActive = true; } catch(e) {}
+      }
+    };
+    return r;
+  }
+  function startRecognition(){
+    if (!SR || !micOn) return;
+    if (!recog) recog = buildRecognition();
+    recogWanted = true;
+    if (!recogActive && !speaking) {
+      try { recog.start(); recogActive = true; } catch(e) {}
+    }
+  }
+  function pauseRecognition(){
+    if (recog && recogActive) { try { recog.stop(); } catch(e) {} }
+  }
+  function resumeRecognition(){
+    if (!SR || !micOn || speaking) return;
+    recogWanted = true;
+    if (recog && !recogActive) { try { recog.start(); recogActive = true; } catch(e) {} }
+  }
+  function stopRecognition(){
+    recogWanted = false;
+    if (recog && recogActive) { try { recog.stop(); } catch(e) {} }
+    recogActive = false;
+  }
+
+  // ---------- Mic + analyser ----------
+  function drawIdleWave(){
+    var w = wave.width, h = wave.height;
+    wctx.clearRect(0,0,w,h);
+    var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    wctx.strokeStyle = dark ? "#39402f" : "#cdd2bf";
+    wctx.lineWidth = 2;
+    wctx.beginPath();
+    wctx.moveTo(0, h/2); wctx.lineTo(w, h/2);
+    wctx.stroke();
+  }
+  drawIdleWave();
+
+  function startMeter(){
+    var buffer = new Uint8Array(analyser.fftSize);
+    var freq = new Uint8Array(analyser.frequencyBinCount);
+    function frame(){
+      if (!analyser) return;
+      analyser.getByteTimeDomainData(buffer);
+      // waveform
+      var w = wave.width, h = wave.height;
+      var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+      wctx.clearRect(0,0,w,h);
+      wctx.strokeStyle = dark ? "#2a2f24" : "#dde0d4";
+      wctx.lineWidth = 1;
+      wctx.beginPath(); wctx.moveTo(0,h/2); wctx.lineTo(w,h/2); wctx.stroke();
+      wctx.strokeStyle = speaking ? "#f5a623" : "#76b900";
+      wctx.lineWidth = 3;
+      wctx.lineJoin = "round";
+      wctx.beginPath();
+      var step = Math.ceil(buffer.length / w);
+      for (var x = 0; x < w; x++) {
+        var v = buffer[Math.min(x*step, buffer.length-1)] / 128 - 1;
+        var y = h/2 + v * (h/2 - 6);
+        if (x === 0) wctx.moveTo(x,y); else wctx.lineTo(x,y);
+      }
+      wctx.stroke();
+      // level (RMS -> dB-ish)
+      analyser.getByteFrequencyData(freq);
+      var sum = 0;
+      for (var i = 0; i < buffer.length; i++) { var d = (buffer[i]-128)/128; sum += d*d; }
+      var rms = Math.sqrt(sum / buffer.length);
+      var pct = Math.min(100, Math.round(rms * 260));
+      levelFill.style.width = pct + "%";
+      if (rms > 0.001) {
+        var db = Math.round(20 * Math.log10(rms));
+        levelVal.textContent = db + " dB";
+      } else levelVal.textContent = "— dB";
+      // orb pulse
+      var scale = 1 + Math.min(0.28, rms * 1.5);
+      orb.style.transform = "scale(" + scale.toFixed(3) + ")";
+      ring1.style.transform = "scale(" + (1 + Math.min(0.16, rms*0.85)).toFixed(3) + ")";
+      ring2.style.transform = "scale(" + (1 + Math.min(0.10, rms*0.5)).toFixed(3) + ")";
+      ring3.style.transform = "scale(" + (1 + Math.min(0.06, rms*0.3)).toFixed(3) + ")";
+      rafId = requestAnimationFrame(frame);
+    }
+    frame();
+  }
+
+  function startTimer(){
+    sessionStart = Date.now();
+    timerEl.textContent = "00:00";
+    timerInt = setInterval(function(){
+      var s = Math.floor((Date.now() - sessionStart)/1000);
+      var m = Math.floor(s/60), ss = s % 60;
+      timerEl.textContent = (m<10?"0":"")+m + ":" + (ss<10?"0":"")+ss;
+    }, 500);
+  }
+  function stopTimer(){ if (timerInt) clearInterval(timerInt); timerInt = null; }
+
+  function refreshMicList(){
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+    navigator.mediaDevices.enumerateDevices().then(function(devs){
+      var current = micSelect.value;
+      micSelect.innerHTML = '<option value="">Default microphone</option>';
+      var n = 0;
+      devs.forEach(function(d){
+        if (d.kind === "audioinput") {
+          n++;
+          var o = document.createElement("option");
+          o.value = d.deviceId;
+          o.textContent = d.label || ("Microphone " + n);
+          micSelect.appendChild(o);
+        }
+      });
+      if (current) micSelect.value = current;
+    }).catch(function(){});
+  }
+
+  function startMic(){
+    hideError();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showError("This browser can't open a microphone here", "getUserMedia isn't available — usually because the page isn't on a secure (https) connection or the browser is too old. Try Chrome, Edge, or Safari over https.");
+      return;
+    }
+    var constraints = { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
+    if (micSelect.value) constraints.audio.deviceId = { exact: micSelect.value };
+    micBtn.disabled = true;
+    micBtnLabel.textContent = "Asking for the mic…";
+    navigator.mediaDevices.getUserMedia(constraints).then(function(s){
+      stream = s;
+      micOn = true;
+      micBtn.disabled = false;
+      micBtn.classList.add("on");
+      micBtnLabel.textContent = "Stop — turn mic off";
+      try {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 2048;
+        sourceNode = audioCtx.createMediaStreamSource(stream);
+        sourceNode.connect(analyser);
+        startMeter();
+      } catch(e) { /* meter is decorative; chat still works */ }
+      var track = stream.getAudioTracks()[0];
+      var st = track ? track.getSettings() : {};
+      micMeta.textContent = "Live: " + (track ? track.label : "microphone") +
+        (st.sampleRate ? " · " + st.sampleRate + " Hz" : "") +
+        (st.channelCount ? " · " + st.channelCount + " ch" : "") +
+        " · echo cancellation " + (st.echoCancellation ? "on" : "off") +
+        " · noise suppression " + (st.noiseSuppression ? "on" : "off") + ".";
+      refreshMicList();
+      startTimer();
+      setStatus("listening",
+        mode === "ptt" ? "Mic on — hold to talk" : "Listening",
+        mode === "ptt" ? "Mic is live" : "Listening… go ahead",
+        mode === "ptt" ? "Hold the button below while you speak." : (SR ? "Speak, then pause — I'll answer." : "Transcription isn't available in this browser — type below instead."));
+      if (mode === "handsfree") startRecognition();
+      if (turnCount === 0 && !log.querySelector(".msg")) {
+        addMsg("bot", "Mic's live. Say hello, ask me how voice chat works, or tap one of the prompt chips under the typing box. I'm a local demo script, so my answers are canned — the listening and speaking are the real test.");
+        speak("Mic's live. Say hello, or ask me how voice chat works.");
+      }
+    }).catch(function(err){
+      micBtn.disabled = false;
+      micBtnLabel.textContent = "Start talking";
+      setStatus("error", "Mic blocked", "Couldn't open the microphone", "");
+      if (err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")) {
+        showError("Microphone permission was denied", "The browser blocked the mic for this page. Allow microphone access in the browser's site settings (usually the lock/tune icon by the address bar), then tap Start talking again. Nothing was recorded.");
+      } else if (err && (err.name === "NotFoundError" || err.name === "OverconstrainedError")) {
+        showError("No microphone found", "No audio input device was available, or the selected mic is unplugged. Check a mic is connected, pick “Default microphone” in the dropdown, and try again.");
+      } else {
+        showError("Microphone problem", "The mic couldn't be opened (" + (err && err.name ? err.name : "unknown error") + "). Close other apps using the mic and try again.");
+      }
+    });
+  }
+
+  function stopMic(){
+    stopRecognition();
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    speaking = false;
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = null;
+    if (sourceNode) { try { sourceNode.disconnect(); } catch(e) {} sourceNode = null; }
+    if (audioCtx) { try { audioCtx.close(); } catch(e) {} audioCtx = null; }
+    analyser = null;
+    if (stream) { stream.getTracks().forEach(function(t){ t.stop(); }); stream = null; }
+    micOn = false;
+    micBtn.classList.remove("on");
+    micBtnLabel.textContent = "Start talking";
+    orb.style.transform = "scale(1)";
+    ring1.style.transform = ring2.style.transform = ring3.style.transform = "scale(1)";
+    levelFill.style.width = "0%";
+    levelVal.textContent = "— dB";
+    capText.textContent = "";
+    micMeta.textContent = "Mic is off. Nothing is being captured.";
+    stopTimer();
+    drawIdleWave();
+    setStatus("idle", "Idle — mic off", "Ready when you are", "Level & waveform stay on this device; transcription is done by your browser’s speech service.");
+  }
+
+  micBtn.addEventListener("click", function(){ micOn ? stopMic() : startMic(); });
+  micSelect.addEventListener("change", function(){ if (micOn) { stopMic(); startMic(); } });
+
+  // ---------- Modes ----------
+  function setMode(m){
+    mode = m;
+    modeHF.setAttribute("aria-pressed", String(m === "handsfree"));
+    modePTT.setAttribute("aria-pressed", String(m === "ptt"));
+    pttBtn.style.display = m === "ptt" ? "" : "none";
+    modeHint.textContent = m === "ptt"
+      ? "Push to talk: hold the button (or hold Space) while you speak, release to send. The mic stays open for the level meter, but it only transcribes while you hold."
+      : "Hands-free: it keeps listening and answers after each pause. Works best with headphones — otherwise it may hear its own voice.";
+    if (!micOn) return;
+    if (m === "handsfree") { setStatus("listening","Listening","Listening… go ahead","Speak, then pause — I'll answer."); startRecognition(); }
+    else { stopRecognition(); setStatus("listening","Mic on — hold to talk","Mic is live","Hold the button below while you speak."); }
+  }
+  modeHF.addEventListener("click", function(){ setMode("handsfree"); });
+  modePTT.addEventListener("click", function(){ setMode("ptt"); });
+
+  function pttDown(e){
+    if (e) e.preventDefault();
+    if (!micOn || pttHeld || mode !== "ptt") return;
+    pttHeld = true;
+    pttBtn.setAttribute("aria-pressed","true");
+    pttBtn.lastChild.textContent = " Listening… release to send";
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    speaking = false;
+    setStatus("listening","Listening","Listening… release to send","");
+    startRecognition();
+  }
+  function pttUp(){
+    if (!pttHeld) return;
+    pttHeld = false;
+    pttBtn.setAttribute("aria-pressed","false");
+    pttBtn.lastChild.textContent = " Hold to talk";
+    stopRecognition();
+    if (micOn) setStatus("listening","Mic on — hold to talk","Mic is live","Hold the button below while you speak.");
+  }
+  pttBtn.addEventListener("pointerdown", pttDown);
+  window.addEventListener("pointerup", pttUp);
+  pttBtn.addEventListener("pointerleave", pttUp);
+  document.addEventListener("keydown", function(e){
+    if (e.code === "Space" && mode === "ptt" && micOn && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") { e.preventDefault(); pttDown(e); }
+  });
+  document.addEventListener("keyup", function(e){
+    if (e.code === "Space" && mode === "ptt") pttUp();
+  });
+
+  // ---------- Typing + chips ----------
+  $("typeForm").addEventListener("submit", function(e){
+    e.preventDefault();
+    var v = $("typeInput").value;
+    $("typeInput").value = "";
+    if (v.trim()) handleUserText(v);
+  });
+  document.querySelectorAll(".chip").forEach(function(ch){
+    ch.addEventListener("click", function(){ handleUserText(ch.getAttribute("data-say")); });
+  });
+
+  // ---------- Transcript actions ----------
+  $("clearBtn").addEventListener("click", function(){
+    log.innerHTML = "";
+    turnCount = 0;
+    var d = document.createElement("div");
+    d.className = "empty"; d.id = "emptyState";
+    d.innerHTML = "<strong>Transcript cleared</strong><p>Start talking again whenever you're ready.</p>";
+    log.appendChild(d);
+    emptyState = d;
+  });
+  $("downloadBtn").addEventListener("click", function(){
+    var lines = ["Live Voice Chat — transcript", "Downloaded " + new Date().toLocaleString(), ""];
+    log.querySelectorAll(".msg").forEach(function(m){
+      var who = m.classList.contains("user") ? "You" : "Voice chat demo";
+      var bub = m.querySelector(".bubble");
+      var txt = bub ? bub.textContent.replace(/\s+/g," ").trim() : "";
+      lines.push(who + ": " + txt);
+    });
+    if (lines.length <= 3) lines.push("(no messages yet)");
+    var blob = new Blob([lines.join("\n")], {type:"text/plain"});
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "voice-chat-transcript.txt";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 400);
+  });
+
+  refreshMicList();
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+    navigator.mediaDevices.addEventListener("devicechange", refreshMicList);
+  }
+  window.addEventListener("beforeunload", function(){
+    if (stream) stream.getTracks().forEach(function(t){ t.stop(); });
+  });
+})();
+</script>
+</body>
+</html>
