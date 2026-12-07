@@ -168,6 +168,10 @@
   .ttsdot[data-state="starting"]{background:#2f7fd0;box-shadow:0 0 0 4px rgba(47,127,208,.16)}
   .ttsdot[data-state="error"]{background:var(--danger);box-shadow:0 0 0 4px var(--danger-soft)}
   .ttsbar{margin-top:8px}
+  .field input[type="text"]{width:100%;border:1px solid var(--line2);background:var(--panel);color:var(--ink);border-radius:10px;padding:10px 12px;min-height:46px}
+  .fieldnote{font-size:13px;color:var(--muted);margin:6px 0 0}
+  .fieldnote a{color:var(--accent)}
+  .codeblock{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:12px;line-height:1.7;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:8px;white-space:pre-wrap;word-break:break-word;color:var(--ink2)}
 
   /* Transcript */
   .transcript-panel{display:flex;flex-direction:column;overflow:hidden}
@@ -250,7 +254,7 @@
   <div class="intro">
     <div class="kicker">Try it now · Microphone in, voice out</div>
     <h1>Talk to it. It talks back.</h1>
-    <p>Tap the <strong>big microphone button</strong> in the middle of the panel, allow the microphone, and just speak. This page listens with your browser's speech recognition, shows your words live, answers out loud, and keeps a transcript — the same loop Mews2 voice chat will use, with no install and no key, just your browser, so you can feel how it works.</p>
+    <p>Tap the <strong>big microphone button</strong> in the middle of the panel, allow the microphone, and just speak. This page listens with your browser's speech recognition, shows your words live, and keeps a transcript. Replies are spoken by <strong>Kokoro-82M</strong>, the open-source speech model, in <strong>am_michael</strong> — a calm, warm American male voice at a relaxed 0.9× — running entirely inside this page: no server, no key, $0 forever (Apache 2.0). The first reply downloads the model once (about 92 MB) and your browser caches it after that. If Kokoro can't load on a device, your browser's built-in voice stands in, so you can feel how the loop works either way.</p>
   </div>
 
   <div class="banner warn" id="noSrBanner" role="alert">
@@ -332,7 +336,24 @@
           <select id="micSelect"><option value="">Default microphone</option></select>
         </div>
         <div class="field">
-          <label for="voiceSelect">Reply voice</label>
+          <label for="kokoroVoice">Speaking voice — Kokoro-82M, in the browser</label>
+          <select id="kokoroVoice">
+            <option value="am_michael" selected>am_michael — American male, calm &amp; warm</option>
+            <option value="am_fenrir">am_fenrir — American male, deep</option>
+            <option value="am_adam">am_adam — American male</option>
+            <option value="am_eric">am_eric — American male</option>
+            <option value="am_liam">am_liam — American male</option>
+            <option value="am_onyx">am_onyx — American male</option>
+            <option value="am_puck">am_puck — American male</option>
+            <option value="af_heart">af_heart — American female</option>
+            <option value="af_bella">af_bella — American female</option>
+            <option value="bf_emma">bf_emma — British female</option>
+            <option value="bm_george">bm_george — British male</option>
+          </select>
+          <p class="fieldnote">Replies are spoken by <b>Kokoro-82M</b> via <span class="mono">kokoro-js</span>, running entirely in this page — WASM with the q8 model forced (never WebGPU, which reloads the page on iOS Safari). $0 forever, Apache 2.0, no server, no key. The first reply downloads the model once (about 92 MB) and your browser caches it; the monitor under the test button shows the download and always says which voice you actually heard. If Kokoro can't load on a device, the browser voice further down speaks instead. Model: <a href="https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX" target="_blank" rel="noopener">Kokoro-82M on Hugging Face</a>.</p>
+        </div>
+        <div class="field">
+          <label for="voiceSelect">Fallback voice (browser — only if Kokoro can't load)</label>
           <select id="voiceSelect"><option value="">Browser default voice</option></select>
         </div>
         <div class="field">
@@ -341,12 +362,12 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6.5 9H3v6h3.5L11 19V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>
             Test the reply voice
           </button>
-          <div class="ttsmon"><span class="ttsdot" id="ttsDot" data-state="idle"></span><span id="ttsState">Not tested yet — tap the test button and listen. This monitor follows the browser's own playback state, so it shows whether a reply actually started playing.</span></div>
+          <div class="ttsmon"><span class="ttsdot" id="ttsDot" data-state="idle"></span><span id="ttsState">Not tested yet — tap the test button and listen. This monitor shows which voice answered — Kokoro-82M or the browser fallback — and whether the audio actually started playing.</span></div>
           <div class="leveltrack ttsbar" aria-hidden="true"><div class="levelfill" id="ttsBar"></div></div>
         </div>
         <div class="field">
-          <label for="rateRange">Speaking speed <span class="rangeval" id="rateVal">1.0×</span></label>
-          <input type="range" id="rateRange" min="0.7" max="1.4" step="0.05" value="1">
+          <label for="rateRange">Speaking speed <span class="rangeval" id="rateVal">0.9×</span></label>
+          <input type="range" id="rateRange" min="0.7" max="1.4" step="0.05" value="0.9">
         </div>
         <div class="micmeta" id="micMeta">Mic not started yet. Device, sample rate and track settings will show here once it's live — handy for checking the right mic is picked up.</div>
       </div>
@@ -395,7 +416,7 @@
   <div class="below">
     <section class="panel info" aria-label="How this maps to Mews2">
       <h2>How this maps to Mews2</h2>
-      <p>You're using your browser's built-in speech tools right now so there's nothing to install and no key needed. The production version swaps each stage for the free NVIDIA stack on your existing key — same loop, better ears and voice:</p>
+      <p>The ears here are your browser's built-in speech tools — nothing to install and no key needed — and the voice is Kokoro-82M running in the page itself. The production version swaps the hearing and thinking stages for the free NVIDIA stack on your existing key — same loop, better ears:</p>
       <div class="steps">
         <div class="step">
           <div class="stepnum">1</div>
@@ -414,8 +435,8 @@
         <div class="step">
           <div class="stepnum">3</div>
           <div>
-            <h3>Speaking <span class="tag">— here: browser text-to-speech</span></h3>
-            <p>In Mews2: <b>Magpie TTS</b> (free endpoint) voices the reply. All three stages share the same 40 requests/minute free-tier pool.</p>
+            <h3>Speaking <span class="tag">— here: Kokoro-82M</span></h3>
+            <p><b>Kokoro-82M</b>, the open-source speech model, voices the reply as am_michael, a calm, warm male voice at 0.9× — it runs in the browser via kokoro-js (WASM, q8), so there is no server and no key, and your browser's voice is only a stand-in if the model can't load. In Mews2 the same Kokoro voice does the speaking.</p>
           </div>
         </div>
       </div>
@@ -434,7 +455,7 @@
     </section>
   </div>
 
-  <p class="footnote">How your voice is handled here: this page never records or stores audio, and the mic stream is only analysed on-device for the level meter and waveform. Live transcription is performed by your browser’s speech-recognition service, which in browsers like Chrome may send audio to the browser vendor’s servers for processing — check your browser’s privacy policy if that matters to you. Replies are generated by a small script on the page and spoken with your browser’s voice. The transcript lives only in this tab — download it before closing if you want to keep it.</p>
+  <p class="footnote">How your voice is handled here: this page never records or stores audio, and the mic stream is only analysed on-device for the level meter and waveform. Live transcription is performed by your browser’s speech-recognition service, which in browsers like Chrome may send audio to the browser vendor’s servers for processing — check your browser’s privacy policy if that matters to you. Replies are generated by a small script on the page and spoken by Kokoro-82M running inside the page itself — the reply text never leaves your device to be turned into speech; the only download is the model itself, fetched once from the Hugging Face CDN and cached by your browser — or by your browser's built-in voice if Kokoro can't load. The transcript lives only in this tab — download it before closing if you want to keep it.</p>
 </div>
 
 <script>
@@ -456,6 +477,7 @@
   var speakToggle = $("speakToggle"), interruptBtn = $("interruptBtn");
   var modeHF = $("modeHandsFree"), modePTT = $("modePtt"), pttBtn = $("pttBtn"), modeHint = $("modeHint");
   var micSelect = $("micSelect"), voiceSelect = $("voiceSelect");
+  var kokoroVoice = $("kokoroVoice");
   var rateRange = $("rateRange"), rateVal = $("rateVal");
   var micMeta = $("micMeta");
   var errBanner = $("errBanner"), errTitle = $("errTitle"), errText = $("errText");
@@ -558,8 +580,8 @@
     turnCount++;
     if (/\b(hello|hi|hey)\b/.test(s) && s.length < 40) return "Hello! I can hear you loud and clear. The loop works — you talk, I listen, I answer out loud. Ask me how voice chat works, or just keep talking.";
     if (s.indexOf("can you hear") !== -1) return "Yes, I can hear you. Your words showed up in the live caption and in the transcript. That's the speech recognition stage doing its job.";
-    if (s.indexOf("your name") !== -1) return "I'm the demo voice on this page — a small script running locally in your browser. In Mews2 I'd be Nemotron doing the thinking, with Magpie giving me a voice.";
-    if (s.indexOf("how does") !== -1 && (s.indexOf("voice") !== -1 || s.indexOf("work") !== -1 || s.indexOf("this") !== -1)) return "Three stages. First, speech recognition turns your voice into text — that's the live caption. Second, a language model reads the text and writes a reply. Third, text-to-speech reads the reply out loud. Here the ears and voice are your browser's built-in speech tools; in Mews2 they'd be NVIDIA's free models.";
+    if (s.indexOf("your name") !== -1) return "I'm the demo voice on this page — a small script running locally in your browser. In Mews2 I'd be Nemotron doing the thinking, with Kokoro giving me a voice.";
+    if (s.indexOf("how does") !== -1 && (s.indexOf("voice") !== -1 || s.indexOf("work") !== -1 || s.indexOf("this") !== -1)) return "Three stages. First, speech recognition turns your voice into text — that's the live caption. Second, a language model reads the text and writes a reply. Third, text-to-speech reads the reply out loud. Here the voice is Kokoro-82M, the open-source model, running right in this page — your browser's voice only stands in if the model can't load. In Mews2, Nemotron would do the listening and thinking.";
     if (s.indexOf("time") !== -1 && (s.indexOf("what") !== -1 || s.indexOf("tell") !== -1)) return "It's " + new Date().toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) + " right now, your local time.";
     if (s.indexOf("date") !== -1 || s.indexOf("today") !== -1 && s.indexOf("what") !== -1) return "Today is " + new Date().toLocaleDateString([], {weekday:"long", month:"long", day:"numeric", year:"numeric"}) + ".";
     if (s.indexOf("joke") !== -1) return "Why did the microphone go to the doctor? It had a bad case of feedback. I'll be here all week — mostly because I live in this tab.";
@@ -642,15 +664,183 @@
   }
   function stopTts(){
     if (ttsWatchdog) { clearTimeout(ttsWatchdog); ttsWatchdog = null; }
+    stopKokoro();
     stopTtsMonitorBar();
     if (tts) { try { tts.cancel(); } catch(e) {} }
   }
 
-  function speak(text, force){
-    if ((!speakReplies && !force) || !tts) {
+  // ---------- Kokoro-82M (open-source, runs in this page) ----------
+  // Kokoro-82M via kokoro-js: the whole model runs in the browser on
+  // ONNX Runtime Web. Device is FORCED to "wasm" and dtype to "q8" —
+  // never let it auto-select WebGPU: on iOS Safari the WebGPU path
+  // makes the page reload. Voice comes from the dropdown (am_michael
+  // by default), speed from the slider (0.9x default). The model
+  // (~92 MB) downloads once from the Hugging Face CDN on first use and
+  // is cached by the browser after that. $0 forever, Apache 2.0,
+  // no server, no key.
+  var KOKORO_LIB = "https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js";
+  var KOKORO_MODEL = "onnx-community/Kokoro-82M-v1.0-ONNX";
+  var playCtx = null, playGain = null, playAnalyser = null;
+  var playSources = [], playGen = 0;
+  var kokoroTTS = null, kokoroLoading = null;
+  function ensurePlayCtx(){
+    if (playCtx) { if (playCtx.state === "suspended") { try { playCtx.resume(); } catch(e) {} } return playCtx; }
+    try {
+      playCtx = new (window.AudioContext || window.webkitAudioContext)();
+      playGain = playCtx.createGain();
+      playAnalyser = playCtx.createAnalyser();
+      playAnalyser.fftSize = 256;
+      playGain.connect(playAnalyser);
+      playAnalyser.connect(playCtx.destination);
+      if (playCtx.state === "suspended") playCtx.resume();
+    } catch(e) { playCtx = null; }
+    return playCtx;
+  }
+  function stopKokoro(){
+    playGen++;
+    playSources.forEach(function(s){ try { s.onended = null; s.stop(); } catch(e) {} });
+    playSources = [];
+  }
+  function startOutputMonitor(){
+    // Drives the monitor bar from the actual Kokoro output signal.
+    stopTtsMonitorBar();
+    if (!playAnalyser) return;
+    var data = new Uint8Array(playAnalyser.fftSize);
+    ttsMonInt = setInterval(function(){
+      if (!playAnalyser) { stopTtsMonitorBar(); return; }
+      playAnalyser.getByteTimeDomainData(data);
+      var sum = 0;
+      for (var i = 0; i < data.length; i++) { var d = (data[i]-128)/128; sum += d*d; }
+      var rms = Math.sqrt(sum / data.length);
+      ttsBar.style.width = Math.min(100, Math.round(rms * 340)) + "%";
+    }, 90);
+  }
+  function loadKokoro(){
+    if (kokoroTTS) return Promise.resolve(kokoroTTS);
+    if (kokoroLoading) return kokoroLoading;
+    ttsMonitor("starting", "Loading Kokoro-82M in this page (WASM, q8) — the first run downloads the model once, about 92 MB; your browser caches it after that…");
+    kokoroLoading = import(KOKORO_LIB).then(function(mod){
+      return mod.KokoroTTS.from_pretrained(KOKORO_MODEL, {
+        dtype: "q8",
+        device: "wasm",
+        progress_callback: function(p){
+          if (p && p.status === "progress" && typeof p.progress === "number" && isFinite(p.progress)) {
+            ttsMonitor("starting", "Downloading the Kokoro-82M model — " + Math.round(p.progress) + "% (one-time, about 92 MB; cached after this).");
+          } else if (p && p.status === "ready") {
+            ttsMonitor("starting", "Kokoro-82M model ready — generating the reply…");
+          }
+        }
+      });
+    }).then(function(tts){
+      kokoroTTS = tts;
+      kokoroLoading = null;
+      return tts;
+    }).catch(function(err){
+      kokoroLoading = null;
+      throw err;
+    });
+    return kokoroLoading;
+  }
+  function speakKokoro(text, onFallback){
+    if (!ensurePlayCtx()) { onFallback(); return; }
+    var gen = ++playGen;
+    speaking = true;
+    setStatus("speaking", "Speaking", "Answering out loud…", "Tap “Stop speaking” to interrupt.");
+    pauseRecognition();
+    var started = false, streamDone = false, finished = false;
+    var nextTime = 0, lastSrc = null;
+    var watchdog = setTimeout(function(){
+      if (gen !== playGen || started) return;
+      // Model still not speaking after 3 minutes (very slow first
+      // download): let the browser voice take this reply — Kokoro
+      // keeps loading in the background for the next one.
+      stopKokoro();
+      ttsMonitor("error", "Kokoro is taking a long time to get going — the browser voice is speaking this reply instead. Kokoro keeps loading in the background; watch this monitor and try the test button again shortly.");
+      onFallback();
+    }, 180000);
+    function finishPlayback(){
+      if (finished || gen !== playGen) return;
+      finished = true;
+      clearTimeout(watchdog);
+      stopTtsMonitorBar();
+      ttsMonitor("idle", "Playback finished (Kokoro-82M, " + kokoroVoice.value + ").");
       finishSpeaking();
-      return;
     }
+    function schedule(samples, rate){
+      var buf = playCtx.createBuffer(1, samples.length, rate || 24000);
+      buf.copyToChannel(samples, 0);
+      var src = playCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(playGain);
+      if (!nextTime || nextTime < playCtx.currentTime) nextTime = playCtx.currentTime + 0.05;
+      src.start(nextTime);
+      nextTime += buf.duration;
+      playSources.push(src);
+      lastSrc = src;
+      src.onended = function(){
+        var i = playSources.indexOf(src);
+        if (i !== -1) playSources.splice(i, 1);
+        // Only the final source of a fully generated reply ends the turn —
+        // a mid-stream source can finish while the next chunk is still
+        // being generated on a slow device.
+        if (src === lastSrc && streamDone) finishPlayback();
+      };
+    }
+    loadKokoro().then(function(tts){
+      if (gen !== playGen) return null;
+      ttsMonitor("starting", "Kokoro-82M is generating the reply in " + kokoroVoice.value + "…");
+      var speed = parseFloat(rateRange.value) || 0.9;
+      var stream = tts.stream(text, { voice: kokoroVoice.value, speed: speed });
+      // Pull chunks one at a time (no for-await) so a stopped or
+      // superseded generation unwinds cleanly between chunks.
+      function pull(){
+        return stream.next().then(function(res){
+          if (gen !== playGen) { if (stream.return) { try { stream.return(); } catch(e) {} } return; }
+          if (res.done) return;
+          var a = res.value && res.value.audio;
+          if (a && a.audio && a.audio.length) {
+            schedule(a.audio, a.sampling_rate || 24000);
+            if (!started) {
+              started = true;
+              clearTimeout(watchdog);
+              ttsMonitor("playing", "Playing — Kokoro-82M is speaking in " + kokoroVoice.value + " at " + speed.toFixed(2).replace(/0$/, "") + "×, generated right in this page.");
+              startOutputMonitor();
+            }
+          }
+          return pull();
+        });
+      }
+      return pull();
+    }).then(function(){
+      if (gen !== playGen) return;
+      streamDone = true;
+      clearTimeout(watchdog);
+      if (!started) {
+        // Model loaded but produced no audio at all.
+        stopKokoro();
+        ttsMonitor("error", "Kokoro-82M produced no audio for that reply. The browser voice is speaking it instead.");
+        onFallback();
+      } else if (playSources.length === 0) {
+        finishPlayback();
+      }
+    }).catch(function(err){
+      if (gen !== playGen) return; // stopped or superseded on purpose
+      clearTimeout(watchdog);
+      stopKokoro();
+      ttsMonitor("error", "Kokoro-82M couldn't run in this browser (" + (err && err.message ? err.message : "load error") + "). It needs a network connection for the one-time model download — the browser voice is speaking this reply instead.");
+      onFallback();
+    });
+  }
+
+  function speak(text, force){
+    if (!speakReplies && !force) { finishSpeaking(); return; }
+    stopTts();
+    // Kokoro-82M is the speaking voice. If it can't load or run on
+    // this device, the browser voice speaks the reply instead — never silence.
+    speakKokoro(text, function(){ speakBrowser(text); });
+  }
+  function speakBrowser(text){
+    if (!tts) { finishSpeaking(); return; }
     var wasActive = false;
     try { wasActive = tts.speaking || tts.pending; } catch(e) {}
     if (wasActive) { try { tts.cancel(); } catch(e) {} }
@@ -674,7 +864,7 @@
     ttsUtterStarted = false;
     setStatus("speaking", "Speaking", "Answering out loud…", "Tap “Stop speaking” to interrupt.");
     pauseRecognition();
-    ttsMonitor("starting", "Starting playback…");
+    ttsMonitor("starting", "Starting playback (browser fallback voice)…");
     if (ttsWatchdog) clearTimeout(ttsWatchdog);
     ttsWatchdog = setTimeout(function(){
       ttsWatchdog = null;
@@ -688,7 +878,7 @@
     u.onstart = function(){
       ttsUtterStarted = true;
       if (ttsWatchdog) { clearTimeout(ttsWatchdog); ttsWatchdog = null; }
-      ttsMonitor("playing", "Playing — the browser reports the reply audio is coming out now.");
+      ttsMonitor("playing", "Playing — the browser fallback voice is speaking this reply. Kokoro-82M is the main voice and answers whenever it can load.");
       startTtsMonitor();
     };
     u.onend = function(){
@@ -732,7 +922,8 @@
   rateRange.addEventListener("input", function(){ rateVal.textContent = Number(rateRange.value).toFixed(2).replace(/0$/,"") + "×"; });
   ttsTestBtn.addEventListener("click", function(){
     unlockTTS();
-    speak("This is your reply voice. If you can hear me, voice playback is working.", true);
+    ensurePlayCtx();
+    speak("This is Michael — the Kokoro voice, calm and warm. If you can hear me clearly, Kokoro playback is working.", true);
   });
 
   // ---------- Handle a completed utterance ----------
@@ -1002,8 +1193,15 @@
     // The tap is a user gesture: prime speech synthesis here so spoken
     // replies later in the session are allowed to make sound on iOS.
     unlockTTS();
+    ensurePlayCtx();
     if (tts) { try { tts.resume(); } catch(e) {} }
-    micOn ? stopMic() : startMic();
+    if (micOn) { stopMic(); }
+    else {
+      // Start the one-time Kokoro model download now, in the background,
+      // so it's ready by the time the first reply needs speaking.
+      loadKokoro().catch(function(){});
+      startMic();
+    }
   });
   micSelect.addEventListener("change", function(){ if (micOn) { stopMic(); startMic(); } });
 
