@@ -211,6 +211,9 @@
   .banner.err{background:var(--danger-soft);border:1px solid var(--danger);color:var(--danger)}
   .banner strong{display:block;margin-bottom:2px}
   .banner p{margin:0}
+  .banner.safari{background:var(--accent-soft);border:1.5px solid var(--accent);color:var(--ink);margin:0 0 16px}
+  .safaribtn{display:inline-flex;align-items:center;gap:8px;margin-top:10px;background:var(--ink);color:var(--bg);text-decoration:none;font-weight:700;font-size:14.5px;padding:11px 16px;border-radius:10px;min-height:44px}
+  .safaribtn:hover{filter:brightness(1.12)}
 
   /* Below sections */
   .below{margin-top:16px;display:grid;gap:16px}
@@ -239,6 +242,12 @@
 <body>
 <div class="wrap">
 
+  <div class="banner safari" id="safariBanner" role="alert">
+    <strong>Open this page in Safari to use your voice</strong>
+    <p>It looks like this page is open inside another app's built-in browser. In there, the microphone and speech recognition are blocked or unreliable — tapping Start talking may do nothing at all. Voice works properly in Safari: open this same page there and the mic prompt will appear as expected.</p>
+    <a class="safaribtn" id="safariLink" href="#">Open this page in Safari</a>
+  </div>
+
   <div class="intro">
     <div class="kicker">Try it now · Microphone in, voice out</div>
     <h1>Talk to it. It talks back.</h1>
@@ -252,6 +261,7 @@
   <div class="banner err" id="errBanner" role="alert">
     <strong id="errTitle">Microphone problem</strong>
     <p id="errText"></p>
+    <a class="safaribtn" id="errSafariLink" href="#" style="display:none">Open this page in Safari</a>
   </div>
 
   <div class="layout">
@@ -445,6 +455,7 @@
   var micMeta = $("micMeta");
   var errBanner = $("errBanner"), errTitle = $("errTitle"), errText = $("errText");
   var noSrBanner = $("noSrBanner");
+  var safariBanner = $("safariBanner"), safariLink = $("safariLink"), errSafariLink = $("errSafariLink");
 
   // ---------- State ----------
   var micOn = false;
@@ -460,7 +471,30 @@
   var pttHeld = false;
 
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
-  if (!SR) { noSrBanner.classList.add("show"); }
+
+  // ---------- Platform detection ----------
+  var UA = navigator.userAgent || "";
+  var IS_IOS = /iP(hone|ad|od)/.test(UA) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  // In-app browsers (a WKWebView inside Muse, Instagram, Facebook, …) block
+  // or silently swallow mic and speech-recognition requests. Heuristics:
+  // known in-app UA tokens, the Android WebView marker, an iOS UA with no
+  // real-browser token, or no SpeechRecognition on iOS (Safari has shipped it
+  // since iOS 14.1; most embedded WebViews don't expose it).
+  var IN_APP = (function(){
+    if (/\b(FBAN|FBAV|FB_IAB|Instagram|Twitter|Line\/|MicroMessenger|Snapchat|TikTok|musical_ly)\b/.test(UA)) return true;
+    if (/;\s*wv\)/.test(UA)) return true;
+    if (IS_IOS) {
+      var realBrowser = /Safari/.test(UA) || /CriOS|FxiOS|EdgiOS|OPiOS/.test(UA);
+      return !realBrowser || !SR;
+    }
+    return false;
+  })();
+
+  var pageUrl = window.location.href;
+  safariLink.href = pageUrl;
+  errSafariLink.href = pageUrl;
+  if (IN_APP) safariBanner.classList.add("show");
+  if (!SR && !IN_APP) { noSrBanner.classList.add("show"); }
 
   // ---------- Helpers ----------
   function nowTime(){
@@ -475,10 +509,11 @@
     orb.classList.toggle("idle", state === "idle" || state === "error");
     orb.classList.toggle("speaking", state === "speaking");
   }
-  function showError(title, text){
+  function showError(title, text, safari){
     errTitle.textContent = title;
     errText.textContent = text;
     errBanner.classList.add("show");
+    errSafariLink.style.display = safari ? "inline-flex" : "none";
   }
   function hideError(){ errBanner.classList.remove("show"); }
 
@@ -625,7 +660,10 @@
     var r = new SR();
     r.lang = "en-US";
     r.interimResults = true;
-    r.continuous = true;
+    // iOS Safari: continuous recognition keeps the mic open but never returns
+    // final results. Use single-shot there — the existing onend handler
+    // restarts recognition after each final result instead.
+    r.continuous = !IS_IOS;
     r.maxAlternatives = 1;
     r.onresult = function(ev){
       var interim = "", finalText = "";
@@ -776,7 +814,18 @@
     if (micSelect.value) constraints.audio.deviceId = { exact: micSelect.value };
     micBtn.disabled = true;
     micBtnLabel.textContent = "Asking for the mic…";
-    navigator.mediaDevices.getUserMedia(constraints).then(function(s){
+    setStatus("thinking", "Asking for the mic…", "Waiting for the browser to answer…", "If no permission prompt appears within a few seconds, this browser may be blocking the mic — see the note at the top of the page.");
+    // In an in-app browser / WKWebView, getUserMedia can hang forever: no
+    // prompt, no error, button looks dead. Race it against a 5-second
+    // timeout so the tap always ends in visible feedback.
+    var gumDone = false;
+    var rawGum = navigator.mediaDevices.getUserMedia(constraints);
+    rawGum.then(function(s){ if (gumDone) { s.getTracks().forEach(function(t){ t.stop(); }); } }, function(){});
+    var gumTimeout = new Promise(function(resolve, reject){
+      setTimeout(function(){ reject(new Error("mic-timeout")); }, 5000);
+    });
+    Promise.race([rawGum, gumTimeout]).then(function(s){
+      gumDone = true;
       stream = s;
       micOn = true;
       micBtn.disabled = false;
@@ -810,10 +859,14 @@
         speak("Mic's live. Say hello, or ask me how voice chat works.");
       }
     }).catch(function(err){
+      gumDone = true;
       micBtn.disabled = false;
       micBtnLabel.textContent = "Start talking";
       setStatus("error", "Mic blocked", "Couldn't open the microphone", "");
-      if (err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")) {
+      if (err && err.message === "mic-timeout") {
+        showError("Microphone request timed out", "The browser never answered the mic request — no prompt, no error. That almost always means this page is open inside another app's built-in browser, which blocks or swallows microphone requests. Open this page in Safari and tap Start talking there.", true);
+        safariBanner.classList.add("show");
+      } else if (err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")) {
         showError("Microphone permission was denied", "The browser blocked the mic for this page. Allow microphone access in the browser's site settings (usually the lock/tune icon by the address bar), then tap Start talking again. Nothing was recorded.");
       } else if (err && (err.name === "NotFoundError" || err.name === "OverconstrainedError")) {
         showError("No microphone found", "No audio input device was available, or the selected mic is unplugged. Check a mic is connected, pick “Default microphone” in the dropdown, and try again.");
