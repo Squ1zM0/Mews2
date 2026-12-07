@@ -12,6 +12,10 @@ crate-type = ["cdylib", "rlib"]
 leptos = { version = "0.8", features = ["csr"] }
 wasm-bindgen = "0.2"
 mews2-shared = { path = "../shared" }
+mews2-approval-card = { path = "../approval" }
+# Fix pass 13: web-sys for the clipboard (Copy), file inputs
+# (HtmlInputElement), and element scrolling (scroll_into_view).
+web-sys = { version = "0.3", features = ["Clipboard", "Element", "HtmlElement", "HtmlInputElement", "Navigator", "Window"] }
 
 [features]
 default = []

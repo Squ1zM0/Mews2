@@ -10,6 +10,9 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 leptos = { version = "0.8", features = ["csr"] }
+# Fix pass 13, #27/#40: the shared persisted-toggle store and shared
+# Toggle live in mews2-shared; this crate points its toggles at them.
+mews2-shared = { path = "../../ui-core/shared" }
 
 [profile.release]
 lto = true

@@ -19,13 +19,20 @@ pub const DIVIDER: &str = "#38383a";
 
 /// Top bar of a sub-screen: back chevron in a circle at left, centred
 /// title, optional plus button in a circle at right (c23, c25).
-/// The back chevron navigates to Main via `on_navigate("main")` when
+/// Fix pass 13, #19: the back chevron runs `on_back` when provided.
+/// Callers compute it as "settings-c root via `on_navigate`
+/// (key "settings-top") when the app passes one, else `on_close" —
+/// so the button never falls back to a no-op.
+/// App wiring owed: pass `on_navigate=navigate_settings` to the
+/// settings-c screens so Back lands on the Settings top screen rather
+/// than leaving Settings. #44: the plus button calls `on_plus` when
 /// provided; without it the button is inert, as before.
 #[component]
 pub fn ScreenHeader(
     title: &'static str,
     plus: bool,
-    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+    #[prop(optional)] on_back: Option<Callback<()>>,
+    #[prop(optional)] on_plus: Option<Callback<()>>,
 ) -> impl IntoView {
     view! {
         <div style="display:flex; align-items:center; justify-content:space-between; padding:12px 16px 4px 16px;">
@@ -33,8 +40,8 @@ pub fn ScreenHeader(
                 style="width:44px; height:44px; border-radius:50%; background:#2c2c2e; border:none; display:flex; align-items:center; justify-content:center; font-size:26px; color:#ffffff; cursor:pointer;"
                 aria-label="Back"
                 on:click=move |_| {
-                    if let Some(cb) = on_navigate {
-                        cb.run("main");
+                    if let Some(cb) = on_back {
+                        cb.run(());
                     }
                 }
             >
@@ -42,7 +49,19 @@ pub fn ScreenHeader(
             </button>
             <h1 style="margin:0; font-size:22px; font-weight:700; color:#ffffff; text-align:center;">{title}</h1>
             {if plus {
-                view! { <span style="width:44px; height:44px; border-radius:50%; background:#2c2c2e; display:flex; align-items:center; justify-content:center; font-size:28px; color:#ffffff;">"+"</span> }.into_any()
+                view! {
+                    <button
+                        style="width:44px; height:44px; border-radius:50%; background:#2c2c2e; border:none; display:flex; align-items:center; justify-content:center; font-size:28px; color:#ffffff; cursor:pointer;"
+                        aria-label="Add"
+                        on:click=move |_| {
+                            if let Some(cb) = on_plus {
+                                cb.run(());
+                            }
+                        }
+                    >
+                        "+"
+                    </button>
+                }.into_any()
             } else {
                 view! { <span style="width:44px; height:44px;"></span> }.into_any()
             }}
@@ -62,10 +81,17 @@ pub fn SectionCard(children: Children) -> impl IntoView {
 
 /// A plain list row: primary label, optional grey subtitle below it,
 /// chevron at right. Used by the credentials store (c23).
+/// Fix pass 13, #44: with `on_click` the row is a tappable button;
+/// without it, a plain div as before.
 #[component]
-pub fn Row(label: &'static str, sub: Option<&'static str>, chevron: bool) -> impl IntoView {
-    view! {
-        <div style="display:flex; align-items:center; justify-content:space-between; padding:18px 20px; border-bottom:1px solid #38383a;">
+pub fn Row(
+    label: &'static str,
+    sub: Option<&'static str>,
+    chevron: bool,
+    #[prop(optional)] on_click: Option<Callback<()>>,
+) -> impl IntoView {
+    let inner = view! {
+        <>
             <div>
                 <div style="font-size:19px; color:#ffffff;">{label}</div>
                 {if let Some(s) = sub {
@@ -79,7 +105,25 @@ pub fn Row(label: &'static str, sub: Option<&'static str>, chevron: bool) -> imp
             } else {
                 view! { <span></span> }.into_any()
             }}
-        </div>
+        </>
+    };
+    match on_click {
+        Some(cb) => view! {
+            <button
+                type="button"
+                style="display:flex; align-items:center; justify-content:space-between; width:100%; padding:18px 20px; border:none; border-bottom:1px solid #38383a; background:transparent; cursor:pointer; text-align:left;"
+                on:click=move |_| cb.run(())
+            >
+                {inner}
+            </button>
+        }
+        .into_any(),
+        None => view! {
+            <div style="display:flex; align-items:center; justify-content:space-between; padding:18px 20px; border-bottom:1px solid #38383a;">
+                {inner}
+            </div>
+        }
+        .into_any(),
     }
 }
 
@@ -172,42 +216,63 @@ pub fn IconRow(
 }
 
 /// Blue pill button, full width (Continue on c27).
+/// Fix pass 13, #46: `label` is a plain String now so the Upgrade
+/// footer can show the selected plan, and `on_click` runs on tap.
 #[component]
-pub fn BluePill(label: &'static str) -> impl IntoView {
+pub fn BluePill(
+    #[prop(into)] label: String,
+    #[prop(optional)] on_click: Option<Callback<()>>,
+) -> impl IntoView {
     view! {
-        <button style="width:100%; background:#0a84ff; color:#ffffff; border:none; border-radius:999px; padding:16px 0; font-size:19px; font-weight:600; cursor:pointer;">{label}</button>
+        <button
+            style="width:100%; background:#0a84ff; color:#ffffff; border:none; border-radius:999px; padding:16px 0; font-size:19px; font-weight:600; cursor:pointer;"
+            on:click=move |_| {
+                if let Some(cb) = on_click {
+                    cb.run(());
+                }
+            }
+        >
+            {label}
+        </button>
     }
 }
 
 /// Dark grey pill button, full width (Buy more tokens on c27, Deny style).
 #[component]
-pub fn DarkPill(label: &'static str) -> impl IntoView {
+pub fn DarkPill(
+    #[prop(into)] label: String,
+    #[prop(optional)] on_click: Option<Callback<()>>,
+) -> impl IntoView {
     view! {
-        <button style="width:100%; background:#2c2c2e; color:#ffffff; border:none; border-radius:999px; padding:16px 0; font-size:19px; font-weight:600; cursor:pointer;">{label}</button>
+        <button
+            style="width:100%; background:#2c2c2e; color:#ffffff; border:none; border-radius:999px; padding:16px 0; font-size:19px; font-weight:600; cursor:pointer;"
+            on:click=move |_| {
+                if let Some(cb) = on_click {
+                    cb.run(());
+                }
+            }
+        >
+            {label}
+        </button>
     }
 }
 
-/// iOS-style toggle. `initial` is its starting position; tapping flips it.
-/// The capture state is the initial value (e.g. Allow community devices
-/// starts OFF on c25).
+/// iOS-style toggle. Fix pass 13, #27/#40: this is the shared
+/// `mews2_shared::Toggle`, backed by the shared persisted-toggle
+/// store under `key`, so its state survives leaving the screen. ON is
+/// the capture blue #0064D4 (c16/c21 pixel measurement) at the capture
+/// size 63x28 — the old green #30d158 is gone. (The green dot on the
+/// Devices screen is an "Active" indicator, not a toggle, and stays
+/// green.) `initial` is its starting position when nothing is stored.
 #[component]
-pub fn Toggle(initial: bool) -> impl IntoView {
-    let (on, set_on) = signal(initial);
-    let track = move || {
-        if on.get() {
-            "width:56px; height:34px; border-radius:999px; background:#30d158; border:none; padding:2px; cursor:pointer; display:flex; justify-content:flex-end; align-items:center;"
-        } else {
-            "width:56px; height:34px; border-radius:999px; background:#636366; border:none; padding:2px; cursor:pointer; display:flex; justify-content:flex-start; align-items:center;"
-        }
-    };
+pub fn Toggle(initial: bool, key: &'static str) -> impl IntoView {
+    use mews2_shared::{Toggle as SharedToggle, ToggleStyles};
+    let on = mews2_shared::persisted_bool(key, initial);
     view! {
-        <button
-            style=track
-            on:click=move |_| set_on.update(|v| *v = !*v)
-            aria-label="toggle"
-        >
-            <span style="width:30px; height:30px; border-radius:50%; background:#ffffff; display:block;"></span>
-        </button>
+        <>
+            <ToggleStyles />
+            <SharedToggle on=on />
+        </>
     }
 }
 

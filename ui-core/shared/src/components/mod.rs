@@ -13,4 +13,4 @@ pub use card::Card;
 pub use list_row::ListRow;
 pub use pill::Pill;
 pub use tab_pill::TabPill;
-pub use toggle::Toggle;
+pub use toggle::{Toggle, ToggleStyles};

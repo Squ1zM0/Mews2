@@ -1,9 +1,28 @@
 //! Help & support (c6) and Legal info (c7).
+//!
+//! Fix pass 13, #48 — FLAGGED, deliberately unwired:
+//! - The Meta section (Meta Privacy Policy, Meta Terms of Service,
+//!   Meta's AI Terms of Service) is SKIPPED entirely: decision d17
+//!   ruled the Meta policy rows dropped. No Meta section renders.
+//! - "Mews2 Help Center", "Mews2 Privacy Policy" and "Mews2 Terms of
+//!   Service": no destination exists in the code or the data (no URL
+//!   anywhere in the repo), so nothing is wired. Do NOT invent a URL.
+//!   `ExternalRow` now takes an optional `on_click` so the app can
+//!   wire a real destination later without changing this file.
+//! - "Submit feedback": no destination exists; NOTHING is wired for it.
+//! - "Learn more" (About AI messages): no destination exists; NOTHING
+//!   is wired for it.
+//! - Data controls "Learn more" (report_data.rs) is the same case:
+//!   no destination in code or data, left unwired, flagged here.
+//! The "Shake phone to report an issue" toggle is persisted via the
+//! shared store (see `ToggleRow`).
 
 use crate::components::*;
 use leptos::prelude::*;
 
 /// Capture c6: Help and support.
+/// "Mews2 Help Center" and "Submit feedback" are unwired by the #48
+/// ruling above: no destination exists for either.
 #[component]
 pub fn HelpSupport(
     #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
@@ -26,7 +45,9 @@ pub fn HelpSupport(
     }
 }
 
-/// Capture c7: Legal info.
+/// Capture c7: Legal info. No Meta section (d17: dropped).
+/// "Learn more", "Mews2 Privacy Policy" and "Mews2 Terms of Service"
+/// are unwired by the #48 ruling above: no destination exists.
 #[component]
 pub fn LegalInfo(
     #[prop(optional)] on_navigate: Option<Callback<&'static str>>,

@@ -12,6 +12,10 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 leptos = { version = "0.8", features = ["csr"] }
 wasm-bindgen = "0.2"
+# Fix pass 13, #32: the feed prompt persists in localStorage; the
+# leptos tree does not enable the web-sys Storage feature, so this crate
+# declares it directly.
+web-sys = { version = "0.3", features = ["Window", "Storage"] }
 mews2-shared = { path = "../../ui-core/shared" }
 
 [profile.release]

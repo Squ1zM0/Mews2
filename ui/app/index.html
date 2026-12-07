@@ -8,6 +8,45 @@
 <link data-trunk rel="css" href="style.css" />
 <link data-trunk rel="copy-dir" href="assets" />
 <link data-trunk rel="copy-file" href="live-voice-chat.html" />
+<style>
+  /* Fix pass 13 (#42): first paint is dark, not white. The app shell
+     theme is dark (capture c1); this inline style matches it so the
+     page never flashes white while the WASM bundle loads. The
+     #mews2-boot placeholder below is removed by the script at the end
+     of the body as soon as the app mounts. */
+  html, body { background: #000000; color: #ffffff; margin: 0; padding: 0; }
+  #mews2-boot {
+    position: fixed; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 12px;
+    background: #000000; color: #ffffff;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  }
+  #mews2-boot .mews2-boot-mark { font-size: 28px; font-weight: 700; letter-spacing: 0.02em; }
+  #mews2-boot .mews2-boot-sub { font-size: 15px; color: #8e8e93; }
+</style>
 </head>
-<body></body>
+<body>
+<div id="mews2-boot" role="status" aria-label="Loading Mews2">
+  <div class="mews2-boot-mark">Mews2</div>
+  <div class="mews2-boot-sub">Loading&hellip;</div>
+</div>
+<script>
+  // Fix pass 13 (#42): drop the loading placeholder the moment the
+  // Leptos app mounts (.mews2-shell appears). Until then the first
+  // paint stays dark with the mark above, never a white page.
+  (function () {
+    var boot = document.getElementById('mews2-boot');
+    if (!boot) return;
+    if (document.querySelector('.mews2-shell')) { boot.remove(); return; }
+    var observer = new MutationObserver(function () {
+      if (document.querySelector('.mews2-shell')) {
+        observer.disconnect();
+        boot.remove();
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  })();
+</script>
+</body>
 </html>

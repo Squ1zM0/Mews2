@@ -7,32 +7,205 @@
 //! the left of a bold title, body text with the source as a blue link, an
 //! optional deadline card with a pink top edge, and an action row: heart,
 //! comment, "Let's do it" with a sparkle icon, age, and an info icon.
+//!
+//! Fix pass 13: every control on this screen works at frame level.
+//! The hamburger opens a navigation drawer (same pattern and destination
+//! keys as the tabs `NavDrawer`); the sliders open the feed instructions
+//! editor; Like toggles a local liked state; Comment opens an inline
+//! composer that appends to a local comment list; "Let's do it" routes to
+//! chat/agent through `on_navigate`; the info icon opens a post-info
+//! dialog; the source name links to the post's real URL from `data.rs`.
+//! The pill and the editor share ONE saved-prompt signal (see
+//! `feed_prompt_signal`); generation itself is backend work, function
+//! phase — Save persists the brief locally and the editor says so.
 
-use crate::components::{BG, LINK, MUTED, PINK, SURFACE, TEXT};
+use crate::components::{BG, LINK, MUTED, PINK, RED, SURFACE, TEXT};
 use crate::data::{Deadline, FeedPost, FEED_PROMPT, SAMPLE_POSTS};
+use crate::feed_instructions::FeedInstructionsEditor;
+use leptos::ev;
 use leptos::prelude::*;
 use mews2_shared::{DuoAvatar, DuoAvatarSize};
+use std::sync::OnceLock;
+
+/// localStorage key for the saved feed prompt (fix pass 13, #32).
+const FEED_PROMPT_KEY: &str = "mews2-feed-prompt";
+
+fn local_storage() -> Option<web_sys::Storage> {
+    web_sys::window()?.local_storage().ok()?
+}
+
+/// The ONE saved feed prompt signal (fix pass 13, #32). The pill and the
+/// instructions editor both read and write this signal, so there is no
+/// second copy to drift. Initialised from localStorage when a saved brief
+/// exists, otherwise from `FEED_PROMPT`. The editor keeps its own draft
+/// on top of this (so Cancel can revert and Save can stay greyed out
+/// while unchanged); Save commits the draft here.
+static FEED_PROMPT_STATE: OnceLock<RwSignal<String>> = OnceLock::new();
+
+pub fn feed_prompt_signal() -> RwSignal<String> {
+    *FEED_PROMPT_STATE.get_or_init(|| {
+        let saved = local_storage()
+            .and_then(|s| s.get_item(FEED_PROMPT_KEY).ok())
+            .flatten();
+        RwSignal::new(saved.unwrap_or_else(|| FEED_PROMPT.to_string()))
+    })
+}
+
+/// Persist the saved brief to localStorage (fix pass 13, #32).
+pub fn persist_feed_prompt(text: &str) {
+    if let Some(storage) = local_storage() {
+        let _ = storage.set_item(FEED_PROMPT_KEY, text);
+    }
+}
+
+/// Slide-in navigation drawer opened by the Feed hamburger (fix pass 13,
+/// #2/#34). Same pattern and destination keys as the tabs `NavDrawer`:
+/// tapping an item runs `on_navigate` with the destination key ("chat",
+/// "feed", "ideas", "goals", "library", "settings", "status") when the
+/// caller supplies it, then closes; with no callback it only closes,
+/// which is the standalone-demo behaviour. Navigation itself is owned by
+/// the app shell, which maps the keys to screens — the app must pass its
+/// navigate callback to `FeedScreen` for the drawer items (and "Let's do
+/// it") to actually switch screens.
+#[component]
+fn FeedNavDrawer(
+    on_close: Callback<()>,
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+) -> impl IntoView {
+    let handle = window_event_listener(ev::keydown, move |ev| {
+        if ev.key() == "Escape" {
+            on_close.run(());
+        }
+    });
+    on_cleanup(move || handle.remove());
+    let navigate = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
+    let close = Callback::new(move |_| on_close.run(()));
+    let items = [
+        ("Chat", "chat"),
+        ("Feed", "feed"),
+        ("Ideas", "ideas"),
+        ("Goals", "goals"),
+        ("Library", "library"),
+        ("Settings", "settings"),
+        ("Status", "status"),
+    ];
+    view! {
+        <div
+            style="position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:60;"
+            on:click=move |_| close.run(())
+        ></div>
+        <div
+            role="dialog"
+            aria-label="Menu"
+            style=format!(
+                "position:fixed;top:0;left:0;bottom:0;width:min(320px,85vw);background:{SURFACE};border-right:1px solid #333;z-index:61;padding:16px;display:flex;flex-direction:column;gap:4px;font-family:-apple-system,Helvetica,Arial,sans-serif;"
+            )
+        >
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+                <span style="font-size:20px;font-weight:700;padding:8px 12px;">"Menu"</span>
+                <button
+                    type="button"
+                    aria-label="Close menu"
+                    on:click=move |_| close.run(())
+                    style="width:48px;height:48px;border-radius:50%;background:#1c1c1e;border:1px solid #333;color:#fff;font-size:22px;display:flex;align-items:center;justify-content:center;cursor:pointer;"
+                >
+                    "✕"
+                </button>
+            </div>
+            {items
+                .iter()
+                .map(|(label, key)| {
+                    let label = *label;
+                    let key = *key;
+                    view! {
+                        <button
+                            type="button"
+                            on:click=move |_| {
+                                navigate.run(key);
+                                on_close.run(());
+                            }
+                            style="display:flex;align-items:center;width:100%;background:transparent;border:0;color:#fff;font-size:18px;padding:14px 12px;border-radius:12px;cursor:pointer;text-align:left;"
+                        >
+                            {label}
+                        </button>
+                    }
+                })
+                .collect_view()}
+        </div>
+    }
+}
 
 /// The whole Feed screen: header, heading, prompt pill, and post list.
+/// `on_navigate` is the app's destination callback (same keys as the
+/// tabs drawer); the app currently mounts `<FeedScreen />` with no props,
+/// so until the app passes its callback the drawer items and "Let's do
+/// it" give local feedback only — see `FeedPostCard`.
 #[component]
-pub fn FeedScreen() -> impl IntoView {
+pub fn FeedScreen(
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+) -> impl IntoView {
+    let (drawer_open, set_drawer_open) = signal(false);
+    let (editor_open, set_editor_open) = signal(false);
+    let on_navigate = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
     view! {
         <div style=format!("background:{BG};color:{TEXT};min-height:100vh;padding:0 16px 40px;font-family:-apple-system,Helvetica,Arial,sans-serif;")>
             <header style="display:flex;align-items:flex-start;justify-content:space-between;padding:12px 0 8px;">
-                <span style="font-size:28px;line-height:48px;">"☰"</span>
+                <button
+                    type="button"
+                    aria-label="Menu"
+                    on:click=move |_| set_drawer_open.set(true)
+                    style="width:48px;height:48px;background:none;border:none;color:#ffffff;font-size:28px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;"
+                >
+                    "☰"
+                </button>
                 <DuoAvatar size=DuoAvatarSize::Small />
                 <button
                     aria-label="Feed filters"
+                    on:click=move |_| set_editor_open.set(true)
                     style="width:48px;height:48px;background:none;border:none;color:#ffffff;font-size:28px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;"
                 >
                     <FeedIcon kind="sliders" />
                 </button>
             </header>
             <h1 style="font-size:34px;font-weight:700;margin:24px 0 12px;">"Feed"</h1>
-            <FeedPromptPill prompt=FEED_PROMPT />
+            <FeedPromptPill />
             <div>
-                {SAMPLE_POSTS.iter().map(|post| view! { <FeedPostCard post=post.clone() /> }).collect_view()}
+                {SAMPLE_POSTS
+                    .iter()
+                    .map(|post| {
+                        view! { <FeedPostCard post=post.clone() on_navigate=on_navigate /> }
+                    })
+                    .collect_view()}
             </div>
+            {move || {
+                if drawer_open.get() {
+                    view! {
+                        <FeedNavDrawer
+                            on_close=Callback::new(move |_| set_drawer_open.set(false))
+                            on_navigate=on_navigate
+                        />
+                    }
+                        .into_any()
+                } else {
+                    view! { <div></div> }.into_any()
+                }
+            }}
+            {move || {
+                if editor_open.get() {
+                    view! {
+                        <div style=format!(
+                            "position:fixed;inset:0;z-index:50;overflow-y:auto;background:{BG};"
+                        )>
+                            <FeedInstructionsEditor on_close=Callback::new(move |_| {
+                                set_editor_open.set(false)
+                            }) />
+                        </div>
+                    }
+                        .into_any()
+                } else {
+                    view! { <div></div> }.into_any()
+                }
+            }}
         </div>
     }
 }
@@ -40,15 +213,21 @@ pub fn FeedScreen() -> impl IntoView {
 /// The prompt pill under the heading. A wrapping text area holding the
 /// feed prompt, so the full prompt stays readable inside the column
 /// instead of running off the right edge as a single-line input did.
-/// The filter panel itself is function phase; this input edits the
-/// prompt text only.
+/// Fix pass 13, #32: the pill edits the ONE shared saved-prompt signal
+/// (`feed_prompt_signal`), the same signal the instructions editor
+/// saves to — typing here updates the saved brief (persisted to
+/// localStorage on every keystroke) and the editor sees the same text.
 #[component]
-pub fn FeedPromptPill(prompt: &'static str) -> impl IntoView {
-    let (value, set_value) = signal(prompt.to_string());
+pub fn FeedPromptPill() -> impl IntoView {
+    let prompt = feed_prompt_signal();
     view! {
         <textarea
-            prop:value=value
-            on:input=move |ev| set_value.set(event_target_value(&ev))
+            prop:value=move || prompt.get()
+            on:input=move |ev| {
+                let text = event_target_value(&ev);
+                prompt.set(text.clone());
+                persist_feed_prompt(&text);
+            }
             placeholder="Describe your feed…"
             aria-label="Feed prompt"
             rows="3"
@@ -59,10 +238,36 @@ pub fn FeedPromptPill(prompt: &'static str) -> impl IntoView {
     }
 }
 
-/// One Feed post card.
+/// One Feed post card. Fix pass 13, #2/#33/#49:
+/// - renders the kicker (when present) and category from the post data;
+/// - the source name links to the post's real URL (`source_url`), never "#";
+/// - Like toggles a local liked state (filled red heart);
+/// - Comment opens an inline composer that appends to a local list;
+/// - "Let's do it" routes to chat/agent via `on_navigate` ("chat") and
+///   shows "Opening chat…" as its frame feedback;
+/// - the info icon opens a post-info dialog.
 #[component]
-pub fn FeedPostCard(post: FeedPost) -> impl IntoView {
+pub fn FeedPostCard(
+    post: FeedPost,
+    #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
+) -> impl IntoView {
+    let on_navigate = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
+    let (liked, set_liked) = signal(false);
+    let (composer_open, set_composer_open) = signal(false);
+    let (draft, set_draft) = signal(String::new());
+    let (comments, set_comments) = signal(Vec::<String>::new());
+    let (info_open, set_info_open) = signal(false);
+    let (doing_it, set_doing_it) = signal(false);
     let deadline = post.deadline.clone();
+    let (kicker, category, title, body, source, source_url, age) = (
+        post.kicker,
+        post.category,
+        post.title,
+        post.body,
+        post.source,
+        post.source_url,
+        post.age,
+    );
     view! {
         <article style="padding:20px 0;border-bottom:1px solid #2c2c2e;">
             <div style="display:flex;gap:12px;">
@@ -70,33 +275,206 @@ pub fn FeedPostCard(post: FeedPost) -> impl IntoView {
                     <FeedIcon kind=post.icon />
                 </span>
                 <div style="flex:1;">
+                    {if !kicker.is_empty() {
+                        view! {
+                            <div style=format!(
+                                "color:{MUTED};font-size:15px;font-weight:700;letter-spacing:0.5px;text-transform:uppercase;margin-bottom:4px;"
+                            )>{kicker}</div>
+                        }
+                            .into_any()
+                    } else {
+                        view! { <div></div> }.into_any()
+                    }}
+                    <div style=format!(
+                        "color:{MUTED};font-size:16px;font-weight:600;margin-bottom:6px;"
+                    )>{category}</div>
                     <h2 style="font-size:24px;font-weight:700;line-height:1.25;margin:0 0 10px;">
-                        {post.title}
+                        {title}
                     </h2>
                     <p style="font-size:19px;line-height:1.45;margin:0;color:#e5e5e7;">
-                        <a href="#" style=format!("color:{LINK};text-decoration:none;")>{post.source}</a>
-                        {post.body}
+                        <a
+                            href=source_url
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style=format!("color:{LINK};text-decoration:none;")
+                        >
+                            {source}
+                        </a>
+                        {body}
                     </p>
                 </div>
             </div>
             {deadline.map(|d| view! { <DeadlineCard deadline=d /> })}
             <div style="display:flex;align-items:center;gap:28px;margin-top:18px;color:#e5e5e7;">
-                <button aria-label="Like" style="background:none;border:none;color:#e5e5e7;font-size:24px;line-height:1;cursor:pointer;padding:0;display:flex;">
-                    <FeedIcon kind="heart" />
+                <button
+                    aria-label="Like"
+                    aria-pressed=move || liked.get()
+                    on:click=move |_| set_liked.update(|l| *l = !*l)
+                    style=move || {
+                        format!(
+                            "background:none;border:none;color:{};font-size:24px;line-height:1;cursor:pointer;padding:0;display:flex;",
+                            if liked.get() { RED } else { "#e5e5e7" },
+                        )
+                    }
+                >
+                    {move || {
+                        if liked.get() {
+                            view! { <FeedIcon kind="heart-filled" /> }.into_any()
+                        } else {
+                            view! { <FeedIcon kind="heart" /> }.into_any()
+                        }
+                    }}
                 </button>
-                <button aria-label="Comment" style="background:none;border:none;color:#e5e5e7;font-size:24px;line-height:1;cursor:pointer;padding:0;display:flex;">
+                <button
+                    aria-label="Comment"
+                    aria-expanded=move || composer_open.get()
+                    on:click=move |_| set_composer_open.update(|c| *c = !*c)
+                    style="background:none;border:none;color:#e5e5e7;font-size:24px;line-height:1;cursor:pointer;padding:0;display:flex;"
+                >
                     <FeedIcon kind="comment" />
                 </button>
-                <button style="background:none;border:none;color:#e5e5e7;font-size:19px;cursor:pointer;display:flex;align-items:center;gap:8px;padding:0;">
-                    <span style="font-size:20px;line-height:1;display:flex;"><FeedIcon kind="sparkle" /></span><span>"Let's do it"</span>
+                <button
+                    on:click=move |_| {
+                        set_doing_it.set(true);
+                        on_navigate.run("chat");
+                    }
+                    style="background:none;border:none;color:#e5e5e7;font-size:19px;cursor:pointer;display:flex;align-items:center;gap:8px;padding:0;"
+                >
+                    <span style="font-size:20px;line-height:1;display:flex;">
+                        <FeedIcon kind="sparkle" />
+                    </span>
+                    <span>{move || if doing_it.get() { "Opening chat…" } else { "Let's do it" }}</span>
                 </button>
                 <span style="margin-left:auto;display:flex;align-items:center;gap:10px;color:#8e8e93;font-size:18px;">
-                    <span>{post.age}</span>
-                    <button aria-label="About this post" style="background:none;border:none;color:#e5e5e7;font-size:24px;line-height:1;cursor:pointer;padding:0;display:flex;">
+                    <span>{age}</span>
+                    <button
+                        aria-label="About this post"
+                        on:click=move |_| set_info_open.set(true)
+                        style="background:none;border:none;color:#e5e5e7;font-size:24px;line-height:1;cursor:pointer;padding:0;display:flex;"
+                    >
                         <FeedIcon kind="info" />
                     </button>
                 </span>
             </div>
+            {move || {
+                if composer_open.get() {
+                    view! {
+                        <div style="margin-top:14px;">
+                            <textarea
+                                prop:value=draft
+                                on:input=move |ev| set_draft.set(event_target_value(&ev))
+                                placeholder="Add a comment…"
+                                aria-label="Add a comment"
+                                rows="2"
+                                style=format!(
+                                    "display:block;width:100%;box-sizing:border-box;background:{SURFACE};border:none;outline:none;border-radius:16px;padding:12px 16px;color:{TEXT};font-size:17px;line-height:1.4;font-family:inherit;resize:none;"
+                                )
+                            />
+                            <div style="display:flex;gap:10px;margin-top:10px;">
+                                <button
+                                    on:click=move |_| {
+                                        let text = draft.get().trim().to_string();
+                                        if !text.is_empty() {
+                                            set_comments.update(|list| list.push(text));
+                                            set_draft.set(String::new());
+                                        }
+                                    }
+                                    style="background:#0a84ff;color:#fff;border:none;border-radius:999px;padding:10px 22px;font-size:17px;font-weight:600;cursor:pointer;"
+                                >
+                                    "Post"
+                                </button>
+                                <button
+                                    on:click=move |_| {
+                                        set_draft.set(String::new());
+                                        set_composer_open.set(false);
+                                    }
+                                    style=format!(
+                                        "background:{SURFACE};color:{TEXT};border:none;border-radius:999px;padding:10px 22px;font-size:17px;cursor:pointer;"
+                                    )
+                                >
+                                    "Cancel"
+                                </button>
+                            </div>
+                        </div>
+                    }
+                        .into_any()
+                } else {
+                    view! { <div></div> }.into_any()
+                }
+            }}
+            <div>
+                {move || {
+                    comments
+                        .get()
+                        .into_iter()
+                        .map(|c| {
+                            view! {
+                                <div style="font-size:17px;line-height:1.4;margin-top:10px;color:#e5e5e7;">
+                                    <span style=format!("color:{MUTED};")>"You · "</span>
+                                    {c}
+                                </div>
+                            }
+                        })
+                        .collect_view()
+                }}
+            </div>
+            {move || {
+                if info_open.get() {
+                    view! {
+                        <div
+                            role="dialog"
+                            aria-label="About this post"
+                            style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:70;display:flex;align-items:center;justify-content:center;padding:24px;"
+                            on:click=move |_| set_info_open.set(false)
+                        >
+                            <div
+                                on:click=move |ev| ev.stop_propagation()
+                                style=format!(
+                                    "background:{SURFACE};border-radius:20px;padding:24px;width:min(420px,100%);color:{TEXT};font-family:-apple-system,Helvetica,Arial,sans-serif;"
+                                )
+                            >
+                                <h3 style="font-size:22px;font-weight:700;margin:0 0 12px;">
+                                    {title}
+                                </h3>
+                                <p style=format!(
+                                    "font-size:17px;line-height:1.45;margin:0 0 8px;color:{MUTED};"
+                                )>
+                                    {if !kicker.is_empty() {
+                                        format!("{kicker} · {category}")
+                                    } else {
+                                        category.to_string()
+                                    }}
+                                </p>
+                                <p style="font-size:17px;line-height:1.45;margin:0 0 8px;">
+                                    "Source: "
+                                    <a
+                                        href=source_url
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        style=format!("color:{LINK};text-decoration:none;")
+                                    >
+                                        {source}
+                                    </a>
+                                </p>
+                                <p style=format!(
+                                    "font-size:17px;line-height:1.45;margin:0 0 20px;color:{MUTED};"
+                                )>
+                                    {format!("Posted {age} ago")}
+                                </p>
+                                <button
+                                    on:click=move |_| set_info_open.set(false)
+                                    style="width:100%;background:#2c2c2e;color:#fff;border:none;border-radius:999px;padding:14px 0;font-size:18px;cursor:pointer;"
+                                >
+                                    "Close"
+                                </button>
+                            </div>
+                        </div>
+                    }
+                        .into_any()
+                } else {
+                    view! { <div></div> }.into_any()
+                }
+            }}
         </article>
     }
 }
@@ -140,7 +518,7 @@ pub fn DeadlineCard(deadline: Deadline) -> impl IntoView {
 /// `ui-core/shell/src/icons.rs`: 24x24 viewBox, `currentColor`, 2px stroke.
 /// The svg sizes itself to the parent's font size (`1em`), so one size per
 /// role is set by the wrapping element. `kind` is "mic" | "film" | "heart"
-/// | "comment" | "sparkle" | "info" | "sliders".
+/// | "heart-filled" | "comment" | "sparkle" | "info" | "sliders".
 #[component]
 fn FeedIcon(kind: &'static str) -> impl IntoView {
     match kind {
@@ -168,6 +546,12 @@ fn FeedIcon(kind: &'static str) -> impl IntoView {
         .into_any(),
         "heart" => view! {
             <svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+            </svg>
+        }
+        .into_any(),
+        "heart-filled" => view! {
+            <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
             </svg>
         }

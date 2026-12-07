@@ -32,6 +32,13 @@
     height: 100dvh;
     width: 100%;
     background: var(--mews2-bg);
+    /* Fix pass 13 (#39): top safe-area inset. Headers used to start at
+       the viewport top, behind the status bar / Dynamic Island. The
+       inset lives on the shell (not the content area) so it shrinks the
+       flex column instead of adding scrollable space; box-sizing is
+       border-box, so it stays inside the 100dvh. Mirrored in
+       ui/app/style.css — keep the two copies in sync. */
+    padding-top: env(safe-area-inset-top, 0px);
   }
   .mews2-content {
     flex: 1 1 auto;

@@ -266,10 +266,25 @@ pub fn SettingsRow(
 }
 
 /// A row that opens an external page: external-link arrow instead of a chevron.
+/// `on_click` runs on tap when provided; without it the row is inert.
+/// Fix pass 13, #48: no destination exists in the code or data for any
+/// Help Center / Learn more / policy row, so no call site wires this
+/// yet — the prop exists so the app can wire a real URL later without
+/// changing this component. Do NOT invent a URL here.
 #[component]
-pub fn ExternalRow(label: &'static str) -> impl IntoView {
+pub fn ExternalRow(
+    label: &'static str,
+    #[prop(optional)] on_click: Option<Callback<()>>,
+) -> impl IntoView {
     view! {
-        <button class="settings-row">
+        <button
+            class="settings-row"
+            on:click=move |_| {
+                if let Some(cb) = on_click {
+                    cb.run(());
+                }
+            }
+        >
             <span class="row-text">
                 <span class="row-label">{label}</span>
             </span>
@@ -278,29 +293,28 @@ pub fn ExternalRow(label: &'static str) -> impl IntoView {
     }
 }
 
-/// A row with a blue toggle on the right. The toggle is interactive
-/// (local signal) but its state is display-only: nothing is persisted.
+/// A row with a toggle on the right. Fix pass 13, #27/#40: the toggle
+/// is the shared `mews2_shared::Toggle`, backed by the shared
+/// persisted-toggle store, so its state survives leaving the screen.
+/// `persist_key` overrides the storage key; by default the label is
+/// the key (labels are unique per screen in this batch).
 #[component]
 pub fn ToggleRow(
     label: &'static str,
     #[prop(optional)] detail: Option<&'static str>,
     initial: bool,
+    #[prop(optional)] persist_key: Option<&'static str>,
 ) -> impl IntoView {
-    let (on, set_on) = signal(initial);
+    use mews2_shared::{Toggle, ToggleStyles};
+    let on = mews2_shared::persisted_bool(persist_key.unwrap_or(label), initial);
     view! {
         <div class="settings-row toggle-row">
+            <ToggleStyles />
             <span class="row-text">
                 <span class="row-label">{label}</span>
                 {detail.map(|d| view! { <span class="row-detail">{d}</span> })}
             </span>
-            <button
-                class="toggle"
-                class:on=move || on.get()
-                aria-label=label
-                on:click=move |_| set_on.update(|v| *v = !*v)
-            >
-                <span class="toggle-knob"></span>
-            </button>
+            <Toggle on=on />
         </div>
     }
 }

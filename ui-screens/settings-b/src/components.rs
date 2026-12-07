@@ -30,10 +30,10 @@ pub const SETTINGS_B_CSS: &str = r#"
 .theme-dark .sb-section { color: #98989d; }
 .sb-footnote { margin: 12px 20px 0; font-size: 16px; line-height: 1.4; color: #98989d; }
 .theme-dark .sb-footnote { color: #98989d; }
-.sb-toggle { width: 56px; height: 34px; border-radius: 17px; border: none; background: #636366; cursor: pointer; position: relative; flex-shrink: 0; padding: 0; transition: background .15s; }
-.sb-toggle.on { background: #0a84ff; }
-.sb-toggle-knob { position: absolute; top: 2px; left: 2px; width: 30px; height: 30px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: left .15s; }
-.sb-toggle.on .sb-toggle-knob { left: 24px; }
+/* Fix pass 13, #40: the local .sb-toggle is gone — screens use the
+   shared mews2_shared::Toggle, whose .mews-toggle rules ride with
+   ToggleStyles (63x28 track, #0064d4 ON, per the c16/c21 pixel
+   measurement). */
 .sb-pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #3a3a3c; background: #2c2c2e; border-radius: 999px; padding: 10px 18px; font-size: 18px; cursor: pointer; color: #fff; }
 .theme-dark .sb-pill { background: #2c2c2e; border-color: #3a3a3c; color: #fff; }
 .sb-pill.active { border-color: #0a84ff; color: #0a84ff; }
@@ -72,6 +72,13 @@ pub const SETTINGS_B_CSS: &str = r#"
 .sb-stepper { display: flex; align-items: center; gap: 10px; color: #8e8e93; }
 .sb-stepper-btn { border: none; background: transparent; font-size: 26px; color: #8e8e93; cursor: pointer; padding: 6px 10px; }
 .sb-mockup { width: 280px; margin: 24px auto 0; border: 3px solid #c9c9d1; border-radius: 36px; background: #fff; padding: 28px 20px 40px; }
+/* Fix pass 13, #26: the dark avatar-background variant. The mockup
+   is white by default; "Dark" turns it dark and keeps the active
+   avatar name readable (the non-dark rules below still win for the
+   default white mockup). */
+.sb-mockup.dark-bg { background: #1c1c1e; }
+.sb-mockup.dark-bg .duo-avatar-name { color: #8e8e93; }
+.sb-mockup.dark-bg .duo-avatar.duo-active .duo-avatar-name { color: #fff; }
 /* Fix pass 10: the mockup is a miniature of the chat header, so it shows
    the DuoAvatar pair at Small scale. The pair's own styles are dark-theme
    (light name text), so the names are re-coloured dark for the white
@@ -150,40 +157,56 @@ pub fn Footnote(#[prop(into)] text: String) -> impl IntoView {
     view! { <div class="sb-footnote">{text}</div> }
 }
 
-/// iOS-style switch. Blue when on, grey when off. Flips on click.
+/// iOS-style switch. Fix pass 13, #27/#40: this is the shared
+/// `mews2_shared::Toggle`, backed by the shared persisted-toggle
+/// store under `key`, so its state survives leaving the screen.
+/// `key` is a stable storage key (one per toggle).
 #[component]
 pub fn Toggle(
     #[prop(into)] label: String,
     #[prop(into)] initial: bool,
+    key: &'static str,
 ) -> impl IntoView {
-    let (on, set_on) = signal(initial);
+    use mews2_shared::{Toggle as SharedToggle, ToggleStyles};
+    let on = mews2_shared::persisted_bool(key, initial);
     view! {
         <div class="sb-row">
+            <ToggleStyles />
             <span class="sb-row-label">{label}</span>
-            <button
-                class="sb-toggle"
-                class:on=move || on.get()
-                role="switch"
-                aria-checked=move || on.get().to_string()
-                on:click=move |_| set_on.update(|v| *v = !*v)
-            >
-                <span class="sb-toggle-knob"></span>
-            </button>
+            <SharedToggle on=on />
         </div>
     }
 }
 
 /// A row with a label on the left and a grey value plus chevron on the right.
+/// Fix pass 13, #15: with `on_click` the row is a tappable button
+/// (the Voice row navigates to the Voice list); without it, a plain
+/// div as before.
 #[component]
 pub fn ValueRow(
     #[prop(into)] label: String,
     #[prop(into)] value: String,
+    #[prop(optional)] on_click: Option<Callback<()>>,
 ) -> impl IntoView {
-    view! {
-        <div class="sb-row">
+    let inner = view! {
+        <>
             <span class="sb-row-label">{label}</span>
             <span class="sb-row-value">{value}<span class="sb-chevron">"›"</span></span>
-        </div>
+        </>
+    };
+    match on_click {
+        Some(cb) => view! {
+            <button
+                type="button"
+                class="sb-row"
+                style="width:100%; text-align:left; background:transparent; border:none; cursor:pointer; padding-left:0; padding-right:0;"
+                on:click=move |_| cb.run(())
+            >
+                {inner}
+            </button>
+        }
+        .into_any(),
+        None => view! { <div class="sb-row">{inner}</div> }.into_any(),
     }
 }
 
@@ -208,12 +231,14 @@ pub const TONE_OPTIONS: &[&str] = &[
 /// options; selecting one updates the pill label ("Gender: Feminine")
 /// and closes the menu. The menu also closes on Escape and on backdrop
 /// click. The pill reads blue while the menu is open or a non-"Any"
-/// option is selected. Selecting an option updates the label only; it
-/// does not filter the voice list (no backend behaviour).
+/// option is selected.
+/// Fix pass 13, #15: selecting an option now also calls `on_select`
+/// with the choice, so the Voice list filters for real.
 #[component]
 pub fn FilterPill(
     #[prop(into)] label: String,
     options: &'static [&'static str],
+    #[prop(optional)] on_select: Option<Callback<&'static str>>,
 ) -> impl IntoView {
     let (open, set_open) = signal(false);
     let (selected, set_selected) = signal("Any");
@@ -261,6 +286,9 @@ pub fn FilterPill(
                                 on:click=move |_| {
                                     set_selected.set(choice);
                                     set_open.set(false);
+                                    if let Some(cb) = on_select {
+                                        cb.run(choice);
+                                    }
                                 }
                             >
                                 {choice}
@@ -277,12 +305,32 @@ pub fn FilterPill(
 }
 
 /// A count row inside the Manage permissions card, e.g. "Connectors 18 ›".
+/// Fix pass 13, #43: with `on_click` the row is a tappable button
+/// that opens its manage screen; without it, a plain div as before.
 #[component]
-pub fn CountRow(#[prop(into)] label: String, count: u32) -> impl IntoView {
-    view! {
-        <div class="sb-row">
+pub fn CountRow(
+    #[prop(into)] label: String,
+    count: u32,
+    #[prop(optional)] on_click: Option<Callback<()>>,
+) -> impl IntoView {
+    let inner = view! {
+        <>
             <span class="sb-row-label">{label}</span>
             <span class="sb-row-value">{count}<span class="sb-chevron">"›"</span></span>
-        </div>
+        </>
+    };
+    match on_click {
+        Some(cb) => view! {
+            <button
+                type="button"
+                class="sb-row"
+                style="width:100%; text-align:left; background:transparent; border:none; cursor:pointer; padding-left:0; padding-right:0;"
+                on:click=move |_| cb.run(())
+            >
+                {inner}
+            </button>
+        }
+        .into_any(),
+        None => view! { <div class="sb-row">{inner}</div> }.into_any(),
     }
 }

@@ -32,6 +32,13 @@
     height: 100dvh;
     width: 100%;
     background: var(--mews2-bg);
+    /* Fix pass 13 (#39): top safe-area inset. Headers used to start at
+       the viewport top, behind the status bar / Dynamic Island. The
+       inset lives on the shell (not the content area) so it shrinks the
+       flex column instead of adding scrollable space; box-sizing is
+       border-box, so it stays inside the 100dvh. Mirrored in
+       ui-core/shell/index.html — keep the two copies in sync. */
+    padding-top: env(safe-area-inset-top, 0px);
   }
   .mews2-content {
     flex: 1 1 auto;
@@ -118,7 +125,14 @@
    Dark theme, near-black background, dark grey surfaces, white text.
    Exact pixel values are NOT in the source docs; these are the closest
    approximation from the capture. Phase 1 is a clone, Phase 3 is the
-   clean rebuild. */
+   clean rebuild.
+   Fix pass 13 (Dec 6, 2026): user bubble tint (#8), chips inside the
+   assistant bubble (#9), floating header (#24), growing textarea
+   composer (#23), reply quotes (#51/#52), floating long-press menu
+   with reaction tray (#5), typing indicator and hold feedback (#53/#58).
+   The shared ghost classes (.mews-skeleton, .mews-spinner,
+   .mews-empty-state) are defined ONCE in ui/app/style.css (d27) and
+   consumed here, not redefined. */
 
 :root {
   --mews-bg: #000000;
@@ -129,6 +143,12 @@
   --mews-muted: #a1a1a6;
   --mews-dash: rgba(255, 255, 255, 0.45);
   --mews-accent: #0a84ff;
+  /* Fix pass 13 (#8): user bubble tint, sampled from c48 (see
+     AssistantBubble/UserBubble docs in lib.rs for the method).
+     Desaturated dark lavender: #34304a. */
+  --mews-user-bubble: #34304a;
+  /* Fix pass 13 (#5, c49): own-message Delete in red. */
+  --mews-danger: #ff453a;
 }
 
 * { box-sizing: border-box; }
@@ -146,22 +166,41 @@ html, body {
   position: relative;
   display: flex;
   flex-direction: column;
+  /* Fix pass 11 (Dec 6, 2026): 100vh fallback for webviews that do
+     not know dvh yet; 100dvh wins where supported. Standalone demo
+     only; the assembled app overrides the height (see FP8). */
+  height: 100vh;
   height: 100dvh;
   max-width: 430px;
   margin: 0 auto;
   background: var(--mews-bg);
 }
 
-/* Header: hamburger in dark circle left, the two orchestrator avatars
-   centered (NEMOUNON first, UNINIX second, fix pass 10, d23), phone plus
-   three dots in a pill at right. */
+/* Header: hamburger in dark circle left, the two-orchestrator avatar
+   pair centered (NEMOUNON first, UNINIX second, fix pass 10, d23),
+   phone plus three dots in a pill at right. The pair is 44px discs plus
+   names (~63px tall), so the header is shorter than the old single
+   64px avatar + name pill (~97px). At 390px wide the pair (~134px
+   with names) sits between the 48px menu pill and the ~100px actions
+   pill with room to spare, no overflow or clipping.
+   Fix pass 13 (#24): the header FLOATS over the message list instead
+   of taking an in-flow row: absolute, transparent, pointer-events
+   off except on its buttons, so the avatar pill overlaps the top
+   bubble (c1/c47/c48/c49). The message list carries the top padding
+   that keeps the first bubble tucked under it. */
 .mews-chat-header {
-  position: relative;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  padding: 12px 16px 0 16px;
+  padding: calc(12px + env(safe-area-inset-top)) 16px 0 16px;
   min-height: 72px;
+  background: transparent;
+  pointer-events: none;
 }
 
 .mews-header-pill {
@@ -173,6 +212,7 @@ html, body {
   border: none;
   color: var(--mews-text);
   cursor: pointer;
+  pointer-events: auto;
 }
 
 .mews-header-pill.menu {
@@ -190,6 +230,10 @@ html, body {
 
 .mews-header-pill svg { display: block; }
 
+/* Centred wrapper for the DuoAvatar pair (fix pass 10, d23). The pair
+   renders its own discs and names; this only centres it. Fix pass 13
+   (#6): the "Needs approval" link sits under the pair while a request
+   is pending. */
 .mews-header-avatar {
   position: absolute;
   left: 50%;
@@ -199,6 +243,21 @@ html, body {
   flex-direction: column;
   align-items: center;
   gap: 0;
+  pointer-events: auto;
+}
+
+/* The avatar pair itself is a button (fix pass 13, #1): tapping it
+   opens the Status screen. Unstyled so the pair looks exactly as
+   before — the button is only the tap target. */
+.mews-header-avatar-btn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  display: flex;
+  color: inherit;
+  font: inherit;
 }
 
 /* Message list */
@@ -208,7 +267,18 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 8px 16px 16px 16px;
+  /* Fix pass 13 (#24): top padding tucks the first bubble under the
+     floating header so the avatar pill overlaps it, as in c1. */
+  padding: 64px 16px 16px 16px;
+}
+
+/* One message row: the bubble plus its anchored extras (reaction
+   badge, approval card slot, floating long-press menu). The row is
+   the positioning context for the menu anchor (#5). */
+.mews-message-row {
+  position: relative;
+  display: flex;
+  flex-direction: column;
 }
 
 /* Assistant messages: dark grey rounded bubbles, white text, large radius. */
@@ -222,15 +292,16 @@ html, body {
   white-space: pre-wrap;
   word-break: break-word;
   align-self: stretch;
+  transition: opacity 120ms ease-out, transform 120ms ease-out;
 }
 
 .mews-bubble-assistant p { margin: 0 0 1em 0; }
 .mews-bubble-assistant p:last-child { margin-bottom: 0; }
 
-/* User messages: same dark theme, right aligned. Not visible in c1;
-   styled from the dark theme rather than from a capture. */
+/* User messages: purple/lavender-tinted (#8), right aligned,
+   max-width 85%. Same radius and type as the assistant bubble. */
 .mews-bubble-user {
-  background: var(--mews-surface-light);
+  background: var(--mews-user-bubble);
   color: var(--mews-text);
   border-radius: 24px;
   padding: 14px 18px;
@@ -240,14 +311,47 @@ html, body {
   word-break: break-word;
   align-self: flex-end;
   max-width: 85%;
+  transition: opacity 120ms ease-out, transform 120ms ease-out;
 }
 
-/* Options widget: dashed rounded rectangle buttons, white text. */
+/* Fix pass 13 (#58): hold feedback while the 800ms long-press timer
+   is armed — the bubble dims and shrinks slightly under the finger. */
+.mews-bubble-pressed {
+  opacity: 0.6;
+  transform: scale(0.98);
+}
+
+/* Fix pass 13 (#51/#52, FILLED SLOT d27): the quoted reply block,
+   a smaller muted block above the message inside the same bubble,
+   capped at two lines. */
+.mews-quote {
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--mews-muted);
+  border-left: 3px solid var(--mews-accent);
+  padding-left: 10px;
+  margin-bottom: 10px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: normal;
+  word-break: break-word;
+}
+
+/* Options widget: dashed rounded rectangle buttons, white text.
+   Fix pass 13 (#9): the chips live INSIDE the assistant bubble,
+   sharing its background, so the widget only adds top spacing here
+   and its active state is a faint wash, not the surface colour. */
 .mews-options {
   display: flex;
   flex-direction: column;
   gap: 12px;
   align-self: stretch;
+}
+
+.mews-bubble-assistant .mews-options {
+  margin-top: 14px;
 }
 
 .mews-option {
@@ -263,7 +367,61 @@ html, body {
   font-family: inherit;
 }
 
-.mews-option:active { background: var(--mews-surface); }
+.mews-option:active { background: rgba(255, 255, 255, 0.08); }
+
+/* Selected reaction badge under the bubble (#5). Right-aligned on
+   the user's own messages. */
+.mews-reaction-row {
+  display: flex;
+  margin-top: 6px;
+}
+
+.mews-message-row--user .mews-reaction-row {
+  justify-content: flex-end;
+}
+
+.mews-reaction-badge {
+  display: inline-flex;
+  background: var(--mews-surface-light);
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+/* Selected message (Select row, #5): accent outline on the bubble. */
+.mews-message-row.mews-message-selected .mews-bubble-assistant,
+.mews-message-row.mews-message-selected .mews-bubble-user {
+  outline: 2px solid var(--mews-accent);
+  outline-offset: 2px;
+}
+
+/* Fix pass 13 (#53): typing indicator — three dots in the assistant
+   bubble position. Standard behavior, not a clone claim (no capture
+   shows it); a frame placeholder until the LLM path lands. */
+.mews-typing {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  align-self: stretch;
+  width: fit-content;
+}
+
+.mews-typing-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mews-muted);
+  animation: mews-typing-bounce 1.2s ease-in-out infinite;
+}
+
+.mews-typing-dot:nth-child(2) { animation-delay: 0.15s; }
+.mews-typing-dot:nth-child(3) { animation-delay: 0.3s; }
+
+@keyframes mews-typing-bounce {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.5; }
+  30% { transform: translateY(-4px); opacity: 1; }
+}
 
 /* Composer: dark pill, plus icon left, microphone right, blue send
    button that appears while typing (fix pass 12). */
@@ -279,6 +437,12 @@ html, body {
   border-radius: 999px;
   padding: 6px 8px 6px 14px;
   min-height: 52px;
+}
+
+/* Fix pass 13 (#23): a multi-line draft softens the pill into a
+   rounded rectangle. */
+.mews-composer--multiline {
+  border-radius: 24px;
 }
 
 .mews-composer-icon {
@@ -319,23 +483,164 @@ html, body {
   to { opacity: 1; transform: scale(1); }
 }
 
-.mews-composer input {
+/* Fix pass 13 (#23): the composer field is a growing textarea.
+   Enter sends, Shift+Enter inserts a newline. The placeholder names
+   the chat (#22) and truncates with an ellipsis, as in c1. */
+.mews-composer textarea {
   flex: 1;
   min-width: 0;
   background: transparent;
   border: none;
   outline: none;
+  resize: none;
+  overflow-y: auto;
   color: var(--mews-text);
   font-size: 17px;
+  line-height: 1.35;
   font-family: inherit;
-  padding: 0;
+  padding: 8px 0;
+  max-height: 120px;
 }
 
-.mews-composer input::placeholder {
+.mews-composer textarea::placeholder {
   color: var(--mews-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Fix pass 13 (#51): reply indicator above the composer while a
+   reply draft is open; cancelling it cancels the reply. */
+.mews-reply-indicator {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--mews-surface);
+  border-radius: 12px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--mews-muted);
+}
+
+.mews-reply-indicator span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mews-reply-cancel {
+  flex: 0 0 auto;
+  background: transparent;
+  border: none;
+  color: var(--mews-text);
+  font-size: 14px;
+  cursor: pointer;
+  padding: 4px 8px;
+  font-family: inherit;
+}
+
+/* Fix pass 13 (#12): attachment preview chip — the picked file's name,
+   locally, with its not-uploaded-yet note and a remove button. */
+.mews-attachment-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--mews-surface);
+  border-radius: 12px;
+  padding: 8px 12px;
+  margin: 0 16px 8px 16px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--mews-text);
+}
+
+.mews-attachment-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mews-attachment-note {
+  flex: 0 0 auto;
+  color: var(--mews-muted);
+  font-size: 13px;
+}
+
+.mews-attachment-remove {
+  flex: 0 0 auto;
+  margin-left: auto;
+  background: transparent;
+  border: none;
+  color: var(--mews-text);
+  font-size: 14px;
+  cursor: pointer;
+  padding: 4px 8px;
+  font-family: inherit;
+}
+
+/* Fix pass 13 (#5): selection banner while a message is selected. */
+.mews-select-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--mews-surface);
+  border-radius: 12px;
+  padding: 8px 12px;
+  margin: 0 16px 8px 16px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--mews-text);
+}
+
+.mews-select-note {
+  color: var(--mews-muted);
+  font-size: 13px;
+}
+
+.mews-select-done {
+  margin-left: auto;
+  background: transparent;
+  border: none;
+  color: var(--mews-accent);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 8px;
+  font-family: inherit;
+}
+
+/* Fix pass 13: short-lived status line above the composer for
+   function-phase feedback (share, upload, view sources, and so on). */
+.mews-toast {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 96px;
+  z-index: 30;
+  background: var(--mews-surface-light);
+  color: var(--mews-text);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+/* Deleted-chat state in the message list (#10). */
+.mews-deleted-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 48px 16px;
+}
+
+.mews-deleted-state .mews-dialog-close {
+  width: auto;
+  padding: 12px 24px;
 }
 
 /* Frame overlays (fix pass 6, F43/F44/F45): drawer, menus and dialogs
@@ -350,6 +655,12 @@ html, body {
   border: none;
   cursor: pointer;
   z-index: 20;
+}
+
+/* Fix pass 13 (#5): the long-press menu's backdrop is transparent, so
+   the target message stays visible instead of being dimmed away. */
+.mews-overlay-backdrop--clear {
+  background: transparent;
 }
 
 .mews-drawer {
@@ -434,8 +745,77 @@ html, body {
 
 .mews-menu-item:active { background: var(--mews-surface-light); }
 
-/* Centred dialogs: voice call, attachment picker, dictate, and the
-   message actions menu. */
+/* Fix pass 13 (#5, c49): own-message Delete in red. */
+.mews-menu-item--danger {
+  color: var(--mews-danger);
+}
+
+/* Fix pass 13 (#5): the floating long-press menu, anchored near the
+   message (c48), not a centered dialog. The tray sits above the menu.
+   Anchored below the bubble; on a user message it hugs the right edge.
+   Known frame limitation: a menu opened on one of the last messages
+   can clip at the bottom of the scrolling list. */
+.mews-msg-menu-anchor {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 21;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 240px;
+}
+
+.mews-message-row--user .mews-msg-menu-anchor {
+  left: auto;
+  right: 0;
+}
+
+.mews-reaction-tray {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  background: var(--mews-surface);
+  border-radius: 999px;
+  padding: 8px 10px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+.mews-reaction-tray button {
+  background: transparent;
+  border: none;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 999px;
+  font-family: inherit;
+}
+
+.mews-reaction-tray button:active { transform: scale(1.2); }
+
+.mews-reaction-tray button[aria-pressed="true"] {
+  background: var(--mews-surface-light);
+}
+
+.mews-reaction-tray .mews-reaction-more {
+  font-size: 22px;
+  color: var(--mews-text);
+  padding: 4px 8px;
+}
+
+.mews-msg-menu {
+  background: var(--mews-surface);
+  border-radius: 16px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+/* Centred dialogs: voice call, attachment picker, dictate, rename,
+   and delete confirmation. (The message actions menu is no longer a
+   centred dialog, fix pass 13 #5.) */
 .mews-dialog {
   position: absolute;
   left: 16px;
@@ -472,6 +852,17 @@ html, body {
   padding: 8px 0;
 }
 
+/* Fix pass 13 (#13): listening state — the mic pulses while the
+   dialog listens. No transcript is ever faked. */
+.mews-dialog-mic--listening {
+  animation: mews-mic-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes mews-mic-pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.15); opacity: 0.7; }
+}
+
 .mews-dialog-close {
   border: none;
   border-radius: 999px;
@@ -482,6 +873,93 @@ html, body {
   color: var(--mews-text);
   cursor: pointer;
   font-family: inherit;
+}
+
+/* Fix pass 13 (#10): primary action in a dialog (Rename Save). */
+.mews-dialog-primary {
+  border: none;
+  border-radius: 999px;
+  padding: 14px;
+  font-size: 17px;
+  font-weight: 600;
+  background: var(--mews-accent);
+  color: #ffffff;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+/* Fix pass 13 (#10/#11): full-width red action (End call, Delete). */
+.mews-danger-button {
+  border: none;
+  border-radius: 999px;
+  padding: 14px;
+  font-size: 17px;
+  font-weight: 600;
+  background: var(--mews-danger);
+  color: #ffffff;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+/* Fix pass 13 (#10): text field inside a dialog (Rename chat). */
+.mews-dialog-input {
+  width: 100%;
+  background: var(--mews-surface-light);
+  border: none;
+  border-radius: 12px;
+  color: var(--mews-text);
+  font-size: 17px;
+  font-family: inherit;
+  padding: 12px 14px;
+  outline: none;
+}
+
+/* Fix pass 13 (#11): the in-call dialog's avatar pair. */
+.mews-call-avatars {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0;
+}
+
+/* Fix pass 13 (#12): the real file inputs are hidden; the picker
+   rows trigger them. */
+.mews-file-input {
+  display: none;
+}
+
+/* Shared ghost / skeleton / empty-state (fix pass 13, d27) */
+/* Ghost is the skeleton loading look: placeholder shapes in the
+   surface colour holding the layout of content that has not arrived
+   yet; the loading indicator is the centred spinner per c31. No
+   shimmer animation is claimed and none is invented. An empty state
+   is not a ghost state: zero items render a short message, never a
+   blank area and never a ghost. Consumers (fix pass 13):
+   `<div class="mews-skeleton" style="height: 64px;"></div>`,
+   `<div class="mews-spinner" role="status" aria-label="Loading"></div>`,
+   `<p class="mews-empty-state">No ... yet</p>`. */
+.mews-skeleton {
+  background: var(--mews-surface);
+  border-radius: 12px;
+}
+.mews-spinner {
+  width: 24px;
+  height: 24px;
+  margin: auto;
+  border-radius: 50%;
+  border: 3px solid var(--mews-surface-light);
+  border-top-color: var(--mews-muted);
+  animation: mews-spin 0.9s linear infinite;
+}
+@keyframes mews-spin {
+  to { transform: rotate(360deg); }
+}
+.mews-empty-state {
+  text-align: center;
+  color: var(--mews-muted);
+  font-size: 17px;
+  line-height: 1.45;
+  padding: 32px 24px;
+  margin: 0;
 }
 
 /* --- approval card, from ui-core/approval/style.css (capture c47) --- */
@@ -1146,4 +1624,23 @@ body {
   height: auto;
   flex: 1 1 0;
   min-height: 0;
+}
+/* --- fix pass 13 #38: non-Chat screens' 100vh dead scroll band --- */
+/* FP11 fixed this for chat only. Feed, FeedInstructions, and the six
+   settings-c roots claim min-height:100vh INLINE, and settings-b's
+   .sb-screen claims it in its own injected <style> element, all inside
+   .mews2-content (viewport minus the bottom navbar) — so each screen
+   was one navbar-height taller than its area, a dead scroll band at the
+   bottom. Inline styles lose to no stylesheet rule, so the override
+   needs !important. The roots become flex items of the column (same
+   pattern as the FP11 .mews-chat rule): they fill the content area when
+   short and grow with their content when long. The standalone demos
+   keep their own 100vh rules; this applies only in the assembled app. */
+.mews2-content-column > div[style*="min-height:100vh"] {
+  min-height: 0 !important;
+  flex: 1 1 auto;
+}
+.mews2-content-column .sb-screen {
+  min-height: 0 !important;
+  flex: 1 1 auto;
 }

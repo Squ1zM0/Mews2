@@ -8,6 +8,13 @@
 //! it. The old c27 screen (Power/Maximum toggle, $20/month, Continue,
 //! "Buy more tokens") is gone; fix pass 8 verified no bottom-bar
 //! overlap remains on this screen.
+//!
+//! Fix pass 13, #46: the plan cards are selectable (local selection
+//! state, Plus selected by default); the footer pill reads
+//! "Upgrade to {selected plan}" and tapping it shows a local note —
+//! checkout needs the backend. #19: Back returns to the settings-c
+//! root (key "settings-top") via `on_navigate` when provided, else
+//! falls back to `on_close` instead of a no-op.
 
 use crate::components::{BluePill, DarkPill, Explainer, ProgressBar, SectionCard, SectionLabel};
 use leptos::prelude::*;
@@ -48,17 +55,26 @@ pub fn upgrade_screen(
     #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
     #[prop(optional)] on_close: Option<Callback<()>>,
 ) -> impl IntoView {
-    // No close control on this screen; the prop is accepted so the
-    // screen matches the settings-c interface.
-    let _ = on_close;
-    let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
+    let close = on_close.unwrap_or_else(|| Callback::new(|_| {}));
+    let nav = on_navigate;
+    // Local selection state (#46). Free is the current plan; Plus is
+    // the default selection, matching the old hardcoded footer pill.
+    let (selected, set_selected) = signal("Plus");
+    let (upgrade_note, set_upgrade_note) = signal(false);
+    let (key_note, set_key_note) = signal(false);
     view! {
         <div style="background:#000000; min-height:100vh; font-family:-apple-system, sans-serif; display:flex; flex-direction:column;">
             <div style="padding:12px 16px;">
                 <button
                     style="width:44px; height:44px; border-radius:50%; background:#2c2c2e; border:none; display:flex; align-items:center; justify-content:center; font-size:26px; color:#ffffff; cursor:pointer;"
                     aria-label="Back"
-                    on:click=move |_| nav.run("main")
+                    on:click=move |_| {
+                        if let Some(cb) = nav {
+                            cb.run("settings-top");
+                        } else {
+                            close.run(());
+                        }
+                    }
                 >
                     "‹"
                 </button>
@@ -104,12 +120,26 @@ pub fn upgrade_screen(
             {PLANS
                 .iter()
                 .map(|(name, price, detail, current)| {
+                    let plan = *name;
+                    let is_current = *current;
                     view! {
-                        <div style="background:#2c2c2e; border-radius:24px; margin:12px 16px; padding:20px;">
+                        <button
+                            type="button"
+                            style=move || {
+                                if selected.get() == plan {
+                                    "display:block; width:calc(100% - 32px); background:#2c2c2e; border:2px solid #0a84ff; border-radius:24px; margin:12px 16px; padding:20px; cursor:pointer; text-align:left;"
+                                } else {
+                                    "display:block; width:calc(100% - 32px); background:#2c2c2e; border:2px solid transparent; border-radius:24px; margin:12px 16px; padding:20px; cursor:pointer; text-align:left;"
+                                }
+                            }
+                            on:click=move |_| set_selected.set(plan)
+                        >
                             <div style="display:flex; justify-content:space-between; align-items:baseline;">
-                                <span style="font-size:22px; font-weight:700; color:#ffffff;">{*name}</span>
-                                {if *current {
+                                <span style="font-size:22px; font-weight:700; color:#ffffff;">{plan}</span>
+                                {move || if is_current {
                                     view! { <span style="font-size:16px; font-weight:600; color:#30d158;">"Current plan"</span> }.into_any()
+                                } else if selected.get() == plan {
+                                    view! { <span style="font-size:16px; font-weight:600; color:#0a84ff;">"Selected"</span> }.into_any()
                                 } else {
                                     view! { <span></span> }.into_any()
                                 }}
@@ -118,7 +148,7 @@ pub fn upgrade_screen(
                             <div style="font-size:18px; line-height:1.45; color:#ffffff; margin-top:16px; padding-top:16px; border-top:1px solid #38383a;">
                                 {*detail}
                             </div>
-                        </div>
+                        </button>
                     }
                 })
                 .collect_view()}
@@ -130,9 +160,27 @@ pub fn upgrade_screen(
                     ". "
                     <span style="color:#0a84ff;">"Learn more"</span>
                 </p>
-                <BluePill label="Upgrade to Plus" />
+                {move || view! {
+                    <BluePill
+                        label=format!("Upgrade to {}", selected.get())
+                        on_click=Callback::new(move |_| set_upgrade_note.set(true))
+                    />
+                }}
                 <div style="height:12px;"></div>
-                <DarkPill label="Add your own NVIDIA key" />
+                <DarkPill
+                    label="Add your own NVIDIA key"
+                    on_click=Callback::new(move |_| set_key_note.set(true))
+                />
+                {move || upgrade_note.get().then(|| view! {
+                    <p style="text-align:center; font-size:15px; line-height:1.45; color:#8e8e93; margin:16px 0 0 0;">
+                        {format!("Upgrading to {} needs the backend checkout.", selected.get())}
+                    </p>
+                })}
+                {move || key_note.get().then(|| view! {
+                    <p style="text-align:center; font-size:15px; line-height:1.45; color:#8e8e93; margin:16px 0 0 0;">
+                        "Your own NVIDIA key is added server-side and never shown here. Key entry needs the backend."
+                    </p>
+                })}
             </div>
         </div>
     }

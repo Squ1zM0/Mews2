@@ -15,6 +15,12 @@ pub struct FeedPost {
     pub body: &'static str,
     /// The source name inside the body, rendered as a blue link.
     pub source: &'static str,
+    /// The real URL the source name links to (fix pass 13, #2/#33).
+    /// Never "#": the link renders this URL. Sample values verified
+    /// Dec 6, 2026: the narrator listing is the live Backstage call,
+    /// DirectSubmit is the current home of NYCastings. Live feed data
+    /// carries the listing URL per post.
+    pub source_url: &'static str,
     /// Icon key shown at the left of the title, rendered as inline SVG
     /// by `FeedIcon` in feed.rs ("mic" or "film"); no emoji.
     pub icon: &'static str,
@@ -56,6 +62,7 @@ pub const POST_NARRATOR: FeedPost = FeedPost {
     title: "Submit application for AI company narrator role December 8",
     body: " is paying $500 flat for one narrator to carry its two-minute launch film for an AI company, with submissions closing December 8, 2026. The picture is photoreal AI-generated footage, while the listing calls the narration 100% human and the heart of the film.",
     source: "Big Ma Pictures",
+    source_url: "https://www.backstage.com/casting/ai-companys-brand-launch-film-narratorvo-3348997/",
     icon: "mic",
     deadline: Some(Deadline {
         month: "Dec",
@@ -76,6 +83,7 @@ pub const POST_ALL_TOGETHER_NOW: FeedPost = FeedPost {
     title: "Check fit and draft note for All Together Now casting",
     body: " posted a rush call for the animated children's show All Together Now!, open to adult actors.",
     source: "DirectSubmit / NYCastings",
+    source_url: "https://directsubmit.nycastings.com/",
     icon: "film",
     deadline: None,
     age: "14m",

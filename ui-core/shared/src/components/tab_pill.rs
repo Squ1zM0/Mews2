@@ -20,7 +20,7 @@ pub fn TabPill(tab: RwSignal<StatusTab>) -> impl IntoView {
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 20h6M12 16v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
             </TabPillButton>
             <TabPillButton tab=tab value=StatusTab::Identity label="Identity">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11a3 3 0 1 0-3-3M5 20a7 7 0 0 1 14 0M12 11a7 7 0 0 1 7 7M12 11a7 7 0 0 0-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5A8 8 0 0 1 12 4a8 8 0 0 1 8 8c0 2.5-.8 4.8-2 6.7M12 8a4 4 0 0 1 4 4c0 1.8-.4 3.5-1 5M12 8a4 4 0 0 0-4 4c0 2.2.6 4.3 1.6 6M4.5 10.5A8 8 0 0 0 4 12c0 3 .9 5.8 2.5 8M8.5 5.5A11 11 0 0 1 12 4.5M8 12a4 4 0 0 1 .5-2M15.5 5.8A11 11 0 0 1 20 12c0 1.6-.3 3.1-.8 4.5M12 12a2 2 0 0 1 2 2c0 1.5-.3 3-.9 4.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
             </TabPillButton>
             <TabPillButton tab=tab value=StatusTab::Email label="Email">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 7l9 6 9-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>

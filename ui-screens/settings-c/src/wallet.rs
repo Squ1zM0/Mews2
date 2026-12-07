@@ -5,6 +5,11 @@
 //! (purple icon), each with Add in blue at right. Both show Add, so
 //! neither is connected. There is NO PayPal row: wallet is Link plus
 //! Shop Pay only for this account (Dec 4 probe p8).
+//!
+//! Fix pass 13, #19: Back returns to the settings-c root (key
+//! "settings-top") via `on_navigate` when provided, else falls back
+//! to `on_close` instead of a no-op. Add opens a local dialog: adding
+//! a payment method needs the wallet backend, and the dialog says so.
 
 use leptos::prelude::*;
 
@@ -51,17 +56,22 @@ pub fn wallet_screen(
     #[prop(optional)] on_navigate: Option<Callback<&'static str>>,
     #[prop(optional)] on_close: Option<Callback<()>>,
 ) -> impl IntoView {
-    // No close control on this screen; the prop is accepted so the
-    // screen matches the settings-c interface.
-    let _ = on_close;
-    let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
+    let close = on_close.unwrap_or_else(|| Callback::new(|_| {}));
+    let nav = on_navigate;
+    let (add_open, set_add_open) = signal(None::<&'static str>);
     view! {
         <div style="background:#000000; min-height:100vh; font-family:-apple-system, sans-serif;">
             <div style="padding:12px 16px;">
                 <button
                     style="width:44px; height:44px; border-radius:50%; background:#2c2c2e; border:none; display:flex; align-items:center; justify-content:center; font-size:26px; color:#ffffff; cursor:pointer;"
                     aria-label="Back"
-                    on:click=move |_| nav.run("main")
+                    on:click=move |_| {
+                        if let Some(cb) = nav {
+                            cb.run("settings-top");
+                        } else {
+                            close.run(());
+                        }
+                    }
                 >
                     "‹"
                 </button>
@@ -97,14 +107,31 @@ pub fn wallet_screen(
                                     }}
                                 </span>
                                 <span style="flex:1; font-size:20px; color:#ffffff;">{p.name}</span>
-                                <span style="font-size:19px; color:#0a84ff; font-weight:600;">
+                                <button
+                                    style="background:transparent; border:none; padding:0; font-size:19px; color:#0a84ff; font-weight:600; cursor:pointer;"
+                                    on:click=move |_| set_add_open.set(Some(p.name))
+                                >
                                     {if p.connected { "View" } else { "Add" }}
-                                </span>
+                                </button>
                             </div>
                         }
                     })
                     .collect_view()}
             </div>
+            {move || add_open.get().map(|name| view! {
+                <div style="background:#2c2c2e; border-radius:24px; margin:12px 16px; padding:20px;">
+                    <div style="font-size:22px; font-weight:700; color:#ffffff;">{format!("Add {name}")}</div>
+                    <p style="font-size:16px; line-height:1.45; color:#8e8e93;">
+                        "Adding a payment method needs the wallet backend. Nothing is added by this panel."
+                    </p>
+                    <button
+                        style="background:transparent; border:none; padding:0; font-size:17px; color:#0a84ff; cursor:pointer;"
+                        on:click=move |_| set_add_open.set(None)
+                    >
+                        "Close"
+                    </button>
+                </div>
+            })}
         </div>
     }
 }

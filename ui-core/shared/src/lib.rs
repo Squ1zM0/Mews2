@@ -8,10 +8,17 @@
 
 pub mod components;
 pub mod duo_avatar;
+pub mod persisted;
 pub mod status;
 pub mod theme;
 
-pub use components::{Card, ListRow, Pill, TabPill, Toggle};
+pub use components::{Card, ListRow, Pill, TabPill, Toggle, ToggleStyles};
+pub use persisted::{
+    clear_mews2_local_state, copy_to_clipboard, download_text_file,
+    file_input_first_name, load_bool, load_string, local_export_json,
+    persisted_bool, persisted_string, reload_page, remove_key, save_bool,
+    save_string,
+};
 pub use duo_avatar::{DuoAvatar, DuoAvatarSize, DuoAvatarStyles, Orchestrator};
 pub use status::{
     ApprovalIcon, ApprovalItem, StatusScreen, StatusStyles, StatusTab, SAMPLE_APPROVALS,

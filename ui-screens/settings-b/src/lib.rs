@@ -93,9 +93,25 @@ pub fn SettingsB(
 ) -> impl IntoView {
     // The switcher mounts on `initial_screen` (Redeem by default) on
     // every remount: nothing persists a previous screen (F41).
+    // Fix pass 13, #15: the Voice row navigates with key "voicelist".
+    // The app's navigate_settings has no "voicelist" arm (unknown keys
+    // land on Main), so this router intercepts it here and switches to
+    // the Voice list locally; every other key forwards to the app.
+    // App wiring still owed (one line in ui/app/src/lib.rs
+    // navigate_settings): `"voicelist" => { settings_section.set(
+    // SettingsSection::SubScreens); settings_b_screen.set(
+    // SettingsBScreen::VoiceList); }` — needed only if the app ever
+    // routes "voicelist" from outside this crate.
     let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
     let close = on_close.unwrap_or_else(|| Callback::new(|_| {}));
     let (screen, set_screen) = signal(initial_screen.unwrap_or(SettingsBScreen::Redeem));
+    let local_nav = Callback::new(move |key: &'static str| {
+        if key == "voicelist" {
+            set_screen.set(SettingsBScreen::VoiceList);
+        } else {
+            nav.run(key);
+        }
+    });
     view! {
         <style>{SETTINGS_B_CSS}</style>
         <nav class="sb-nav" aria-label="Settings batch two screens">
@@ -109,16 +125,16 @@ pub fn SettingsB(
             </For>
         </nav>
         {move || match screen.get() {
-            SettingsBScreen::Redeem => view! { <RedeemScreen on_navigate=nav on_close=close /> }.into_any(),
-            SettingsBScreen::Alarms => view! { <AlarmsScreen on_navigate=nav on_close=close /> }.into_any(),
-            SettingsBScreen::AppLock => view! { <AppLockScreen on_navigate=nav on_close=close /> }.into_any(),
-            SettingsBScreen::VoiceAvatar => view! { <VoiceAvatarScreen on_navigate=nav on_close=close /> }.into_any(),
-            SettingsBScreen::VoiceList => view! { <VoiceListScreen on_navigate=nav on_close=close /> }.into_any(),
-            SettingsBScreen::Browser => view! { <BrowserScreen on_navigate=nav on_close=close /> }.into_any(),
-            SettingsBScreen::Appearance => view! { <AppearanceScreen on_navigate=nav on_close=close /> }.into_any(),
-            SettingsBScreen::MessagingChannels => view! { <MessagingChannelsScreen on_navigate=nav on_close=close /> }.into_any(),
-            SettingsBScreen::Notifications => view! { <NotificationsScreen on_navigate=nav on_close=close /> }.into_any(),
-            SettingsBScreen::Permissions => view! { <PermissionsScreen on_navigate=nav on_close=close /> }.into_any(),
+            SettingsBScreen::Redeem => view! { <RedeemScreen on_navigate=local_nav on_close=close /> }.into_any(),
+            SettingsBScreen::Alarms => view! { <AlarmsScreen on_navigate=local_nav on_close=close /> }.into_any(),
+            SettingsBScreen::AppLock => view! { <AppLockScreen on_navigate=local_nav on_close=close /> }.into_any(),
+            SettingsBScreen::VoiceAvatar => view! { <VoiceAvatarScreen on_navigate=local_nav on_close=close /> }.into_any(),
+            SettingsBScreen::VoiceList => view! { <VoiceListScreen on_navigate=local_nav on_close=close /> }.into_any(),
+            SettingsBScreen::Browser => view! { <BrowserScreen on_navigate=local_nav on_close=close /> }.into_any(),
+            SettingsBScreen::Appearance => view! { <AppearanceScreen on_navigate=local_nav on_close=close /> }.into_any(),
+            SettingsBScreen::MessagingChannels => view! { <MessagingChannelsScreen on_navigate=local_nav on_close=close /> }.into_any(),
+            SettingsBScreen::Notifications => view! { <NotificationsScreen on_navigate=local_nav on_close=close /> }.into_any(),
+            SettingsBScreen::Permissions => view! { <PermissionsScreen on_navigate=local_nav on_close=close /> }.into_any(),
         }}
     }
 }

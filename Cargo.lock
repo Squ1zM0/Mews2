@@ -1282,8 +1282,10 @@ name = "mews2-chat-ui"
 version = "0.1.0"
 dependencies = [
  "leptos",
+ "mews2-approval-card",
  "mews2-shared",
  "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]
@@ -1306,6 +1308,7 @@ dependencies = [
  "leptos",
  "mews2-shared",
  "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]
@@ -1370,6 +1373,7 @@ name = "mews2-settings-a"
 version = "0.1.0"
 dependencies = [
  "leptos",
+ "mews2-shared",
  "wasm-bindgen",
 ]
 
@@ -1386,8 +1390,11 @@ name = "mews2-shared"
 version = "0.1.0"
 dependencies = [
  "console_error_panic_hook",
+ "js-sys",
  "leptos",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]
@@ -1483,6 +1490,8 @@ name = "mews2_tabs"
 version = "0.1.0"
 dependencies = [
  "leptos",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]
@@ -2311,6 +2320,7 @@ name = "settings_c"
 version = "0.1.0"
 dependencies = [
  "leptos",
+ "mews2-shared",
 ]
 
 [[package]]

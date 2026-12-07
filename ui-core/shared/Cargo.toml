@@ -13,6 +13,12 @@ crate-type = ["cdylib", "rlib"]
 leptos = { version = "0.8", features = ["csr"] }
 console_error_panic_hook = "0.1"
 wasm-bindgen = "0.2"
+# Fix pass 13, #27/#36/#45: the shared persisted-toggle store and the
+# local download/clipboard helpers need these browser APIs directly;
+# no crate in the tree enabled the web-sys features they need.
+js-sys = "0.3"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Window", "Storage", "Document", "Element", "HtmlElement", "HtmlAnchorElement", "HtmlInputElement", "HtmlTextAreaElement", "Blob", "BlobPropertyBag", "Url", "Location", "File", "FileList", "Navigator", "Clipboard"] }
 
 [profile.release]
 lto = true

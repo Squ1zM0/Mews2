@@ -11,27 +11,25 @@
 //! because the integration brief forbids rewriting the original crates.
 //!
 //! Screens mounted, all from the Dec 5, 2026 micro-builders:
-//! - Chat tab: approval card (c47 request, pending) above the chat view;
-//!   after Allow or Deny it animates out over ~250ms and leaves, and the
-//!   decision is recorded in the live Approvals history (fix pass 9).
+//! - Chat tab: the approval card now renders inside `ChatView`'s message
+//!   flow (fix pass 13, fixer 1); the app no longer mounts it above the
+//!   header (finding #6). The live Approvals history the Status screen
+//!   reads is still owned here, seeded from `SAMPLE_APPROVALS`.
 //! - Feed tab: FeedScreen. Ideas tab: IdeasTab. Goals tab: GoalsTab.
 //!   Library tab: LibraryTab.
 //! - Status screen (tap-avatar destination, c40-c44) and Settings (all
-//!   three batches) are not bottom tabs in Muse, so this assembly exposes
-//!   them through a small scaffolding nav row at the top of the content
-//!   area. That row is assembly scaffolding, not part of the Muse UI being
-//!   cloned, same precedent as the screen switcher in `SettingsB`. The
-//!   real triggers (avatar tap, settings gear tap) need navigation
-//!   callbacks the screen crates do not expose yet; wiring them is
-//!   follow-up work, not a rewrite of the screen crates.
+//!   three batches) are not bottom tabs in Muse. Fix pass 13 removed the
+//!   assembly scaffolding nav row that used to reach them (finding #1):
+//!   they are now reached through the drawers — the chat drawer
+//!   (`ChatView`'s `on_drawer_navigate`) and the tabs `NavDrawer` —
+//!   which call the same `go_to` screen switching the bar used.
 
 use std::time::Duration;
 
 use leptos::leptos_dom::helpers::set_timeout_with_handle;
 use leptos::prelude::*;
-use mews2_approval_card::{
-    share::share_space_request, ApprovalCard, ApprovalDecision, NeedsApprovalLink,
-};
+use mews2_approval_card::ApprovalDecision;
+use wasm_bindgen::JsCast;
 use mews2_chat_ui::ChatView;
 use mews2_feed_panel::FeedScreen;
 use mews2_settings_a::{
@@ -42,7 +40,7 @@ use mews2_settings_a::{
     SettingsBatchOne,
 };
 use mews2_settings_b::{SettingsB, SettingsBScreen};
-use mews2_shared::{ApprovalIcon, ApprovalItem, StatusScreen, SAMPLE_APPROVALS};
+use mews2_shared::{copy_to_clipboard, ApprovalIcon, ApprovalItem, StatusScreen, SAMPLE_APPROVALS};
 use mews2_shell::{BottomNavbar, Tab};
 use mews2_tabs::{GoalsTab, IdeasTab, LibraryTab};
 use settings_c::{
@@ -85,8 +83,9 @@ impl From<Tab> for Screen {
 
 impl Screen {
     /// The bottom tab this screen corresponds to, if it is one.
-    /// Status and Settings are not tabs, so they return `None` and leave
-    /// the navbar's active tab untouched.
+    /// Status and Settings are not tabs, so they return `None` — and
+    /// fix pass 13 (#4) hides the bottom navbar entirely on those
+    /// screens, so no stale tab pill can show while one is up.
     fn tab(self) -> Option<Tab> {
         match self {
             Screen::Chat => Some(Tab::Chat),
@@ -168,16 +167,18 @@ pub fn Mews2App() -> impl IntoView {
     let settings_c_screen = RwSignal::new(SettingsCScreen::Connectors);
     // Which settings-b screen a Main row asked for; SettingsB mounts on it.
     let settings_b_screen = RwSignal::new(SettingsBScreen::Redeem);
-    // Fix pass 9 (Dec 6, 2026): the chat approval card's dismiss state.
-    // `approvals` is the live Approvals history the Status screen reads:
-    // a decision on the card is recorded here first, newest row on top,
-    // so the record survives the card leaving. `approval_visible` gates
-    // the card and its "Needs approval" link in the chat view.
+    // Fix pass 13 (#6): the app no longer mounts the approval card or
+    // its "Needs approval" link above the header. Fixer 1 renders the
+    // card inside ChatView's message flow and the link inside the header
+    // pill, and ChatView reports the decision through
+    // `on_approval_decide`. The app records it here first (fix pass 9
+    // behavior), newest row on top of the live Approvals history the
+    // Status screen reads; ChatView itself removes the card after its
+    // ~250ms leave animation, so the app no longer owns any timer.
     let approvals = RwSignal::new(SAMPLE_APPROVALS.to_vec());
-    let approval_visible = RwSignal::new(true);
     let on_approval_decide = Callback::new(move |decision: ApprovalDecision| {
-        // Record first, before the card leaves. Allow and Deny both get
-        // a history row; the outcome wording matches the c41 rows.
+        // Allow and Deny both get a history row; the outcome wording
+        // matches the c41 rows. Pending is not a decision; ignore it.
         let outcome = match decision {
             ApprovalDecision::Allowed => "Approved sharing",
             ApprovalDecision::Denied => "Declined",
@@ -195,17 +196,6 @@ pub fn Mews2App() -> impl IntoView {
                 },
             );
         });
-        // Then let the card's 250ms leave animation play before removing
-        // it from the chat view. If the timer cannot be set, remove it
-        // at once rather than leaving a decided card stuck on screen.
-        if set_timeout_with_handle(
-            move || approval_visible.set(false),
-            Duration::from_millis(250),
-        )
-        .is_err()
-        {
-            approval_visible.set(false);
-        }
     });
     let on_select = Callback::new(move |tab: Tab| {
         active.set(tab);
@@ -247,6 +237,123 @@ pub fn Mews2App() -> impl IntoView {
             _ => {}
         }
     });
+    // Fix pass 13 (#3): the chat drawer's destination keys, wired to the
+    // app's real screens. `ChatView` fires `on_drawer_navigate:
+    // Callback<String>` with "new-chat" | "search" | "status" |
+    // "settings". Status/Settings land on their screens the
+    // same way the tabs drawer and the removed assembly bar did
+    // (Settings always reopens on Main). "new-chat" lands on the Chat
+    // tab — starting a fresh conversation is function phase (no
+    // chat-list state exists yet), and the navigation itself is the
+    // visible frame feedback. "search" has no search surface yet
+    // (finding #12 scope): it lands on Chat, the surface search will
+    // live in, rather than silently doing nothing.
+    let on_drawer_navigate = Callback::new(move |key: String| {
+        match key.as_str() {
+            "new-chat" | "search" => {
+                active.set(Tab::Chat);
+                go_to(screen, prev, Screen::Chat);
+            }
+            "status" => go_to(screen, prev, Screen::Status),
+            "settings" => {
+                settings_section.set(SettingsSection::Main);
+                settings_c_screen.set(SettingsCScreen::Connectors);
+                settings_b_screen.set(SettingsBScreen::Redeem);
+                go_to(screen, prev, Screen::Settings);
+            }
+            _ => {}
+        }
+    });
+    // Fix pass 13 (#20, fixer 3): the Status Share button opens a real
+    // share sheet — the native Web Share API (`navigator.share`), which
+    // on Freddy's iPhone opens the iOS share sheet. The payload is only
+    // the app title and the current page URL; no status text is claimed
+    // or invented, and no capture shows a share-sheet payload. The call
+    // goes through `Reflect`, not the typed `ShareData` binding: that
+    // binding needs a web-sys feature no crate in the tree enables, and
+    // the app manifest is outside this fixer's file list — the Reflect
+    // call is the same `navigator.share({title, url})` the typed
+    // binding would make, and `web_sys` re-exports `js_sys`, so no new
+    // dependency is needed. Where the API is absent or refuses the
+    // payload, the fallback copies the page URL to the clipboard (real
+    // effect, via the shared helper, which reports the true outcome)
+    // and shows a toast note for 3s — never a silent no-op, never a
+    // fake "shared" state.
+    let share_note = RwSignal::new(None::<&'static str>);
+    let on_share = Callback::new(move |_| {
+        let note = share_note;
+        let fallback = move |url: String| {
+            copy_to_clipboard(
+                &url,
+                Callback::new(move |ok| {
+                    note.set(Some(if ok {
+                        "Share sheet isn't available here — link copied."
+                    } else {
+                        "Share sheet isn't available here — couldn't copy the link."
+                    }));
+                    let _ = set_timeout_with_handle(
+                        move || note.set(None),
+                        Duration::from_millis(3000),
+                    );
+                }),
+            );
+        };
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let url = window.location().href().unwrap_or_default();
+        let navigator = window.navigator();
+        let nav_js: &JsValue = navigator.as_ref();
+        // Presence check first: `navigator.share` is undefined on
+        // browsers without Web Share, and calling `canShare` there
+        // would throw.
+        let Ok(share_fn) =
+            web_sys::js_sys::Reflect::get(nav_js, &JsValue::from_str("share"))
+        else {
+            fallback(url);
+            return;
+        };
+        if !share_fn.is_function() {
+            fallback(url);
+            return;
+        }
+        let data = web_sys::js_sys::Object::new();
+        let _ = web_sys::js_sys::Reflect::set(
+            &data,
+            &JsValue::from_str("title"),
+            &JsValue::from_str("Mews2"),
+        );
+        let _ = web_sys::js_sys::Reflect::set(
+            &data,
+            &JsValue::from_str("url"),
+            &JsValue::from_str(&url),
+        );
+        // `canShare` guard on the same Reflect path; a refusal (or a
+        // missing `canShare`) falls back to the clipboard copy.
+        let can_share = web_sys::js_sys::Reflect::get(nav_js, &JsValue::from_str("canShare"))
+            .ok()
+            .filter(|f| f.is_function())
+            .and_then(|f| {
+                web_sys::js_sys::Reflect::apply(
+                    f.unchecked_ref::<web_sys::js_sys::Function>(),
+                    nav_js,
+                    &web_sys::js_sys::Array::of1(&data),
+                )
+                .ok()
+            })
+            .and_then(|v| v.as_bool());
+        if can_share == Some(false) {
+            fallback(url);
+            return;
+        }
+        // The returned promise settles when the sheet closes; a user
+        // dismissing it rejects it, which is fine to drop.
+        let _ = web_sys::js_sys::Reflect::apply(
+            share_fn.unchecked_ref::<web_sys::js_sys::Function>(),
+            nav_js,
+            &web_sys::js_sys::Array::of1(&data),
+        );
+    });
     // X on the status screen returns to the chat tab.
     let close_status = Callback::new(move |_| {
         active.set(Tab::Chat);
@@ -286,6 +393,15 @@ pub fn Mews2App() -> impl IntoView {
             "voice" => {
                 settings_section.set(SettingsSection::SubScreens);
                 settings_b_screen.set(SettingsBScreen::VoiceAvatar);
+            }
+            // Fix pass 13 (#15, fixer 3): the Voice row navigates with
+            // key "voicelist" (exact arm from settings-b/src/lib.rs).
+            // SettingsB itself intercepts the key locally when the row
+            // is tapped inside it; this arm covers routes arriving
+            // from outside SettingsB.
+            "voicelist" => {
+                settings_section.set(SettingsSection::SubScreens);
+                settings_b_screen.set(SettingsBScreen::VoiceList);
             }
             "appearance" => {
                 settings_section.set(SettingsSection::SubScreens);
@@ -351,51 +467,30 @@ pub fn Mews2App() -> impl IntoView {
                 // column (Chat's measured width); on a phone it is
                 // full-width anyway.
                 <div class="mews2-content-column">
-                // F40: the scaffolding bar renders on every tab (it is how
-                // Status/Settings are reached) and sticks to the top of the
-                // scroll area, so it stays visible while scrolling.
-                <nav class="mews2-assembly-nav mews2-assembly-nav-top" aria-label="Assembly scaffolding">
-                    <span>"Assembly: "</span>
-                    <button on:click=move |_| go_to(screen, prev, Screen::Status)>"Status"</button>
-                    <button on:click=move |_| {
-                        // F41: reopening Settings always lands on Main /
-                        // Connectors, never on the last batch screen.
-                        settings_section.set(SettingsSection::Main);
-                        settings_c_screen.set(SettingsCScreen::Connectors);
-                        settings_b_screen.set(SettingsBScreen::Redeem);
-                        go_to(screen, prev, Screen::Settings);
-                    }>"Settings"</button>
-                </nav>
+                // Fix pass 13 (#1): the sticky "Assembly: Status /
+                // Settings" scaffolding bar is gone from every tab,
+                // including Chat. Status/Settings are reached through
+                // the chat drawer (on_drawer_navigate, #3), the tabs
+                // NavDrawer, and tapping the avatar pair in the chat
+                // header (on_avatar_tap below, wired to Status).
                 {move || match screen.get() {
                     Screen::Chat => view! {
-                        // Fix pass 9: the card and its link leave the chat
-                        // view once decided (after the 250ms leave
-                        // animation), so the chat returns to its normal
-                        // state with the composer visible.
-                        {move || {
-                            if approval_visible.get() {
-                                Some(view! {
-                                    <NeedsApprovalLink />
-                                    <ApprovalCard
-                                        request=share_space_request(
-                                            "Two Story House Framing Model",
-                                            "two-story-house-framing-model",
-                                        )
-                                        on_decide=on_approval_decide
-                                    />
-                                })
-                            } else {
-                                None
-                            }
-                        }}
-                        <ChatView />
+                        // Fix pass 13 (#6): the approval card and its
+                        // "Needs approval" link no longer render above
+                        // the header here; fixer 1 renders them inside
+                        // ChatView (message flow / header pill).
+                        <ChatView
+                            on_drawer_navigate=on_drawer_navigate
+                            on_approval_decide=on_approval_decide
+                            on_avatar_tap=Callback::new(move |_| go_to(screen, prev, Screen::Status))
+                        />
                     }
                     .into_any(),
-                    Screen::Feed => view! { <FeedScreen /> }.into_any(),
+                    Screen::Feed => view! { <FeedScreen on_navigate=navigate_drawer /> }.into_any(),
                     Screen::Ideas => view! { <IdeasTab on_navigate=navigate_drawer /> }.into_any(),
                     Screen::Goals => view! { <GoalsTab on_navigate=navigate_drawer /> }.into_any(),
                     Screen::Library => view! { <LibraryTab on_navigate=navigate_drawer /> }.into_any(),
-                    Screen::Status => view! { <StatusScreen on_close=close_status approvals=approvals /> }.into_any(),
+                    Screen::Status => view! { <StatusScreen on_close=close_status on_share=on_share approvals=approvals /> }.into_any(),
                     Screen::Settings => view! {
                         <nav class="mews2-assembly-nav" aria-label="Settings batches">
                             <button
@@ -449,12 +544,12 @@ pub fn Mews2App() -> impl IntoView {
                                     >"Wallet"</button>
                                 </nav>
                                 {move || match settings_c_screen.get() {
-                                    SettingsCScreen::Connectors => view! { <ConnectorsScreen on_close=close_settings /> }.into_any(),
-                                    SettingsCScreen::Credentials => view! { <SecureCredentialsStore on_close=close_settings /> }.into_any(),
-                                    SettingsCScreen::Devices => view! { <DevicesScreen on_close=close_settings /> }.into_any(),
-                                    SettingsCScreen::SettingsTop => view! { <SettingsTopDark on_close=close_settings /> }.into_any(),
-                                    SettingsCScreen::Upgrade => view! { <UpgradeScreen on_close=close_settings /> }.into_any(),
-                                    SettingsCScreen::Wallet => view! { <WalletScreen on_close=close_settings /> }.into_any(),
+                                    SettingsCScreen::Connectors => view! { <ConnectorsScreen on_close=close_settings on_navigate=navigate_settings /> }.into_any(),
+                                    SettingsCScreen::Credentials => view! { <SecureCredentialsStore on_close=close_settings on_navigate=navigate_settings /> }.into_any(),
+                                    SettingsCScreen::Devices => view! { <DevicesScreen on_close=close_settings on_navigate=navigate_settings /> }.into_any(),
+                                    SettingsCScreen::SettingsTop => view! { <SettingsTopDark on_close=close_settings on_navigate=navigate_settings /> }.into_any(),
+                                    SettingsCScreen::Upgrade => view! { <UpgradeScreen on_close=close_settings on_navigate=navigate_settings /> }.into_any(),
+                                    SettingsCScreen::Wallet => view! { <WalletScreen on_close=close_settings on_navigate=navigate_settings /> }.into_any(),
                                 }}
                             }
                             .into_any(),
@@ -464,7 +559,22 @@ pub fn Mews2App() -> impl IntoView {
                 }}
                 </div>
             </main>
-            <BottomNavbar active=active.read_only() on_select=on_select />
+            // Fix pass 13 (#4): the bottom navbar shows only on real tabs.
+            // Status and Settings are not tabs (captures c3–c5, c40–c44
+            // show no navbar there), so it unmounts on those screens
+            // instead of leaving the last tab's pill highlighted — the
+            // active pill can never lie about a screen that is not a tab.
+            <Show when=move || screen.get().tab().is_some()>
+                <BottomNavbar active=active.read_only() on_select=on_select />
+            </Show>
+            // Fix pass 13 (#20): fallback note for the Status share
+            // button, shown only when the native share sheet is
+            // unavailable (the sheet itself is the feedback on iOS).
+            // Inline styles: this toast must render with no dependency
+            // on any stylesheet. Clears after 3s.
+            {move || share_note.get().map(|text| view! {
+                <div role="status" style="position:fixed;left:16px;right:16px;bottom:96px;z-index:60;background:#2c2c2e;color:#ffffff;border-radius:12px;padding:12px 16px;font-size:15px;line-height:1.4;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,0.4);">{text}</div>
+            })}
         </div>
     }
 }

@@ -86,9 +86,15 @@ pub fn SettingsMid(#[prop(optional)] on_navigate: Option<Callback<&'static str>>
 /// Capture c5 (bottom of Main), deduplicated against c3/c4: the
 /// account section only. The Mews2 Account row navigates to the
 /// account screen via `on_navigate` (key "account", F33).
+/// Fix pass 13, #14: Log out opens a confirmation dialog; confirming
+/// shows a local signed-out state with a Sign in button that restores
+/// it. Frame-only state machine: the real session clear is backend
+/// work — nothing here signs the user out server-side.
 #[component]
 pub fn SettingsBottom(#[prop(optional)] on_navigate: Option<Callback<&'static str>>) -> impl IntoView {
     let nav = on_navigate.unwrap_or_else(|| Callback::new(|_| {}));
+    let (confirm_open, set_confirm_open) = signal(false);
+    let (signed_out, set_signed_out) = signal(false);
     view! {
         <>
             <Card>
@@ -100,9 +106,55 @@ pub fn SettingsBottom(#[prop(optional)] on_navigate: Option<Callback<&'static st
                     on_navigate=nav
                 />
             </Card>
-            <Card>
-                <button class="logout-row">"Log out"</button>
-            </Card>
+            {move || if signed_out.get() {
+                view! {
+                    <Card>
+                        <p class="card-body">"You are signed out (local preview — the real session is cleared server-side)."</p>
+                        <button
+                            class="link-blue"
+                            on:click=move |_| set_signed_out.set(false)
+                        >
+                            "Sign in"
+                        </button>
+                    </Card>
+                }.into_any()
+            } else {
+                view! {
+                    <Card>
+                        <button
+                            class="logout-row"
+                            on:click=move |_| set_confirm_open.set(true)
+                        >"Log out"</button>
+                    </Card>
+                }.into_any()
+            }}
+            {move || confirm_open.get().then(|| view! {
+                <div
+                    class="dialog-overlay"
+                    on:click=move |_| set_confirm_open.set(false)
+                >
+                    <div
+                        class="dialog-card"
+                        role="dialog"
+                        aria-label="Log out?"
+                        on:click=move |ev| ev.stop_propagation()
+                    >
+                        <h2 class="dialog-heading">"Log out of Mews2?"</h2>
+                        <p class="card-body">"You will need to sign in again to use Mews2."</p>
+                        <div class="dialog-buttons">
+                            <PillButton label="Cancel" kind="grey" on_click=Callback::new(move |_| set_confirm_open.set(false)) />
+                            <PillButton
+                                label="Log out"
+                                kind="grey"
+                                on_click=Callback::new(move |_| {
+                                    set_confirm_open.set(false);
+                                    set_signed_out.set(true);
+                                })
+                            />
+                        </div>
+                    </div>
+                </div>
+            })}
             <p class="version-footer">"Mews2 0.1.0"</p>
         </>
     }
