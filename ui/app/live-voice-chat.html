@@ -217,7 +217,7 @@
   var VOICE_NAME = "Charon"; // deep, calm, male. Spelled exactly — a misspelled voice silently falls back to the default.
   var SYSTEM_INSTRUCTION = "Speak slowly and calmly in a low, smooth voice. Keep every reply to 1-2 short sentences.";
   var TOKEN_ENDPOINT = "/api/session";
-  var WS_BASE = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+  var WS_BASE = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
   var RECONNECT_AFTER_MS = 9 * 60 * 1000;   // before the ~10-minute connection limit
   var SESSION_SOFT_LIMIT_MS = 14 * 60 * 1000; // before the 15-minute audio-session limit
 
@@ -659,8 +659,8 @@
   // ---------- WebSocket to Gemini Live ----------
   function connectWebSocket(token, reason){
     return new Promise(function(resolve, reject){
-      var url = WS_BASE + "?key=" + encodeURIComponent(token);
-      dbg("WS", "Opening WebSocket to Gemini Live (" + reason + "): " + WS_BASE + "?key=<ephemeral token, not logged>");
+      var url = WS_BASE + "?access_token=" + encodeURIComponent(token);
+      dbg("WS", "Opening WebSocket to Gemini Live (" + reason + "): " + WS_BASE + "?access_token=<ephemeral token, not logged>");
       var socket;
       try { socket = new WebSocket(url); }
       catch(e) { reject(e); return; }
@@ -1031,7 +1031,7 @@
     else lines.push("  (no token fetch yet — tap the mic)");
     lines.push("");
     lines.push("--- WEBSOCKET ---");
-    lines.push("Endpoint: " + WS_BASE + "?key=<ephemeral token, not logged>");
+    lines.push("Endpoint: " + WS_BASE + "?access_token=<ephemeral token, not logged>");
     lines.push("WebSocket now: " + (ws ? "readyState=" + ws.readyState + " setupDone=" + wsSetupDone : "(none)"));
     if (wsLog.length) wsLog.forEach(function(l){ lines.push("  " + l); });
     else lines.push("  (no WebSocket yet)");
