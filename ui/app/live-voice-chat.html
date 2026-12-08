@@ -134,9 +134,9 @@
 <div class="wrap">
 
   <div class="intro">
-    <div class="kicker">Gemini 4 Live · Charon · Free tier</div>
+    <div class="kicker">Gemini 4 Live · Algieba · Free tier</div>
     <h1>Talk to it. It talks straight back.</h1>
-    <p>Tap the <strong>big microphone button</strong> and just speak. One native speech-to-speech model — <strong>Google Gemini 4 Live</strong> (<span class="mono">gemini-4-live</span>), voice <strong>Charon</strong>, deep and calm — hears your audio and answers in audio, full-duplex. You can interrupt it mid-sentence, like a person. No speech-to-text step, no canned replies, no voice model in the browser.</p>
+    <p>Tap the <strong>big microphone button</strong> and just speak. One native speech-to-speech model — <strong>Google Gemini 4 Live</strong> (<span class="mono">gemini-4-live</span>), voice <strong>Algieba</strong>, smooth — hears your audio and answers in audio, full-duplex. You can interrupt it mid-sentence, like a person. No speech-to-text step, no canned replies, no voice model in the browser.</p>
   </div>
 
   <div class="banner warn" id="setupBanner" role="alert">
@@ -214,7 +214,7 @@
 
   // ---------- Config ----------
   var MODEL = "gemini-4-live";
-  var VOICE_NAME = "Charon"; // deep, calm, male. Spelled exactly — a misspelled voice silently falls back to the default.
+  var VOICE_NAME = "Algieba"; // smooth, calm.  Spelled exactly — a misspelled voice silently falls back to the default.
   var SYSTEM_INSTRUCTION = "Speak slowly and calmly in a low, smooth voice. Keep every reply to 1-2 short sentences.";
   var TOKEN_ENDPOINT = "/api/session";
   var WS_BASE = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
@@ -349,7 +349,7 @@
     var bubble = document.createElement("div");
     bubble.className = "bubble";
     var whoEl = document.createElement("span");
-    whoEl.className = "who"; whoEl.textContent = who === "user" ? "You" : "Charon";
+    whoEl.className = "who"; whoEl.textContent = who === "user" ? "You" : "Algieba";
     var textEl = document.createElement("span");
     textEl.className = "btext"; textEl.textContent = text || "";
     var timeEl = document.createElement("time");
@@ -409,7 +409,7 @@
     try {
       if (window.MediaMetadata) {
         navigator.mediaSession.metadata = new MediaMetadata({
-          title: "Live Voice Chat", artist: "Gemini 4 Live · Charon", album: "Voice conversation"
+          title: "Live Voice Chat", artist: "Gemini 4 Live · Algieba", album: "Voice conversation"
         });
       }
       navigator.mediaSession.playbackState = playing ? "playing" : "paused";
