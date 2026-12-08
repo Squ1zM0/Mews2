@@ -109,6 +109,14 @@ mews2_stop = { path = "core/stop" }
 name = "api-dispatcher"
 path = "api/[...route].rs"
 
+# The swarm live feed as its own plain-named function: the catch-all
+# dispatcher never served live (the bracket filename never mapped to a
+# function), so /api/swarm-thread is a separate [[bin]] in the
+# documented shape — one plain api/ file, one function.
+[[bin]]
+name = "swarm-thread"
+path = "api/swarm-thread.rs"
+
 [profile.release]
 lto = true
 opt-level = "z"
