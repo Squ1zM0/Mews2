@@ -122,12 +122,37 @@ export default async function handler(req, res) {
     });
   }
 
-  // Only the audio bytes + mime type go back to the browser. Never the key.
-  return json(res, 200, {
-    audio: inline.data,
-    mimeType:
+  // Google's TTS returns raw 24 kHz mono 16-bit PCM (mimeType
+  // "audio/L16;codec=pcm;rate=24000"), which Safari's <audio> element
+  // cannot play from a data URL ("The operation is not supported").
+  // Wrap it in a 44-byte WAV header so the browser can play it as
+  // audio/wav. If Google ever returns a real WAV, pass it through.
+  const pcm = Buffer.from(inline.data, "base64");
+  let audioB64 = inline.data;
+  let mimeOut = "audio/wav";
+  if (!(pcm.length >= 12 && pcm.slice(0, 4).toString("ascii") === "RIFF")) {
+    const header = Buffer.alloc(44);
+    header.write("RIFF", 0, "ascii");
+    header.writeUInt32LE(36 + pcm.length, 4);
+    header.write("WAVE", 8, "ascii");
+    header.write("fmt ", 12, "ascii");
+    header.writeUInt32LE(16, 16);
+    header.writeUInt16LE(1, 20); // PCM
+    header.writeUInt16LE(1, 22); // mono
+    header.writeUInt32LE(24000, 24);
+    header.writeUInt32LE(48000, 28); // byte rate
+    header.writeUInt16LE(2, 32); // block align
+    header.writeUInt16LE(16, 34); // bits per sample
+    header.write("data", 36, "ascii");
+    header.writeUInt32LE(pcm.length, 40);
+    audioB64 = Buffer.concat([header, pcm]).toString("base64");
+  } else {
+    mimeOut =
       typeof inline.mimeType === "string" && inline.mimeType
         ? inline.mimeType
-        : "audio/wav",
-  });
+        : "audio/wav";
+  }
+
+  // Only the audio bytes + mime type go back to the browser. Never the key.
+  return json(res, 200, { audio: audioB64, mimeType: mimeOut });
 }
