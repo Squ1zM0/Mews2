@@ -132,6 +132,7 @@
   .voice-btn{margin-top:14px;width:100%;border:1px solid var(--line2);background:var(--panel);color:var(--ink);border-radius:14px;padding:13px 16px;font:inherit;font-weight:700;font-size:15px;display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;text-align:left}
   .voice-btn:hover{background:var(--panel2)}
   .voice-btn .vdesc{font-weight:500;color:var(--muted);font-size:13.5px}
+  .voice-btn[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
   .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-end;justify-content:center;z-index:50}
   .modal-overlay.open{display:flex}
   .modal{background:var(--panel);color:var(--ink);border-radius:18px 18px 0 0;width:100%;max-width:560px;max-height:88vh;display:flex;flex-direction:column;overflow:hidden}
@@ -204,6 +205,10 @@
 
   <button class="voice-btn" id="voiceBtn" type="button" aria-haspopup="dialog">
     <span>Speaking voice</span><span class="vdesc" id="voiceSummary">Algieba · Smooth</span>
+  </button>
+
+  <button class="voice-btn" id="hyperBtn" type="button" aria-pressed="false">
+    <span>Hyper Hear</span><span class="vdesc" id="hyperSummary">Off · normal listening</span>
   </button>
 
   <div class="modal-overlay" id="voiceModal" role="dialog" aria-modal="true" aria-label="Speaking voice">
@@ -437,6 +442,33 @@
     VOICE_NAME = name;
     try { sessionStorage.setItem("live-voice-chat-voice", name); } catch(e) {}
     renderVoicePicker();
+
+  // ---------- Hyper Hear: always listening for quiet words and whispers,
+  // while trying not to pick up background songs. High-sensitivity voice
+  // detection, noise suppression off so whispers are not erased, auto-gain
+  // on to lift quiet speech. When the user whispers, the model whispers
+  // back. Needs a session restart to take effect (mic + VAD are set at
+  // setup), so toggling mid-chat stops and restarts the session.
+  var hyperHear = false;
+  try { hyperHear = sessionStorage.getItem("live-voice-chat-hyper") === "1"; } catch(e) {}
+  var hyperBtn = document.getElementById("hyperBtn"), hyperSummary = document.getElementById("hyperSummary");
+  function renderHyperBtn(){
+    if (!hyperBtn) return;
+    hyperBtn.setAttribute("aria-pressed", hyperHear ? "true" : "false");
+    if (hyperSummary) hyperSummary.textContent = hyperHear ? "On · hears whispers, ignores background songs" : "Off · normal listening";
+  }
+  function toggleHyperHear(){
+    hyperHear = !hyperHear;
+    try { sessionStorage.setItem("live-voice-chat-hyper", hyperHear ? "1" : "0"); } catch(e) {}
+    renderHyperBtn();
+    dbg("HYPER", "Hyper Hear " + (hyperHear ? "on — high-sensitivity VAD, noise suppression off, whispers answered in a whisper" : "off — normal listening"));
+    if (running) {
+      stopSession("Hyper Hear " + (hyperHear ? "turned on" : "turned off"));
+      startSession("Hyper Hear " + (hyperHear ? "on" : "off"));
+    }
+  }
+  if (hyperBtn) hyperBtn.addEventListener("click", toggleHyperHear);
+  renderHyperBtn();
     dbg("VOICE", "Voice changed to " + name + " (" + voiceDesc(name) + ")" + (wasLive ? " — session stopped, tap mic to restart with new voice" : ""));
     if (wasLive) stopSession("voice changed to " + name);
   }
@@ -874,6 +906,7 @@
 
       socket.onopen = function(){
         connectionStartedAt = Date.now();
+        var sysText = SYSTEM_INSTRUCTION + (hyperHear ? " Hyper Hear is on: listen for very quiet speech and whispers, and ignore background music and songs — only answer the user's own voice, never lyrics or TV audio. If the user whispers, whisper back in a soft, low voice, same short replies." : "");
         var setup = {
           setup: {
             model: "models/" + MODEL,
@@ -881,7 +914,8 @@
               responseModalities: ["AUDIO"],
               speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICE_NAME } } }
             },
-            systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
+            systemInstruction: { parts: [{ text: sysText }] },
+            realtimeInputConfig: { automaticActivityDetection: { disabled: false, startOfSpeechSensitivity: hyperHear ? "START_SENSITIVITY_HIGH" : "START_SENSITIVITY_UNSPECIFIED", endOfSpeechSensitivity: hyperHear ? "END_SENSITIVITY_HIGH" : "END_SENSITIVITY_UNSPECIFIED", silenceDurationMs: hyperHear ? 800 : 500 } },
             tools: [{ functionDeclarations: [{ name: "change_voice", description: "Switch to a different speaking voice. The page stops this session and restarts it with the new voice, then the new voice greets the user.", parameters: { type: "OBJECT", properties: { voiceName: { type: "STRING", description: "One of: Zephyr, Puck, Charon, Kore, Fenrir, Leda, Orus, Aoede, Callirrhoe, Autonoe, Enceladus, Iapetus, Umbriel, Algieba, Despina, Erinome, Algenib, Rasalgethi, Laomedeia, Achernar, Alnilam, Schedar, Gacrux, Pulcherrima, Achird, Zubenelgenubi, Vindemiatrix, Sadachbia, Sadaltager, Sulafat" } }, required: ["voiceName"] } }] }],
             inputAudioTranscription: {},
             outputAudioTranscription: {},
@@ -1090,11 +1124,11 @@
 
     var micPromise = navigator.mediaDevices && navigator.mediaDevices.getUserMedia
       ? navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
+          audio: { echoCancellation: true, noiseSuppression: !hyperHear, autoGainControl: true, channelCount: 1 }
         })
       : Promise.reject(new Error("getUserMedia is not available in this browser"));
     micPromise.then(function(stream){ pendingMicStream = stream; }, function(){});
-    dbg("MIC", "getUserMedia requested with echoCancellation=true noiseSuppression=true autoGainControl=true (full-duplex: the mic stays live while Gemini speaks, so you can interrupt)");
+    dbg("MIC", "getUserMedia requested with echoCancellation=true noiseSuppression=" + (!hyperHear) + " autoGainControl=true (Hyper Hear " + (hyperHear ? "on — whispers kept" : "off") + "; full-duplex: the mic stays live while Gemini speaks, so you can interrupt)");
     var tokenPromise = fetchToken("start");
 
     Promise.all([micPromise, tokenPromise]).then(function(results){
@@ -1247,6 +1281,7 @@
     lines.push("--- MODEL / SESSION ---");
     lines.push("Model: " + MODEL + " (native speech-to-speech, one model hears audio and talks back)");
     lines.push("Voice: speechConfig voiceName=" + VOICE_NAME + " (" + voiceDesc(VOICE_NAME) + ")");
+    lines.push("Hyper Hear: " + (hyperHear ? "on (high-sensitivity VAD, noise suppression off, whispers answered in a whisper, background songs ignored)" : "off"));
     lines.push("System instruction: " + JSON.stringify(SYSTEM_INSTRUCTION));
     lines.push("State now: " + state + " | running=" + running + " live=" + live + " reconnecting=" + reconnecting);
     lines.push("Session started: " + (sessionStartedAt ? new Date(sessionStartedAt).toISOString() + " (" + fmtTimer(Date.now() - sessionStartedAt) + " ago)" : "(not live)"));
