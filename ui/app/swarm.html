@@ -487,6 +487,16 @@
   loadLive();
   setInterval(loadLive, POLL_MS);
 
+  // Refresh fix: iOS Safari throttles timers while the page is hidden,
+  // so the 20-second poll stalls in the background and new messages
+  // only appear after a manual refresh. Refetch the moment the page
+  // becomes visible again, regains focus, or comes back online.
+  document.addEventListener("visibilitychange", function(){
+    if (!document.hidden) loadLive();
+  });
+  window.addEventListener("focus", loadLive);
+  window.addEventListener("online", loadLive);
+
   // Minimize: collapse to the header bar, docked at the bottom.
   // Tapping the header bar or the button again restores the window.
   function setMinimized(on){
