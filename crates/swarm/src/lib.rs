@@ -19,6 +19,8 @@
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde::{Deserialize, Serialize};
 
+pub mod typing;
+
 /// One thread entry: everything from one `### ` heading line to the
 /// next `### ` heading (or end of file), in full, no subset.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +44,10 @@ pub struct ThreadFeed {
     pub count: usize,
     /// Every entry, oldest first, newest last.
     pub entries: Vec<ThreadEntry>,
+    /// Members with a live typing signal (heartbeat within 15 seconds).
+    /// Empty when typing is unconfigured or nobody is typing.
+    #[serde(default)]
+    pub typists: Vec<String>,
 }
 
 /// Parse one heading line (`### 2026-12-07 21:45 MST — Cobalt-House: title`)

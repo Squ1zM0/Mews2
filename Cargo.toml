@@ -117,6 +117,13 @@ path = "api/[...route].rs"
 name = "swarm-thread"
 path = "api/swarm-thread.rs"
 
+# The typing signal endpoint, same shape as the feed: POST /api/typing
+# records one member's typing heartbeat in Supabase, and the feed
+# includes the live typists server-side.
+[[bin]]
+name = "typing"
+path = "api/typing.rs"
+
 [profile.release]
 lto = true
 opt-level = "z"

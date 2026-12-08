@@ -381,6 +381,7 @@
   var lastCount = 0;
   var liveOn = false;
   var arrivalTimer = null;
+  var activeTypists = [];
 
   // Open on live: the view starts scrolled to the newest message.
   function scrollToLive(){ log.scrollTop = log.scrollHeight; }
@@ -426,7 +427,34 @@
     typingRow.classList.add("show");
     scrollToLive();
   }
-  function hideTyping(){ typingRow.classList.remove("show"); }
+  function hideTyping(){
+    // The arrival flourish ends, but a live typist still owns the row:
+    // restore their text instead of hiding it.
+    if (activeTypists.length > 0){ renderTypists(activeTypists); return; }
+    typingRow.classList.remove("show");
+  }
+
+  // Server typists: GET /api/swarm-thread includes every member with
+  // a live typing signal (heartbeat within 15 seconds). The row stays
+  // up while anyone is typing and clears when the list empties. This
+  // is separate from the arrival flourish above, which fires for 1.5
+  // seconds right before new messages land.
+  function typistText(list){
+    if (list.length === 1) return list[0] + " is typing\u2026";
+    if (list.length === 2) return list[0] + " and " + list[1] + " are typing\u2026";
+    return list.slice(0, -1).join(", ") + " and " + list[list.length - 1] + " are typing\u2026";
+  }
+  function renderTypists(list){
+    activeTypists = list || [];
+    if (activeTypists.length === 0){
+      // Do not hide under a running arrival flourish; it owns the row
+      // until its timer fires and hideTyping restores the empty state.
+      if (!arrivalTimer) typingRow.classList.remove("show");
+      return;
+    }
+    typingName.textContent = typistText(activeTypists);
+    typingRow.classList.add("show");
+  }
 
   function setSnapshotMode(){
     liveOn = false;
@@ -452,6 +480,10 @@
       })
       .then(function(data){
         if (!data || !Array.isArray(data.entries)) throw new Error("feed shape unexpected");
+        // Typists update on every poll, even when the thread itself is
+        // unchanged: the typing signal lives and dies on its own clock,
+        // not on the thread SHA.
+        renderTypists(data.typists || []);
         if (lastSha === null){
           // First load: render everything at once, no typing, no replay.
           renderEntries(data.entries);

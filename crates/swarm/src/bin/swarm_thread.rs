@@ -19,6 +19,7 @@
 //! the page must never be described as live while it answers 503.
 
 use http::Method;
+use mews2_swarm::typing::TypingStore;
 use mews2_swarm::{fetch_thread, ThreadFeed};
 use serde_json::json;
 use vercel_runtime::{run, service_fn, Error, Request, Response, ResponseBody};
@@ -54,10 +55,18 @@ pub async fn handler(req: Request) -> Result<Response<ResponseBody>, Error> {
     };
     match fetch_thread(&token).await {
         Ok((sha, entries)) => {
+            // Typing is additive: if the typing store is unconfigured
+            // or unreadable, the feed still serves entries with an
+            // empty typists list. Typing must never take the chat down.
+            let typists = match TypingStore::from_env() {
+                Ok(store) => store.active().await.unwrap_or_default(),
+                Err(_) => Vec::new(),
+            };
             let feed = ThreadFeed {
                 sha,
                 count: entries.len(),
                 entries,
+                typists,
             };
             let body = serde_json::to_string(&feed)
                 .map_err(|e| Error::from(e.to_string()))?;
