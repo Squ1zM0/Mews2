@@ -128,6 +128,17 @@
   .footnote{margin-top:16px;color:var(--muted);font-size:13px}
   .footnote a{color:var(--accent)}
   @media (prefers-reduced-motion: reduce){.orb,.orb-ring,.levelfill{transition:none !important}}
+
+  .voice-panel{margin-top:14px}
+  .voice-panel summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:13px 16px;font-weight:700;font-size:15px}
+  .voice-panel summary::-webkit-details-marker{display:none}
+  .voice-panel summary .vdesc{font-weight:500;color:var(--muted);font-size:13.5px}
+  .voicegrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:0 16px 16px}
+  .voicecard{border:1px solid var(--line2);background:var(--panel);color:var(--ink);border-radius:11px;padding:9px 10px;text-align:left;font:inherit;min-height:52px}
+  .voicecard b{display:block;font-size:14px}
+  .voicecard span{font-size:12px;color:var(--muted)}
+  .voicecard[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);outline:2px solid var(--accent-bright)}
+  .voicenote{padding:0 16px 14px;color:var(--muted);font-size:12.5px}
 </style>
 </head>
 <body>
@@ -180,6 +191,12 @@
     </button>
   </section>
 
+  <details class="panel voice-panel" id="voicePanel">
+    <summary><span>Speaking voice</span><span class="vdesc" id="voiceSummary">Algieba · Smooth</span></summary>
+    <div class="voicegrid" id="voiceGrid" role="group" aria-label="Gemini Live voices"></div>
+    <p class="voicenote">All 30 voices Google publishes for Gemini Live (gemini-4-live). Tap one, then tap the mic — a voice change takes effect on the next session, so if you're mid-chat, tap the mic to stop and start again.</p>
+  </details>
+
   <section class="panel transcript-panel" aria-label="Conversation">
     <div class="t-head">
       <h2>Conversation</h2>
@@ -215,6 +232,12 @@
   // ---------- Config ----------
   var MODEL = "gemini-4-live";
   var VOICE_NAME = "Algieba"; // smooth, calm.  Spelled exactly — a misspelled voice silently falls back to the default.
+
+  // All 30 voices Google publishes for Gemini Live, with Google's one-word description.
+  // Source: Google Live API voice list (cloud.google.com/vertex-ai/generative-ai/docs/live-api/configure-language-voice), checked Dec 8, 2026.
+  var VOICES = [["Zephyr","Bright"],["Puck","Upbeat"],["Charon","Informative"],["Kore","Firm"],["Fenrir","Excitable"],["Leda","Youthful"],["Orus","Firm"],["Aoede","Breezy"],["Callirrhoe","Easy-going"],["Autonoe","Bright"],["Enceladus","Breathy"],["Iapetus","Clear"],["Umbriel","Easy-going"],["Algieba","Smooth"],["Despina","Smooth"],["Erinome","Clear"],["Algenib","Gravelly"],["Rasalgethi","Informative"],["Laomedeia","Upbeat"],["Achernar","Soft"],["Alnilam","Firm"],["Schedar","Even"],["Gacrux","Mature"],["Pulcherrima","Forward"],["Achird","Friendly"],["Zubenelgenubi","Casual"],["Vindemiatrix","Gentle"],["Sadachbia","Lively"],["Sadaltager","Knowledgeable"],["Sulafat","Warm"]];
+  function voiceDesc(name){ for (var i=0;i<VOICES.length;i++) if (VOICES[i][0]===name) return VOICES[i][1]; return ""; }
+  try { var savedVoice = sessionStorage.getItem("live-voice-chat-voice"); if (savedVoice && voiceDesc(savedVoice)) VOICE_NAME = savedVoice; } catch(e) {}
   var SYSTEM_INSTRUCTION = "Speak slowly and calmly in a low, smooth voice. Keep every reply to 1-2 short sentences.";
   var TOKEN_ENDPOINT = "/api/session";
   var WS_BASE = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
@@ -265,6 +288,33 @@
   var conversation = []; // {who:"user"|"bot"|"sys", text, at}
   var currentUserBubble = null, currentBotBubble = null;
   var restoredElapsedMs = 0;
+
+
+  // ---------- Voice picker ----------
+  var voiceGrid = document.getElementById("voiceGrid"), voiceSummary = document.getElementById("voiceSummary");
+  function renderVoicePicker(){
+    if (!voiceGrid) return;
+    voiceGrid.innerHTML = "";
+    VOICES.forEach(function(v){
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "voicecard"; b.setAttribute("aria-pressed", v[0] === VOICE_NAME ? "true" : "false");
+      b.innerHTML = "<b></b><span></span>";
+      b.querySelector("b").textContent = v[0]; b.querySelector("span").textContent = v[1];
+      b.addEventListener("click", function(){ selectVoice(v[0]); });
+      voiceGrid.appendChild(b);
+    });
+    if (voiceSummary) voiceSummary.textContent = VOICE_NAME + " · " + voiceDesc(VOICE_NAME);
+  }
+  function selectVoice(name){
+    if (!voiceDesc(name)) return;
+    var wasLive = running;
+    VOICE_NAME = name;
+    try { sessionStorage.setItem("live-voice-chat-voice", name); } catch(e) {}
+    renderVoicePicker();
+    dbg("VOICE", "Voice changed to " + name + " (" + voiceDesc(name) + ")" + (wasLive ? " — session stopped, tap mic to restart with new voice" : ""));
+    if (wasLive) stopSession("voice changed to " + name);
+  }
+  renderVoicePicker();
 
   // ---------- Session restore (this tab only; Clear deletes it) ----------
   var SESSION_KEY = "live-voice-chat-gemini-v1";
@@ -1015,7 +1065,7 @@
     lines.push("");
     lines.push("--- MODEL / SESSION ---");
     lines.push("Model: " + MODEL + " (native speech-to-speech, one model hears audio and talks back)");
-    lines.push("Voice: speechConfig voiceName=" + VOICE_NAME + " (deep, calm, male)");
+    lines.push("Voice: speechConfig voiceName=" + VOICE_NAME + " (" + voiceDesc(VOICE_NAME) + ")");
     lines.push("System instruction: " + JSON.stringify(SYSTEM_INSTRUCTION));
     lines.push("State now: " + state + " | running=" + running + " live=" + live + " reconnecting=" + reconnecting);
     lines.push("Session started: " + (sessionStartedAt ? new Date(sessionStartedAt).toISOString() + " (" + fmtTimer(Date.now() - sessionStartedAt) + " ago)" : "(not live)"));
