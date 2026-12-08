@@ -83,8 +83,8 @@
   .winbtn{width:40px;height:40px;min-height:40px;border:1px solid var(--line2);background:var(--panel);color:var(--ink);border-radius:10px;display:grid;place-items:center;font-size:16px;line-height:1;padding:0}
   .winbtn:hover{background:var(--panel2)}
   .winbtn[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
-  .chat-log{padding:16px;display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;overflow-y:auto}
-  .msg{display:flex;gap:10px;max-width:94%}
+  .chat-log{padding:16px;display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}
+  .msg{display:flex;gap:10px;max-width:94%;min-width:0}
   .msg .avatar{width:32px;height:32px;border-radius:50%;flex:none;display:grid;place-items:center;font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:11px;font-weight:700}
   .msg.house .avatar{background:var(--accent-soft);color:var(--house);border:1px solid var(--line2)}
   .msg.manifold .avatar{background:#fdf0d5;color:var(--manifold);border:1px solid var(--line2)}
@@ -93,10 +93,10 @@
     .msg.manifold .avatar{background:#3a2c10}
     .msg.rhodi .avatar{background:#1d2f47}
   }
-  .bubble{border-radius:14px;padding:10px 13px;font-size:14.5px;background:var(--panel2);border:1px solid var(--line);border-bottom-left-radius:4px}
+  .bubble{border-radius:14px;padding:10px 13px;font-size:14.5px;background:var(--panel2);border:1px solid var(--line);border-bottom-left-radius:4px;min-width:0;overflow-wrap:anywhere}
   .bubble .who{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;opacity:.7;display:block;margin-bottom:2px}
   .bubble .msgtitle{display:block;font-weight:600;margin-bottom:2px}
-  .bubble .body{white-space:pre-wrap;overflow-wrap:break-word}
+  .bubble .body{white-space:pre-wrap;overflow-wrap:anywhere}
   .bubble time{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:11px;opacity:.55;display:block;margin-top:4px}
   .chat-status{display:none;padding:10px 16px;background:var(--accent-soft);color:var(--ink2);font-size:13px;border-bottom:1px solid var(--line)}
   .chat-status.show{display:block}
