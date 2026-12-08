@@ -103,6 +103,10 @@ mod schedules_stop_bin;
 #[path = "../crates/schedules/src/bin/schedules_run.rs"]
 mod schedules_run_bin;
 
+// Swarm live thread feed (crates/swarm crate).
+#[path = "../crates/swarm/src/bin/swarm_thread.rs"]
+mod swarm_thread_bin;
+
 #[tokio::main]
 async fn main() -> Result<(), Error> {
     run(service_fn(handler)).await
@@ -195,6 +199,8 @@ async fn handler(req: Request) -> Result<Response<ResponseBody>, Error> {
         ["api", "ideas"] => ideas_bin::handler(req).await,
         ["api", "ideas", _, "build"] => ideas_build_bin::handler(req).await,
         ["api", "settings"] => settings_bin::handler(req).await,
+        // Swarm live thread feed.
+        ["api", "swarm", "thread"] => swarm_thread_bin::handler(req).await,
         // Phase 2 stubs.
         ["api", "voice", "tts"] => voice_tts_bin::handler(req).await,
         ["api", "calls", "place"] => calls_place_bin::handler(req).await,

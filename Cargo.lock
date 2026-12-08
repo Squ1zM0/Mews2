@@ -1262,6 +1262,7 @@ dependencies = [
  "mews2-library-api",
  "mews2-phase2-stubs",
  "mews2-schedules",
+ "mews2-swarm",
  "mews2_limiter",
  "mews2_stop",
  "reqwest",
@@ -1448,6 +1449,16 @@ dependencies = [
  "console_error_panic_hook",
  "leptos",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "mews2-swarm"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "reqwest",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

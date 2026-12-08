@@ -37,6 +37,7 @@ members = [
     "crates/library",
     "crates/phase2",
     "crates/schedules",
+    "crates/swarm",
     # Core: LLM clients, limiter, stop token, router (C1-C4, R1).
     "core/client",
     "core/coding",
@@ -98,6 +99,7 @@ mews2-goals-api = { path = "crates/goals" }
 mews2-library-api = { path = "crates/library" }
 mews2-phase2-stubs = { path = "crates/phase2" }
 mews2-schedules = { path = "crates/schedules" }
+mews2-swarm = { path = "crates/swarm" }
 mews2_limiter = { path = "core/limiter" }
 mews2_stop = { path = "core/stop" }
 
