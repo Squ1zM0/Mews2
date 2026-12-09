@@ -1,0 +1,135 @@
+// POST /api/clip — same-origin proxy for the Cobalt clip service.
+//
+// Why: the page used to fetch clips straight from the localtunnel URL,
+// and the tunnel edge serves a 511 "Tunnel website ahead!" page to
+// browser requests that do not carry the bypass header — and cloud
+// browsers cannot be relied on to reach the tunnel at all (Dec 9, 2026:
+// every normal-turn clip fetch failed in the cloud browser while the
+// service was healthy, and Freddy's iPhone played the same clips fine).
+// A server-side fetch does not go through the browser/tunnel edge, so
+// this endpoint forwards the request to the clip service and returns
+// the audio same-origin. The page tries /api/clip first and keeps the
+// tunnel URL as a fallback.
+//
+// The clip service lives on the Cobalt VM (127.0.0.1:8177) and is exposed
+// publicly at https://curly-knives-win.loca.lt/clip. Vercel cannot reach
+// the VM's localhost, so the proxy forwards to the public tunnel URL
+// server-side, with the Bypass-Tunnel-Reminder header the tunnel
+// requires. Set CLIP_SERVICE_URL to point it somewhere else.
+//
+// Limits: text 1..600 chars (the service's cap — the page chunks replies
+// under it; oversize gets the service's 413). Voice is passed through;
+// the service validates it against its allow-list. The serverless window
+// is ~10s, so the forward times out at 9s like /api/coach-reply —
+// steady-state renders are ~4s; a queued render that misses the window
+// 504s and the page retries / falls back to the tunnel URL.
+//
+// Vercel Node Serverless Function (zero dependencies, global fetch).
+// Written in plain-JS style so `node --check` passes on the file itself.
+
+function json(res, status, body) {
+  res.status(status);
+  res.setHeader("Content-Type", "application/json");
+  res.setHeader("Cache-Control", "no-store");
+  res.end(JSON.stringify(body));
+}
+
+var CLIP_SERVICE_URL =
+  process.env.CLIP_SERVICE_URL || "https://curly-knives-win.loca.lt/clip";
+var MAX_TEXT = 600; // the clip service's cap (HTTP 413 above it)
+var FETCH_TIMEOUT_MS = 9000; // under the 10s default serverless limit
+
+export default async function handler(req, res) {
+  // Health probe: the page does not call this, but a GET says plainly
+  // whether the proxy is up and where it forwards to. No secret is ever
+  // returned.
+  if (req.method === "GET") {
+    return json(res, 200, {
+      ok: true,
+      service: "clip-proxy",
+      upstream: CLIP_SERVICE_URL,
+    });
+  }
+  if (req.method !== "POST") {
+    res.setHeader("Allow", "GET, POST");
+    return json(res, 405, { error: "method not allowed" });
+  }
+
+  var body = req.body;
+  if (typeof body === "string") {
+    try {
+      body = JSON.parse(body);
+    } catch (e) {
+      return json(res, 400, { error: "Invalid JSON body." });
+    }
+  }
+  body = body || {};
+
+  var text = typeof body.text === "string" ? body.text : "";
+  if (!text) return json(res, 400, { error: "No text given." });
+  if (text.length > MAX_TEXT) {
+    return json(res, 413, {
+      ok: false,
+      error: "text too long (max " + MAX_TEXT + " chars)",
+    });
+  }
+  var voice =
+    typeof body.voice === "string" && body.voice ? body.voice : "default";
+
+  var controller = null;
+  var timer = null;
+  try {
+    controller = new AbortController();
+    timer = setTimeout(function () {
+      controller.abort();
+    }, FETCH_TIMEOUT_MS);
+  } catch (e) {
+    controller = null;
+  }
+
+  var r;
+  try {
+    r = await fetch(CLIP_SERVICE_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Bypass-Tunnel-Reminder": "1",
+      },
+      body: JSON.stringify({ text: text, voice: voice }),
+      signal: controller ? controller.signal : undefined,
+    });
+  } catch (e) {
+    if (timer) clearTimeout(timer);
+    var aborted = e && e.name === "AbortError";
+    return json(res, aborted ? 504 : 502, {
+      ok: false,
+      error: aborted
+        ? "Clip render timed out."
+        : "Could not reach the clip service.",
+    });
+  }
+  if (timer) clearTimeout(timer);
+
+  if (!r.ok) {
+    return json(res, r.status, {
+      ok: false,
+      error: "Clip service returned HTTP " + r.status + ".",
+    });
+  }
+
+  var buf = null;
+  try {
+    buf = Buffer.from(await r.arrayBuffer());
+  } catch (e) {
+    buf = null;
+  }
+  if (!buf || !buf.length) {
+    return json(res, 502, { ok: false, error: "Clip service returned no audio." });
+  }
+
+  res.status(200);
+  res.setHeader("Content-Type", "audio/mpeg");
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Content-Length", String(buf.length));
+  res.end(buf);
+}
