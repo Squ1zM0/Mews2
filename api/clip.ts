@@ -43,6 +43,46 @@ function json(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
+// Per-person auth (Dec 9, 2026: email + Passkey, Freddy): every POST
+// here requires a signed-in user — the clip proxy is gated so nobody
+// anonymous can burn the clip service. The page sends
+// Authorization: Bearer <access_token> (Supabase Auth JWT); this
+// verifies it against GoTrue (GET /auth/v1/user) using the server-side
+// env vars already set on Vercel (SUPABASE_URL,
+// SUPABASE_SERVICE_ROLE_KEY — the service key is only the apikey for
+// the Auth call, never returned). No token, or a token GoTrue rejects,
+// answers 401 and nothing renders. The GET health probe stays open:
+// it reports only the upstream URL, never user data.
+async function verifyAuth(req) {
+  var auth = req.headers && req.headers.authorization
+    ? String(req.headers.authorization)
+    : "";
+  var m = /^Bearer\s+(.+)$/.exec(auth);
+  if (!m) return null;
+  var token = m[1].trim();
+  if (!token) return null;
+  var url = process.env.SUPABASE_URL;
+  var key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return null;
+  var r;
+  try {
+    r = await fetch(url.replace(/\/$/, "") + "/auth/v1/user", {
+      headers: { apikey: key, Authorization: "Bearer " + token },
+    });
+  } catch (e) {
+    return null;
+  }
+  if (!r.ok) return null;
+  var u = null;
+  try {
+    u = await r.json();
+  } catch (e) {
+    u = null;
+  }
+  if (!u || typeof u.id !== "string" || !u.id) return null;
+  return { id: u.id, email: typeof u.email === "string" ? u.email : null };
+}
+
 var CLIP_SERVICE_URL =
   process.env.CLIP_SERVICE_URL || "https://curly-knives-win.loca.lt/clip";
 var MAX_TEXT = 600; // the clip service's cap (HTTP 413 above it)
@@ -62,6 +102,13 @@ export default async function handler(req, res) {
   if (req.method !== "POST") {
     res.setHeader("Allow", "GET, POST");
     return json(res, 405, { error: "method not allowed" });
+  }
+
+  // Sign-in gate: no valid session, no clip. The page requires
+  // sign-in anyway; this stops anonymous burn of the clip service.
+  var authUser = await verifyAuth(req);
+  if (!authUser) {
+    return json(res, 401, { error: "Sign in required." });
   }
 
   var body = req.body;
