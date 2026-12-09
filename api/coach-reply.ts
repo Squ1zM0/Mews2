@@ -229,6 +229,15 @@ export default async function handler(req, res) {
         max_tokens: MAX_TOKENS,
         temperature: 0.7,
         stream: false,
+        // Nemotron reasons before it answers (600+ reasoning tokens,
+        // ~19s per turn — every live reply timed out at the 9s fetch
+        // limit). Thinking off: the same reply in ~1.2s, 0 reasoning
+        // tokens, well inside the serverless window. The replies are a
+        // sentence or two; the instruction carries the coaching, not a
+        // hidden reasoning trace. Verified live against the real API
+        // Dec 9, 2026 (thinking on: 19.0s/641 reasoning tokens;
+        // thinking off: 1.2s/0 reasoning tokens, same JSON reply).
+        chat_template_kwargs: { thinking: false },
       }),
       signal: controller ? controller.signal : undefined,
     });
