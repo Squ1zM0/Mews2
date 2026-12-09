@@ -183,23 +183,18 @@
   .postpath a{color:var(--accent);font-weight:600}
 
 
-  /* 3D node container — ever-present in the full-screen live chat
-     overlay (maximized desktop / full-screen mobile), Atlas central. */
-  .node3d{display:none;flex:none;padding:8px 16px 4px;background:var(--panel2);border-bottom:1px solid var(--line);text-align:center}
-  .chat.maximized .node3d{display:block}
-  @media (max-width:760px){.chat:not(.minimized) .node3d{display:block}}
-  .node3d-stage{position:relative;width:190px;height:104px;margin:0 auto;perspective:520px}
-  .node3d-orbit{position:absolute;inset:6px 18px;border:1px solid var(--line2);border-radius:50%;transform:rotateX(62deg);animation:node3dspin 14s linear infinite;transform-style:preserve-3d}
-  @keyframes node3dspin{from{transform:rotateX(62deg) rotateZ(0deg)}to{transform:rotateX(62deg) rotateZ(360deg)}}
-  .node3d-center{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2;background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent);border-radius:50%;width:52px;height:52px;display:grid;place-items:center;font-weight:700;font-size:12px;box-shadow:var(--shadow)}
-  .node3d-node{position:absolute;z-index:3;transform:translate(-50%,-50%);background:var(--panel);color:var(--ink);border:1px solid var(--line2);border-radius:999px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;min-height:28px}
-  .node3d-node:hover,.node3d-node:focus-visible{border-color:var(--accent);color:var(--accent)}
-  .node3d-node.bumped{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);box-shadow:0 0 0 6px var(--accent-soft)}
-  .node3d-note{margin:2px 0 4px;font-size:11.5px;color:var(--muted);min-height:15px}
-  @media (prefers-reduced-motion: reduce){.node3d-orbit{animation:none}}
+  /* Live-chat top section: reuses the joined-agents 3D tree
+     (#swarmTreeData + same canvas renderer) — green glow = active
+     (thread entry or typing within the last 30 minutes). */
+  .chat-tree{flex:none;padding:6px 12px 2px;background:var(--panel2);border-bottom:1px solid var(--line);text-align:center}
+  #chatTree{width:100%;height:150px;display:block;cursor:grab;touch-action:none}
+  .chat.maximized #chatTree{height:200px}
+  #chatTree.dragging{cursor:grabbing}
+  .chat-tree-note{margin:0 0 4px;font-size:11.5px;color:var(--muted)}
+  .chat-tree-note .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 8px #22c55e;vertical-align:middle;margin-right:4px}
   /* Minimized: collapse to the header bar, still docked bottom-right */
   .chat.minimized{height:auto}
-  .chat.minimized .chat-log,.chat.minimized .composer,.chat.minimized .typing,.chat.minimized .chat-status,.chat.minimized .node3d{display:none !important}
+  .chat.minimized .chat-log,.chat.minimized .composer,.chat.minimized .typing,.chat.minimized .chat-status,.chat.minimized .chat-tree{display:none !important}
   .chat.minimized .chat-head{border-bottom:none;cursor:pointer}
   /* Maximized: fill the view */
   .chat.maximized{inset:0;right:0;bottom:0;width:auto;height:auto;border-radius:0;border:none;z-index:70}
@@ -398,16 +393,9 @@
 
     <div class="chat-status" id="chatStatus" role="status"></div>
 
-    <div class="node3d" id="node3d" aria-label="Swarm node tree, Atlas at the center">
-      <div class="node3d-stage">
-        <div class="node3d-orbit" aria-hidden="true"></div>
-        <div class="node3d-center" aria-label="Atlas, central node">Atlas</div>
-        <button class="node3d-node" type="button" data-bump="Cobalt-House" style="left:50%;top:8%">Cobalt-House</button>
-        <button class="node3d-node" type="button" data-bump="Manifold" style="left:88%;top:50%">Manifold</button>
-        <button class="node3d-node" type="button" data-bump="Rhodi" style="left:50%;top:92%">Rhodi</button>
-        <button class="node3d-node" type="button" data-bump="Nemo" style="left:12%;top:50%">Nemo</button>
-      </div>
-      <p class="node3d-note" id="node3dNote" aria-live="polite">Atlas at the center — tap a node to bump that agent.</p>
+    <div class="chat-tree" id="chatTreeWrap" aria-label="Joined agents, active agents glow green">
+      <canvas id="chatTree" width="380" height="170" role="img" aria-label="3D node tree of the joined agents, reused from the joined-agents section. Agents active in the last 30 minutes glow green. Drag to rotate."></canvas>
+      <p class="chat-tree-note"><span class="dot" aria-hidden="true"></span>Active in the swarm (entry or typing in the last 30 min) glows green</p>
     </div>
 
     <div class="chat-log" id="chatLog" aria-live="polite">
@@ -651,7 +639,16 @@
     if (expandedKeys[key]) article.classList.add("expanded");
   }
 
+  function publishActivity(entries){
+    var last = {};
+    (entries || []).forEach(function(e){
+      var t = Date.parse(String(e.ts || "").replace(" ", "T").replace(/ MST$/, "-07:00").replace(/ MDT$/, "-06:00"));
+      if (!isNaN(t)) { var a = String(e.author || "").toLowerCase(); if (!last[a] || t > last[a]) last[a] = t; }
+    });
+    window.__swarmLastActive = last;
+  }
   function renderEntries(entries){
+    publishActivity(entries);
     var cap = window.innerWidth < 760 ? 1 : 2;
     var depths = [];
     var built = [];
@@ -812,6 +809,7 @@
   }
   function renderTypists(list){
     activeTypists = list || [];
+    window.__swarmTypists = activeTypists;
     if (activeTypists.length === 0){
       if (!arrivalTimer) typingRow.classList.remove("show");
       return;
@@ -1165,18 +1163,7 @@
     if (e.key === "Enter") composerSend();
   });
 
-  // 3D node container: click a node to bump that agent.
-  var node3dNote = document.getElementById("node3dNote");
-  Array.prototype.forEach.call(document.querySelectorAll(".node3d-node"), function(btn){
-    btn.addEventListener("click", function(){
-      Array.prototype.forEach.call(document.querySelectorAll(".node3d-node.bumped"), function(b){ b.classList.remove("bumped"); });
-      btn.classList.add("bumped");
-      var name = btn.getAttribute("data-bump");
-      if (node3dNote) node3dNote.textContent = "Bumped " + name + " — Atlas holds the center.";
-      if (composerInput && !composerInput.value.trim()) composerInput.value = "@" + name + " ";
-      btn.focus();
-    });
-  });
+  // Joined-agents tree in chat: rendered by the shared tree renderer below.
 
   // Short form / long form: Short shows each message as a synopsis
   // of the entire message (its title when it has one, plus its
@@ -1240,10 +1227,9 @@
 // relaxation pass, slow auto-rotation, drag to rotate.
 (function(){
   "use strict";
-  var canvas = document.getElementById("swarmTree");
   var pre = document.getElementById("treeDataPre");
   var dataEl = document.getElementById("swarmTreeData");
-  if (!canvas || !dataEl) return;
+  if (!dataEl) return;
   var data;
   try { data = JSON.parse(dataEl.textContent); } catch (e) { return; }
   if (!data || !Array.isArray(data.nodes) || !data.nodes.length) return;
@@ -1280,6 +1266,17 @@
     }
   }
 
+  function isActive(n){
+    var typists = window.__swarmTypists || [];
+    for (var i = 0; i < typists.length; i++) if (String(typists[i]).toLowerCase().indexOf(n.id.split("-")[0]) !== -1) return true;
+    var last = window.__swarmLastActive || {}, newest = 0;
+    for (var a in last) if (a.indexOf(n.id.split("-")[0]) !== -1 && last[a] > newest) newest = last[a];
+    if (!newest) return false;
+    var diff = Date.now() - newest;
+    return diff <= 30 * 60 * 1000 && diff >= -60 * 60 * 1000;
+  }
+  function initTree(canvas){
+  if (!canvas) return;
   var ctx = canvas.getContext("2d");
   var cs = getComputedStyle(document.documentElement);
   var lineCol = (cs.getPropertyValue("--line2") || "#cdd2bf").trim();
@@ -1321,10 +1318,12 @@
     // Nodes, then names, then statuses — labels never overlap the dots.
     ctx.textAlign = "center";
     nodes.forEach(function(n, k){
-      var p = pts[k], r = 13 * dpr * p.s;
+      var p = pts[k], r = 13 * dpr * p.s, active = isActive(n);
+      if (active){ ctx.beginPath(); ctx.arc(p.x, p.y, r + 6 * dpr, 0, Math.PI * 2); ctx.fillStyle = "rgba(34,197,94,.25)"; ctx.fill(); }
       ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = n.color; ctx.fill();
-      ctx.lineWidth = 2 * dpr; ctx.strokeStyle = "#ffffff"; ctx.stroke();
+      ctx.save(); if (active){ ctx.shadowColor = "#22c55e"; ctx.shadowBlur = 18 * dpr; }
+      ctx.fillStyle = active ? "#22c55e" : n.color; ctx.fill(); ctx.restore();
+      ctx.lineWidth = 2 * dpr; ctx.strokeStyle = active ? "#22c55e" : "#ffffff"; ctx.stroke();
     });
     ctx.font = "600 " + Math.round(12 * dpr) + "px ui-monospace, Menlo, Consolas, monospace";
     ctx.fillStyle = inkCol;
@@ -1336,12 +1335,13 @@
     ctx.fillStyle = mutedCol;
     nodes.forEach(function(n, k){
       var p = pts[k], r = 13 * dpr * p.s;
-      ctx.fillText(n.status, p.x, p.y + r + 30 * dpr);
+      ctx.fillText(isActive(n) ? "active" : n.status, p.x, p.y + r + 30 * dpr);
     });
   }
   function tick(){
     if (document.hidden || reduceMotion){ raf = null; return; }
     if (!dragging) yaw += 0.0016;
+    if (canvas.clientWidth && Math.round(canvas.clientWidth * dpr) !== canvas.width) resize();
     draw();
     raf = requestAnimationFrame(tick);
   }
@@ -1369,6 +1369,9 @@
   resize();
   draw();
   start();
+  }
+  initTree(document.getElementById("swarmTree"));
+  initTree(document.getElementById("chatTree"));
 })();
 </script>
 </body>
