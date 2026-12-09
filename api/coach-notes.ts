@@ -24,6 +24,46 @@
 //
 // Vercel Node Serverless Function (zero dependencies, global fetch).
 
+// Per-person auth (Dec 9, 2026: email + Passkey, Freddy): every call
+// here requires a signed-in user, and every row is that user's own.
+// The page sends Authorization: Bearer <access_token> (Supabase Auth
+// JWT); this verifies it against GoTrue (GET /auth/v1/user) using the
+// server-side env vars already set on Vercel (SUPABASE_URL,
+// SUPABASE_SERVICE_ROLE_KEY — the service key is only the apikey for
+// the Auth call, never returned). No token, or a token GoTrue rejects,
+// answers 401. user_id is set from the verified token on every write
+// and filters every read; a client-supplied user_id in the body is
+// ignored by design. Requires migration 023 (user_id on coach_notes).
+async function verifyAuth(req) {
+  var auth = req.headers && req.headers.authorization
+    ? String(req.headers.authorization)
+    : "";
+  var m = /^Bearer\s+(.+)$/.exec(auth);
+  if (!m) return null;
+  var token = m[1].trim();
+  if (!token) return null;
+  var url = process.env.SUPABASE_URL;
+  var key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return null;
+  var r;
+  try {
+    r = await fetch(url.replace(/\/$/, "") + "/auth/v1/user", {
+      headers: { apikey: key, Authorization: "Bearer " + token },
+    });
+  } catch (e) {
+    return null;
+  }
+  if (!r.ok) return null;
+  var u = null;
+  try {
+    u = await r.json();
+  } catch (e) {
+    u = null;
+  }
+  if (!u || typeof u.id !== "string" || !u.id) return null;
+  return { id: u.id, email: typeof u.email === "string" ? u.email : null };
+}
+
 function json(res, status, body) {
   res.status(status);
   res.setHeader("Content-Type", "application/json");
@@ -79,6 +119,15 @@ export default async function handler(req, res) {
     res.setHeader("Allow", "POST");
     return json(res, 405, { error: "method not allowed" });
   }
+
+  // Sign-in gate: no valid session, no notes. The verified user id
+  // scopes every action below; anonymous rows from before auth are
+  // attributed to Freddy's auth id at cutover (migration 023 note).
+  var authUser = await verifyAuth(req);
+  if (!authUser) {
+    return json(res, 401, { error: "Sign in required." });
+  }
+  var userId = authUser.id;
 
   var url = process.env.SUPABASE_URL;
   var key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -142,6 +191,7 @@ export default async function handler(req, res) {
       kind: "note",
       text: text,
       topic: topic || null,
+      user_id: userId,
     });
     if (out.netError) return json(res, 502, { error: "Could not reach the database. Try again." });
     if (out.tableMissing) return json(res, 503, setupError());
@@ -154,7 +204,8 @@ export default async function handler(req, res) {
     var limit = parseInt(body.limit, 10);
     if (!limit || limit < 1) limit = 5;
     if (limit > 20) limit = 20;
-    var q = "?kind=eq.note&order=created_at.desc&limit=" + limit +
+    var q = "?kind=eq.note&user_id=eq." + encodeURIComponent(userId) +
+      "&order=created_at.desc&limit=" + limit +
       "&select=text,topic,created_at";
     var t = cleanText(body.topic);
     if (t) q += "&topic=ilike.*" + encodeURIComponent(t) + "*";
@@ -184,6 +235,7 @@ export default async function handler(req, res) {
       text: rtext,
       topic: null,
       due_at: due.toISOString(),
+      user_id: userId,
     });
     if (rem.netError) return json(res, 502, { error: "Could not reach the database. Try again." });
     if (rem.tableMissing) return json(res, 503, setupError());
@@ -198,7 +250,9 @@ export default async function handler(req, res) {
   }
 
   if (action === "get_due") {
-    var dueQ = "?kind=eq.reminder&done=eq.false&due_at=lte." +
+    var dueQ = "?kind=eq.reminder&done=eq.false&user_id=eq." +
+      encodeURIComponent(userId) +
+      "&due_at=lte." +
       encodeURIComponent(new Date().toISOString()) +
       "&order=due_at.asc&limit=5&select=id,text,due_at";
     var dueList = await sb(dueQ, "GET");
@@ -211,7 +265,8 @@ export default async function handler(req, res) {
   if (action === "mark_done") {
     var id = typeof body.id === "string" ? body.id : "";
     if (!id) return json(res, 400, { error: "No reminder id given." });
-    var done = await sb("?id=eq." + encodeURIComponent(id), "PATCH", { done: true });
+    var done = await sb("?id=eq." + encodeURIComponent(id) +
+      "&user_id=eq." + encodeURIComponent(userId), "PATCH", { done: true });
     if (done.netError) return json(res, 502, { error: "Could not reach the database. Try again." });
     if (done.tableMissing) return json(res, 503, setupError());
     if (done.dbError) return json(res, 502, { error: "Could not update the reminder. Try again." });
