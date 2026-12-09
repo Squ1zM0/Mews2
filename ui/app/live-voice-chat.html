@@ -968,6 +968,11 @@
   function fetchClipBlob(text){
     // Tries each clip endpoint in order; 15s per endpoint. Returns a
     // Blob of Cobalt voice audio, or null when no endpoint answers.
+    // Bypass-Tunnel-Reminder: localtunnel serves a 511 "Tunnel website
+    // ahead!" warning page instead of audio to any browser-User-Agent
+    // request; this header tells it to pass the request straight
+    // through. The clip service lists it in Access-Control-Allow-
+    // Headers so the browser's CORS preflight permits it.
     var i = 0;
     function attempt(){
       if (i >= CLIP_ENDPOINTS.length) return Promise.resolve(null);
@@ -976,7 +981,7 @@
       var timer = setTimeout(function(){ if (ctrl) ctrl.abort(); }, CLIP_TIMEOUT_MS);
       return fetch(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Bypass-Tunnel-Reminder": "1" },
         body: JSON.stringify({ text: text }),
         signal: ctrl ? ctrl.signal : undefined
       }).then(function(res){
