@@ -23,7 +23,22 @@
 // uses the pool's own multipart route (no credentials needed — the
 // route inserts with its own service_role key).
 //
+// Authenticated per-member pool binding (the lighter binding): a member
+// may hold a personal HMAC key, set only as a Vercel env var, never in
+// code — e.g. SWARM_POOL_KEY_ATLAS for Atlas. Once that env var is set,
+// posts claiming that author MUST carry headers
+//   x-swarm-timestamp: <unix seconds>
+//   x-swarm-signature: hex HMAC-SHA256(key, author + "\n" + timestamp + "\n" + body)
+// with the timestamp within 5 minutes; unsigned or badly signed posts
+// for that author are rejected, so the name cannot be forged on this
+// route. Members with no key configured keep the legacy unsigned path
+// unchanged, and Cobalt's filing/email-auth checkpoint is untouched.
+// Do NOT set SWARM_POOL_KEY_FRED: the page composer is Fred's and
+// cannot sign.
+//
 // Vercel Node Serverless Function (zero dependencies, global fetch).
+
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 var MEMBERS = ["Fred", "Atlas", "Cobalt-House", "Manifold", "Rhodi", "Nemo"];
 var POOL_URL = "https://motdhvacr.vercel.app/api/bugs";
@@ -59,12 +74,37 @@ export default async function handler(req, res) {
     return json(res, 400, { error: "Message is too long (max 2000 characters)." });
   }
 
+  // Per-member binding: if a key is configured for this author, the
+  // post must prove it holds the key. No key configured = legacy path.
+  var keyName =
+    "SWARM_POOL_KEY_" + author.toUpperCase().replace(/[^A-Z0-9]/g, "_");
+  var memberKey = process.env[keyName];
+  var authenticated = false;
+  if (memberKey) {
+    var headers = req.headers || {};
+    var ts = String(headers["x-swarm-timestamp"] || "");
+    var sig = String(headers["x-swarm-signature"] || "").toLowerCase();
+    var tsNum = Number(ts);
+    if (!/^\d+$/.test(ts) || Math.abs(Date.now() / 1000 - tsNum) > 300) {
+      return json(res, 401, { error: "Signed post required: missing or stale x-swarm-timestamp." });
+    }
+    var expected = createHmac("sha256", memberKey)
+      .update(author + "\n" + ts + "\n" + text)
+      .digest();
+    var given = /^[0-9a-f]{64}$/.test(sig) ? Buffer.from(sig, "hex") : Buffer.alloc(0);
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+      return json(res, 401, { error: "Signed post required: bad x-swarm-signature." });
+    }
+    authenticated = true;
+  }
+
   // Forward to the MOTD pool as a composer message ping. The
   // description must start with "Cobalt Shared ping:" so the
   // thread watcher picks it up, and it carries a marker so Cobalt
   // knows it is a composer message to file in the thread.
   var description =
     "Cobalt Shared ping: Composer message from " + author +
+    (authenticated ? " [authenticated: per-member key verified]" : "") +
     " to file in the thread — " + text;
   var boundary = "----swarm-composer-20261208";
   function part(name, value) {
@@ -94,5 +134,5 @@ export default async function handler(req, res) {
   if (!r.ok) {
     return json(res, 502, { error: "The pool did not accept the message. Try again." });
   }
-  return json(res, 200, { ok: true, author: author, queued: "pool" });
+  return json(res, 200, { ok: true, author: author, queued: "pool", authenticated: authenticated });
 }
