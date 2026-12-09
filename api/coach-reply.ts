@@ -154,7 +154,23 @@ export function extractReplyJson(text) {
   try {
     parsed = JSON.parse(t.slice(start, end + 1));
   } catch (e) {
-    return null;
+    parsed = null;
+  }
+  if (!parsed) {
+    // Long replies come back multi-line: the model puts real newlines
+    // inside the reply string (paragraph breaks), which strict JSON
+    // rejects — so the prose fallback used to speak the raw wrapper
+    // aloud ({"reply": "...", "tool_call": null}). Retry with literal
+    // newlines escaped, but only inside strings, so pretty-printed
+    // JSON (newlines between tokens) still parses. Only tried after
+    // the strict parse failed, so it can only rescue a reply, never
+    // break one. (Dec 9, 2026: a long-prompt reply leaked its wrapper
+    // exactly this way.)
+    try {
+      parsed = JSON.parse(escapeNewlinesInStrings(t.slice(start, end + 1)));
+    } catch (e2) {
+      parsed = null;
+    }
   }
   if (!parsed || typeof parsed !== "object") return null;
   var reply = typeof parsed.reply === "string" ? parsed.reply.trim() : "";
@@ -162,6 +178,28 @@ export function extractReplyJson(text) {
   if (toolCall && typeof toolCall.name !== "string") toolCall = null;
   if (!reply && !toolCall) return null;
   return { reply: reply, tool_call: toolCall };
+}
+
+// Escape literal newlines/tabs/carriage returns, but only while inside
+// a JSON string — structural whitespace between tokens is left alone.
+function escapeNewlinesInStrings(s) {
+  var out = "";
+  var inStr = false;
+  for (var i = 0; i < s.length; i++) {
+    var ch = s[i];
+    if (inStr) {
+      if (ch === "\\" && i + 1 < s.length) { out += ch + s[i + 1]; i++; continue; }
+      if (ch === '"') { inStr = false; out += ch; continue; }
+      if (ch === "\n") { out += "\\n"; continue; }
+      if (ch === "\r") { out += "\\r"; continue; }
+      if (ch === "\t") { out += "\\t"; continue; }
+      out += ch;
+    } else {
+      if (ch === '"') inStr = true;
+      out += ch;
+    }
+  }
+  return out;
 }
 
 function setupError() {
