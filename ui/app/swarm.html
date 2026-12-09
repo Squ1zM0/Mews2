@@ -1045,12 +1045,12 @@
     if (data.sha === lastSha) { setLiveMode(data.entries.length); return; }
     // No fake arrival typing: a new entry renders immediately; the
     // typing row only ever shows real typists from the feed.
-    var wasReading = log.querySelector("article.msg.expanded") !== null;
+    var atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     renderEntries(data.entries);
     lastSha = data.sha;
     lastCount = data.entries.length;
     setLiveMode(data.entries.length);
-    if (!wasReading) scrollToLive();
+    if (atBottom) scrollToLive();
   }
   function feedFailed(){
     if (!liveOn) setSnapshotMode();
@@ -1518,7 +1518,7 @@
     var synObserver = new MutationObserver(function(){ if (log.classList.contains("shortform")) buildSynopses(); });
     synObserver.observe(log, { childList: true, subtree: false });
   }
-  setShortForm(false);
+  setShortForm(true);
 
   // ---------- Presence: eyes viewer count (best effort) ----------
   var presenceId = null, presenceSeen = {}, presenceObserver = null;
@@ -1921,6 +1921,272 @@
   }
   initTree(document.getElementById("swarmTree"));
   initTree(document.getElementById("chatTree"));
+})();
+</script>
+<script>
+// Passkey login for the live chat — Dec 9, 2026, Freddy's direction.
+// Single email passkey login to view the live chat. Supabase Auth native
+// Passkeys (beta), GoTrue REST. Same shape as the Air Force Filter demo
+// (commit 674bb608: public/js/lib/passkey.js + the passkey section of
+// public/js/lib/supabase.js). No custom server endpoint, no new table,
+// no service-role key. The browser runs the WebAuthn ceremony; GoTrue
+// issues the challenge, verifies the signature, stores the public key,
+// and issues the session.
+//
+// CONFIG: fill MEWS2_SB_ANON_KEY from the Vercel env var
+// SUPABASE_ANON_KEY. The anon key is safe for the browser (RLS still
+// applies). Until it is filled, the gate stays OFF and the chat shows
+// as before (fail-open: no lockout). Registration also needs the
+// passkey toggle ON in the Mews2 Supabase project itself (Dashboard >
+// Authentication > Passkeys). A toggle ON in the MOTD project does NOT
+// turn it on for Mews2. Until confirmed, register calls fail with
+// passkey_disabled. The one email for the passkey is ffrench0598@gmail.com.
+(function(){
+  "use strict";
+  var SB_URL = "https://uvldalfdluptbllrkofc.supabase.co";
+  var SB_ANON_KEY = "";
+  var PK_EMAIL = "ffrench0598@gmail.com";
+  var SESS_KEY = "mews2PasskeySession";
+  var chatEl = document.getElementById("chatWindow");
+
+  function pkConfigured(){ return !!(SB_URL && SB_ANON_KEY); }
+  function pkSupported(){
+    return !!(typeof window !== "undefined" && window.isSecureContext && window.PublicKeyCredential && navigator.credentials && navigator.credentials.create && navigator.credentials.get);
+  }
+  function pkB64ToBuf(s){
+    s = String(s || "").replace(/-/g, "+").replace(/_/g, "/");
+    while (s.length % 4) s += "=";
+    var bin = atob(s), len = bin.length, bytes = new Uint8Array(len);
+    for (var i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes.buffer;
+  }
+  function pkBufToB64(buf){
+    var bytes = new Uint8Array(buf), bin = "";
+    for (var i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function pkOptionsToCreate(o){
+    var opts = JSON.parse(JSON.stringify(o || {}));
+    if (opts.challenge) opts.challenge = pkB64ToBuf(opts.challenge);
+    if (opts.user && opts.user.id) opts.user.id = pkB64ToBuf(opts.user.id);
+    (opts.excludeCredentials || []).forEach(function(c){ if (c.id) c.id = pkB64ToBuf(c.id); });
+    return opts;
+  }
+  function pkOptionsToGet(o){
+    var opts = JSON.parse(JSON.stringify(o || {}));
+    if (opts.challenge) opts.challenge = pkB64ToBuf(opts.challenge);
+    (opts.allowCredentials || []).forEach(function(c){ if (c.id) c.id = pkB64ToBuf(c.id); });
+    return opts;
+  }
+  function pkSerializeCreate(cred){
+    var r = cred.response;
+    return {
+      id: cred.id, rawId: pkBufToB64(cred.rawId), type: cred.type,
+      response: {
+        clientDataJSON: pkBufToB64(r.clientDataJSON),
+        attestationObject: pkBufToB64(r.attestationObject),
+        transports: (typeof r.getTransports === "function") ? r.getTransports() : []
+      },
+      authenticatorAttachment: cred.authenticatorAttachment || null,
+      clientExtensionResults: (typeof cred.getClientExtensionResults === "function") ? cred.getClientExtensionResults() : {}
+    };
+  }
+  function pkSerializeGet(cred){
+    var r = cred.response;
+    return {
+      id: cred.id, rawId: pkBufToB64(cred.rawId), type: cred.type,
+      response: {
+        clientDataJSON: pkBufToB64(r.clientDataJSON),
+        authenticatorData: pkBufToB64(r.authenticatorData),
+        signature: pkBufToB64(r.signature),
+        userHandle: r.userHandle ? pkBufToB64(r.userHandle) : null
+      },
+      authenticatorAttachment: cred.authenticatorAttachment || null,
+      clientExtensionResults: (typeof cred.getClientExtensionResults === "function") ? cred.getClientExtensionResults() : {}
+    };
+  }
+  function pkErrText(err){
+    var m = (err && err.message) ? err.message : "";
+    if (err && err.name === "NotAllowedError") return "The passkey prompt was closed or timed out. Try again, and approve it on your phone when it appears.";
+    if (err && err.name === "InvalidStateError") return "This authenticator already has a passkey for this account.";
+    if (err && err.name === "SecurityError") return "Passkeys need a secure page (HTTPS). This page isn't one.";
+    if (err && err.name === "NotSupportedError") return "This browser doesn't support passkeys.";
+    if (/passkey_disabled/i.test(m)) return "Passkeys aren't turned on for the Mews2 project yet. Enable them in the Supabase Dashboard (Mews2 project) under Authentication > Passkeys, then try again.";
+    if (/webauthn_credential_exists/i.test(m)) return "This authenticator already has a passkey for this account.";
+    if (/too_many_passkeys/i.test(m)) return "This account already has the maximum number of passkeys. Remove one in the Supabase Dashboard, then try again.";
+    if (/webauthn_challenge_expired|webauthn_challenge_not_found/i.test(m)) return "That passkey challenge expired. Try again.";
+    if (/webauthn_verification_failed/i.test(m)) return "The passkey didn't verify. Try again.";
+    if (/webauthn_credential_not_found/i.test(m)) return "No passkey was found for this account. Register one first.";
+    return m || "Passkey sign-in failed. Try again.";
+  }
+  function pkErrFromBody(t, fallback){
+    var msg = "";
+    try { var j = JSON.parse(t); msg = j.error_code || j.error_description || j.error || j.msg || ""; } catch (e) {}
+    if (!msg) msg = String(t || "");
+    if (!msg) return fallback || "Passkey request failed.";
+    return pkErrText(new Error(msg));
+  }
+  function pkHeaders(sess){
+    return {apikey: SB_ANON_KEY, Authorization: "Bearer " + (sess && sess.access_token ? sess.access_token : SB_ANON_KEY), "Content-Type": "application/json"};
+  }
+  function pkPost(path, sess, body){
+    if (!pkConfigured()) return Promise.reject(new Error("Passkey login is not configured yet. The anon key still needs to be filled in."));
+    return fetch(SB_URL + "/auth/v1" + path, {
+      method: "POST", headers: pkHeaders(sess), body: JSON.stringify(body || {})
+    }).then(function(r){
+      if (!r.ok) return r.text().then(function(t){ throw new Error(pkErrFromBody(t, "Passkey request failed (" + r.status + ").")); });
+      return r.json();
+    });
+  }
+  function pkSessionGet(){
+    try {
+      var raw = localStorage.getItem(SESS_KEY);
+      if (!raw) return null;
+      var s = JSON.parse(raw);
+      if (!s || !s.access_token) return null;
+      var age = Date.now() - (s.stored_at || 0);
+      if (s.expires_in && age > (s.expires_in - 60) * 1000) return {expired: true, session: s};
+      return {expired: false, session: s};
+    } catch (e) { return null; }
+  }
+  function pkSessionSet(sess){
+    try { sess.stored_at = Date.now(); localStorage.setItem(SESS_KEY, JSON.stringify(sess)); } catch (e) {}
+  }
+  function pkSessionClear(){
+    try { localStorage.removeItem(SESS_KEY); } catch (e) {}
+  }
+  function pkRefresh(){
+    var got = pkSessionGet();
+    if (!got || !got.session || !got.session.refresh_token) return Promise.reject(new Error("No session to refresh."));
+    return fetch(SB_URL + "/auth/v1/token?grant_type=refresh_token", {
+      method: "POST",
+      headers: {apikey: SB_ANON_KEY, Authorization: "Bearer " + SB_ANON_KEY, "Content-Type": "application/json"},
+      body: JSON.stringify({refresh_token: got.session.refresh_token})
+    }).then(function(r){
+      if (!r.ok) return r.text().then(function(t){ throw new Error(pkErrFromBody(t, "Session refresh failed (" + r.status + ").")); });
+      return r.json();
+    }).then(function(sess){ pkSessionSet(sess); return sess; });
+  }
+  function pkAuthOptions(){ return pkPost("/passkeys/authentication/options", null, {}); }
+  function pkAuthVerify(challengeId, credential){ return pkPost("/passkeys/authentication/verify", null, {challenge_id: challengeId, credential: credential}); }
+  function pkRegOptions(sess){ return pkPost("/passkeys/registration/options", sess, {}); }
+  function pkRegVerify(sess, challengeId, credential){ return pkPost("/passkeys/registration/verify", sess, {challenge_id: challengeId, credential: credential}); }
+  function mewsSignInWithPasskey(){
+    if (!pkSupported()) return Promise.reject(new Error("This browser doesn't support passkeys, or the page isn't served over HTTPS."));
+    if (!pkConfigured()) return Promise.reject(new Error("Passkey login is not configured yet."));
+    return pkAuthOptions().then(function(res){
+      var opts = pkOptionsToGet(res.options || {});
+      return navigator.credentials.get({publicKey: opts}).then(function(cred){
+        if (!cred) throw new Error("No passkey was presented.");
+        return pkAuthVerify(res.challenge_id, pkSerializeGet(cred));
+      });
+    }).then(function(data){
+      var sess = (data && data.session) ? data.session : data;
+      if (!sess || !sess.access_token) throw new Error("Sign-in didn't return a session. Try again.");
+      pkSessionSet(sess);
+      return sess;
+    });
+  }
+  function mewsRegisterPasskey(){
+    if (!pkSupported()) return Promise.reject(new Error("This browser doesn't support passkeys, or the page isn't served over HTTPS."));
+    if (!pkConfigured()) return Promise.reject(new Error("Passkey login is not configured yet."));
+    var got = pkSessionGet();
+    var sess = got && got.session ? got.session : null;
+    if (!sess || !sess.access_token) return Promise.reject(new Error("Sign in first (email code), then register a passkey."));
+    return pkRegOptions(sess).then(function(res){
+      var opts = pkOptionsToCreate(res.options || {});
+      return navigator.credentials.create({publicKey: opts}).then(function(cred){
+        if (!cred) throw new Error("No passkey was created.");
+        return pkRegVerify(sess, res.challenge_id, pkSerializeCreate(cred));
+      });
+    });
+  }
+  function mewsEmailOtp(){
+    if (!pkConfigured()) return Promise.reject(new Error("Passkey login is not configured yet."));
+    return pkPost("/otp", null, {email: PK_EMAIL, create_user: true});
+  }
+  function mewsVerifyOtp(token){
+    if (!pkConfigured()) return Promise.reject(new Error("Passkey login is not configured yet."));
+    return pkPost("/verify", null, {email: PK_EMAIL, token: String(token || "").trim(), type: "email"}).then(function(data){
+      var sess = (data && data.session) ? data.session : data;
+      if (!sess || !sess.access_token) throw new Error("That code didn't sign you in. Try again.");
+      pkSessionSet(sess);
+      return sess;
+    });
+  }
+  var panel = null, statusEl = null;
+  function setStatus(t){ if (statusEl) statusEl.textContent = t; }
+  function showChat(){ if (chatEl) chatEl.style.display = ""; if (panel) panel.style.display = "none"; }
+  function showGate(){ if (chatEl) chatEl.style.display = "none"; if (panel) panel.style.display = ""; }
+  function buildPanel(){
+    panel = document.createElement("div");
+    panel.id = "passkeyGate";
+    panel.setAttribute("style", "max-width:560px;margin:24px auto;padding:20px 18px;border:1px solid #d8d8ce;border-radius:14px;background:#f4f4ec;color:#1c1c17;font-family:inherit");
+    panel.innerHTML = '<h2 style="margin:0 0 8px;font-size:18px">Mews2 Storm &mdash; live chat</h2>'
+      + '<p style="margin:0 0 8px">Sign in with your passkey to view the live chat. Passkey for <strong>' + PK_EMAIL + '</strong>.</p>'
+      + '<p style="margin:0 0 12px"><button type="button" id="pkSigninBtn" style="padding:10px 16px;border-radius:10px;border:1px solid #5a8f00;background:#5a8f00;color:#fff;font-weight:700;font-size:15px;cursor:pointer">Sign in with passkey</button> '
+      + '<button type="button" id="pkRegBtn" style="padding:10px 14px;border-radius:10px;border:1px solid #b9b9ac;background:transparent;color:inherit;font-weight:700;font-size:15px;cursor:pointer">Register a passkey</button></p>'
+      + '<p style="margin:0 0 12px"><button type="button" id="pkOtpBtn" style="padding:8px 12px;border-radius:10px;border:1px solid #b9b9ac;background:transparent;color:inherit;font-size:14px;cursor:pointer">Email me a sign-in code</button> '
+      + '<span id="pkOtpRow" style="display:none"><input id="pkOtpInput" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code" aria-label="6-digit sign-in code" style="padding:8px 10px;border-radius:8px;border:1px solid #b9b9ac;font-size:15px;width:130px" /> '
+      + '<button type="button" id="pkOtpVerifyBtn" style="padding:8px 12px;border-radius:10px;border:1px solid #5a8f00;background:#5a8f00;color:#fff;font-weight:700;font-size:14px;cursor:pointer">Verify</button></span></p>'
+      + '<p id="pkStatus" role="status" style="margin:0;font-size:13px;opacity:.85"></p>';
+    if (chatEl && chatEl.parentNode) chatEl.parentNode.insertBefore(panel, chatEl);
+    else document.body.appendChild(panel);
+    statusEl = panel.querySelector("#pkStatus");
+    var signinBtn = panel.querySelector("#pkSigninBtn");
+    var regBtn = panel.querySelector("#pkRegBtn");
+    var otpBtn = panel.querySelector("#pkOtpBtn");
+    var otpRow = panel.querySelector("#pkOtpRow");
+    var otpInput = panel.querySelector("#pkOtpInput");
+    var verifyBtn = panel.querySelector("#pkOtpVerifyBtn");
+    if (signinBtn) signinBtn.addEventListener("click", function(){
+      setStatus("Waiting for your passkey — approve it on your phone when it appears…");
+      mewsSignInWithPasskey().then(function(){
+        setStatus("Signed in. Welcome back.");
+        showChat();
+        if (window.__swarmChat && window.__swarmChat.loadLive) window.__swarmChat.loadLive();
+        if (window.__swarmChat && window.__swarmChat.scrollToLive) window.__swarmChat.scrollToLive();
+      }).catch(function(e){ setStatus(pkErrText(e)); });
+    });
+    if (regBtn) regBtn.addEventListener("click", function(){
+      setStatus("Starting passkey registration — approve it on your phone when it appears…");
+      mewsRegisterPasskey().then(function(){
+        setStatus("Passkey registered. You can now sign in with it.");
+      }).catch(function(e){ setStatus(pkErrText(e)); });
+    });
+    if (otpBtn) otpBtn.addEventListener("click", function(){
+      setStatus("Sending a sign-in code to " + PK_EMAIL + "…");
+      mewsEmailOtp().then(function(){
+        if (otpRow) otpRow.style.display = "";
+        setStatus("Code sent. Enter the 6-digit code from the email.");
+        if (otpInput) otpInput.focus();
+      }).catch(function(e){ setStatus(pkErrText(e)); });
+    });
+    if (verifyBtn) verifyBtn.addEventListener("click", function(){
+      var token = otpInput ? otpInput.value : "";
+      if (!token) { setStatus("Enter the 6-digit code first."); return; }
+      setStatus("Verifying…");
+      mewsVerifyOtp(token).then(function(){
+        setStatus("Signed in. Now register a passkey, or view the chat.");
+        showChat();
+        if (window.__swarmChat && window.__swarmChat.loadLive) window.__swarmChat.loadLive();
+        if (window.__swarmChat && window.__swarmChat.scrollToLive) window.__swarmChat.scrollToLive();
+      }).catch(function(e){ setStatus(pkErrText(e)); });
+    });
+  }
+  if (!pkConfigured()) {
+    if (window.console && console.info) console.info("[passkey] not configured yet (anon key empty); gate off.");
+    return;
+  }
+  buildPanel();
+  var got = pkSessionGet();
+  if (got && !got.expired && got.session && got.session.access_token) { showChat(); return; }
+  if (got && got.expired) {
+    pkRefresh().then(function(){ showChat(); }).catch(function(){ showGate(); setStatus("Your session expired. Sign in with your passkey."); });
+    return;
+  }
+  showGate();
+  setStatus("Sign in with your passkey to view the live chat.");
 })();
 </script>
 </body>
