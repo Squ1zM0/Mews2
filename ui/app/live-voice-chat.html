@@ -1715,14 +1715,30 @@
   // if the brain asks, and resolve to {reply, speech} — or null after
   // showing the matching sys bubble. Shared by the turn and by the
   // echo guard's one re-ask, so both paths parse the same way.
-  function callBrain(transcript, energy){
-    var payload = { transcript: transcript, energy: energy || { volume: "normal", pace: "normal", mood: "neutral" }, history: coachHistory(), hyperHear: hyperHear };
-    dbg("COACH", "POST /api/coach-reply (" + transcript.length + " chars, energy " + JSON.stringify(payload.energy) + ")");
+  var BRAIN_RETRY_DELAY_MS = 2000; // one retry after a fast brain failure (Dec 9, 2026: rapid-fire turns timed out at the 9s server window while the free-tier brain was slow — a single retry lands the turn instead of failing it; only 502/network errors retry, never 503-setup or 400s, and the call is stateless so a retry cannot double-apply anything)
+  function postBrain(payload, retried){
     return fetch(COACH_REPLY_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).then(function(res){
       return res.json().then(function(data){
         return { status: res.status, data: data || {} };
       });
     }).then(function(r){
+      if (r.status === 502 && !retried) {
+        dbg("COACH", "Brain answered 502 — retrying once after " + BRAIN_RETRY_DELAY_MS + "ms");
+        return new Promise(function(resolve){ setTimeout(resolve, BRAIN_RETRY_DELAY_MS); }).then(function(){ return postBrain(payload, true); });
+      }
+      return r;
+    }).catch(function(e){
+      if (!retried) {
+        dbg("COACH", "Brain fetch failed — retrying once after " + BRAIN_RETRY_DELAY_MS + "ms");
+        return new Promise(function(resolve){ setTimeout(resolve, BRAIN_RETRY_DELAY_MS); }).then(function(){ return postBrain(payload, true); });
+      }
+      return { status: 502, data: { error: "Could not reach the coach brain. Try again." } };
+    });
+  }
+  function callBrain(transcript, energy){
+    var payload = { transcript: transcript, energy: energy || { volume: "normal", pace: "normal", mood: "neutral" }, history: coachHistory(), hyperHear: hyperHear };
+    dbg("COACH", "POST /api/coach-reply (" + transcript.length + " chars, energy " + JSON.stringify(payload.energy) + ")");
+    return postBrain(payload).then(function(r){
       if (r.status === 503 && r.data && r.data.setup){
         showSetupBanner("coach brain key missing");
         addBubble("sys", "The coach brain isn't set up yet — the server is missing its key, so I can't answer out loud right now.");
@@ -1734,11 +1750,7 @@
       }
       if (r.data.tool_call){
         return handleCoachTool(r.data.tool_call.name, r.data.tool_call.args || {}).then(function(result){
-          return fetch(COACH_REPLY_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ transcript: "", energy: payload.energy, history: coachHistory(), hyperHear: hyperHear, tool_result: typeof result === "string" ? result : JSON.stringify(result) }) }).then(function(res2){
-            return res2.json().then(function(data2){
-              return { status: res2.status, data: data2 || {} };
-            });
-          });
+          return postBrain({ transcript: "", energy: payload.energy, history: coachHistory(), hyperHear: hyperHear, tool_result: typeof result === "string" ? result : JSON.stringify(result) });
         }).then(function(r2){
           if (!r2 || r2.status !== 200 || !r2.data || !r2.data.ok || !r2.data.reply){
             addBubble("sys", "The tool ran, but the coach didn't answer after it. Try asking again.");
@@ -2354,7 +2366,7 @@
     lines.push("Coach brain: POST /api/coach-reply (Nemotron 3.5 Lightning, NVIDIA free tier, key server-side only) — configured: " + (brainConfigured === null ? "(not probed yet — tap the mic)" : brainConfigured ? "yes" : "NO — NVIDIA_API_KEY missing on the server"));
     lines.push("Voice: " + VOICE_NAME + " (" + voiceDesc(VOICE_NAME) + ")");
     lines.push("Hyper Hear: " + (hyperHear ? "on (mic noise suppression off, whispers answered in a whisper; brain gets hyperHear=true)" : "off"));
-    lines.push("System instruction: server-side (api/coach-reply.ts) — Master Life Coach Prompt v2.0 distillation; boundary, redirect scripts, turn-taking and tone unchanged.");
+    lines.push("System instruction: server-side (api/coach-reply.ts) — Master Life Coach Prompt v2.0 distillation; boundary, redirect scripts, scope limits and turn-taking unchanged; tone rules: vary openings, match the client's register, lead confidently, first session is discovery.");
     lines.push("State now: " + state + " | running=" + running + " live=" + live);
     lines.push("Session started: " + (sessionStartedAt ? new Date(sessionStartedAt).toISOString() + " (" + fmtTimer(Date.now() - sessionStartedAt) + " ago)" : "(not live)"));
     lines.push("Last turn energy: " + (lastEnergy ? JSON.stringify(lastEnergy) : "(no spoken turn yet)") + " | last speech params: " + (lastSpeechParams ? JSON.stringify(lastSpeechParams) : "(none)"));
