@@ -184,14 +184,81 @@
   .testbtn{border:1px solid var(--line2);background:var(--panel2);color:var(--ink);border-radius:8px;padding:5px 10px;font:inherit;font-size:12.5px;font-weight:700;align-self:flex-start;cursor:pointer}
   .testbtn.playing{border-color:var(--accent);background:var(--accent-soft)}
   .voicenote{margin:12px 0 0;color:var(--muted);font-size:12.5px}
+  /* Sign-in gate (Dec 9, 2026: email + Passkey). Reuses the modal
+     sheet; the gate itself is not dismissible — it stays until the
+     user is signed in. */
+  .authgate{z-index:60}
+  .authgate input[type="email"],.authgate input[type="text"]{width:100%;border:1px solid var(--line2);border-radius:12px;padding:12px 14px;background:var(--panel);color:var(--ink);min-height:50px;font:inherit;margin:10px 0}
+  .authgate input[type="text"]{text-align:center;letter-spacing:.5em}
+  .authgate input:focus{outline:2px solid var(--accent-bright);outline-offset:1px}
+  .authwide{width:100%;min-height:50px;margin-top:10px}
+  .auth-or{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12.5px;margin:14px 0 2px}
+  .auth-or span{flex:1;height:1px;background:var(--line2)}
+  .authrow{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+  .authrow .smallbtn{flex:1}
+  #authError.show{display:block}
+  #authNotice{color:var(--accent)}
+  .authbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .authwho{flex:1;min-width:120px;font-size:13.5px;color:var(--ink2)}
 </style>
 </head>
 <body>
 <div class="wrap">
 
+  <!-- Sign-in gate (Dec 9, 2026: email + Passkey, Freddy). One profile,
+       one memory per person: the coach is a sign-in gate — no session,
+       no brain, no clips, no notes. Reuses the modal sheet; it has no
+       close button and stays until the user is signed in. -->
+  <div class="modal-overlay authgate" id="authGate" role="dialog" aria-modal="true" aria-label="Sign in">
+    <div class="modal">
+      <div class="modal-head">
+        <h2>Sign in to your life coach</h2>
+      </div>
+      <div class="modal-body">
+        <p class="voicenote">One profile, one memory per person. Sign in with your email — no password. Your coach remembers you across visits.</p>
+        <div id="authStepEmail">
+          <button class="smallbtn authwide" id="authPasskeyBtn" type="button">Sign in with a passkey</button>
+          <p class="voicenote" id="authPasskeyNote">Face ID, no code — if you added a passkey on this device.</p>
+          <div class="auth-or" aria-hidden="true"><span></span>or<span></span></div>
+          <form id="authEmailForm">
+            <label class="sr-only" for="authEmail">Email</label>
+            <input type="email" id="authEmail" autocomplete="username webauthn" required placeholder="Email address">
+            <button class="smallbtn authwide" type="submit" id="authEmailBtn">Email me a code</button>
+          </form>
+        </div>
+        <div id="authStepCode" hidden>
+          <p class="voicenote" id="authCodeNote">We emailed a 6-digit code.</p>
+          <form id="authCodeForm">
+            <label class="sr-only" for="authCode">6-digit code</label>
+            <input type="text" id="authCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="000000">
+            <button class="smallbtn authwide" type="submit" id="authCodeBtn">Sign in</button>
+          </form>
+          <div class="authrow">
+            <button class="smallbtn" id="authResendBtn" type="button">Resend code</button>
+            <button class="smallbtn" id="authBackBtn" type="button">Use a different email</button>
+          </div>
+        </div>
+        <div id="authStepPasskey" hidden>
+          <p class="voicenote">You're in. Add a passkey to this device so next time it's just Face ID — no code, no email.</p>
+          <div class="authrow">
+            <button class="smallbtn" id="authAddPasskeyBtn" type="button">Add a passkey</button>
+            <button class="smallbtn" id="authSkipPasskeyBtn" type="button">Not now</button>
+          </div>
+        </div>
+        <p class="sample-err" id="authError" role="alert"></p>
+        <p class="voicenote" id="authNotice" role="status"></p>
+      </div>
+    </div>
+  </div>
+
   <div class="intro">
     <div class="kicker">Life Coach · Nemo &amp; Unix · Free forever</div>
     <h1>Talk to it. It talks straight back.</h1>
+    <div class="authbar" id="authBar" hidden>
+      <span class="authwho" id="authWho"></span>
+      <button class="smallbtn" id="authBarPasskeyBtn" type="button">Add a passkey</button>
+      <button class="smallbtn" id="authBarSignOutBtn" type="button">Sign out</button>
+    </div>
   </div>
 
   <div class="banner warn" id="setupBanner" role="alert">
@@ -359,6 +426,442 @@
   var CLIP_MAX_CHARS = 580; // clip service caps a request at 600 chars (HTTP 413 above it) — replies longer than this are split into sequential clips under the cap (see splitReplyIntoChunks)
   var PROXY_COOLDOWN_MS = 60000; // after the proxy 504s/502s, skip it for a minute: the 9s serverless window cannot serve a queued render, and a timed-out proxy attempt still burns a render slot on the service (see fetchClipBlob)
   var proxySlowUntil = 0; // timestamp until which /api/clip is skipped in favour of the tunnel
+
+  // ---------- Per-person auth: email + Passkey (Dec 9, 2026, Freddy) ----------
+  // One profile, one memory per person. The coach is a sign-in gate:
+  // no session, no brain, no clips, no notes. Ported from MOTD
+  // (app/lib/passkey.ts, app/lib/supabase/client.ts, app/login/page.tsx,
+  // app/contexts/AuthContext.tsx) as vanilla JS. supabase-js 2.116.0 via
+  // CDN ESM (the version MOTD has installed and verified). Config comes
+  // from GET /api/auth-config (public URL + anon key, served from the
+  // Vercel env vars) — the key is never hardcoded in this file.
+  var AUTH_CONFIG_URL = "/api/auth-config";
+  var SUPABASE_JS_URL = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0/+esm";
+  var authClient = null;      // Supabase client, once configured
+  var authSession = null;     // current session { user, access_token } or null
+  var authConfigError = "";   // why sign-in is unavailable, if it is
+  var authCondHandle = null;  // conditional-mediation handle { stop }
+  var authCodeCooldownUntil = 0;
+  var authCodeTimer = null;
+
+  var authGateEl = document.getElementById("authGate");
+  var authBarEl = document.getElementById("authBar");
+  var authWhoEl = document.getElementById("authWho");
+  var authEmailEl = document.getElementById("authEmail");
+  var authCodeEl = document.getElementById("authCode");
+  var authErrorEl = document.getElementById("authError");
+  var authNoticeEl = document.getElementById("authNotice");
+  var authStepEmailEl = document.getElementById("authStepEmail");
+  var authStepCodeEl = document.getElementById("authStepCode");
+  var authStepPasskeyEl = document.getElementById("authStepPasskey");
+  var authCodeNoteEl = document.getElementById("authCodeNote");
+  var authPasskeyBtnEl = document.getElementById("authPasskeyBtn");
+  var authPasskeyNoteEl = document.getElementById("authPasskeyNote");
+
+  function authHeaders(){
+    var t = authSession && authSession.access_token ? authSession.access_token : "";
+    return t ? { "Authorization": "Bearer " + t } : {};
+  }
+  function authUserId(){ return authSession && authSession.user && authSession.user.id ? authSession.user.id : ""; }
+  function authUserEmail(){ return authSession && authSession.user && authSession.user.email ? authSession.user.email : ""; }
+
+  function authShowError(msg){
+    if (!msg) { authErrorEl.textContent = ""; authErrorEl.classList.remove("show"); return; }
+    authErrorEl.textContent = msg;
+    authErrorEl.classList.add("show");
+  }
+  function authShowNotice(msg){ authNoticeEl.textContent = msg || ""; }
+
+  function authShowStep(name){
+    authStepEmailEl.hidden = name !== "email";
+    authStepCodeEl.hidden = name !== "code";
+    authStepPasskeyEl.hidden = name !== "passkey";
+    authShowError("");
+    authShowNotice("");
+    stopConditionalPasskey();
+    if (name === "email") startConditionalPasskey();
+  }
+
+  function showAuthGate(step){
+    authGateEl.classList.add("open");
+    authShowStep(step || "email");
+  }
+  function hideAuthGate(){
+    authGateEl.classList.remove("open");
+    stopConditionalPasskey();
+  }
+  // Session expired or missing mid-flow: the gate comes back and the
+  // coach says so plainly. Called from the 401 paths below.
+  function requireSignIn(reason){
+    if (authSession) { authSession = null; updateAuthBar(); }
+    addBubble("sys", reason || "Your sign-in expired — sign in again to keep talking.");
+    showAuthGate("email");
+  }
+
+  function updateAuthBar(){
+    var signedIn = !!authSession;
+    authBarEl.hidden = !signedIn;
+    if (signedIn) authWhoEl.textContent = "Signed in as " + authUserEmail();
+  }
+
+  function setAuthSession(session){
+    var wasSignedIn = !!authSession;
+    authSession = session || null;
+    updateAuthBar();
+    if (authSession) {
+      hideAuthGate();
+      if (!wasSignedIn) dbg("AUTH", "Signed in as " + authUserEmail());
+    }
+  }
+
+  // --- Passkeys (MOTD app/lib/passkey.ts, plain JS) ---
+  function passkeySupported(){
+    return Boolean(window.isSecureContext &&
+      typeof window.PublicKeyCredential !== "undefined" &&
+      navigator.credentials && typeof navigator.credentials.create === "function" &&
+      typeof navigator.credentials.get === "function");
+  }
+  function passkeyErrorParts(err){
+    var out = [];
+    if (!err || typeof err !== "object") return out;
+    ["name", "code", "message"].forEach(function(k){
+      var v = err[k];
+      if (typeof v === "string" && v) out.push(v);
+    });
+    var cause = err.cause;
+    if (cause && typeof cause === "object") {
+      ["name", "message"].forEach(function(k){
+        var v = cause[k];
+        if (typeof v === "string" && v) out.push(v);
+      });
+    }
+    return out;
+  }
+  function passkeyErrorText(err){
+    var parts = passkeyErrorParts(err);
+    var joined = parts.join(" ");
+    var name = parts[0] || "";
+    if (name === "NotAllowedError") return "The passkey prompt was closed or timed out. Try again, and approve it on your phone when it appears.";
+    if (name === "InvalidStateError") return "This authenticator already has a passkey for this account.";
+    if (name === "SecurityError") return "Passkeys need a secure page (HTTPS). This page isn't one.";
+    if (name === "NotSupportedError") return "This browser doesn't support passkeys.";
+    if (name === "AbortError") return "The passkey prompt was closed. Try again.";
+    if (/passkey_disabled/i.test(joined)) return "Passkeys aren't turned on for this project yet. Enable them in the Supabase Dashboard under Authentication > Passkeys, then try again.";
+    if (/webauthn_credential_exists/i.test(joined)) return "This authenticator already has a passkey for this account.";
+    if (/too_many_passkeys/i.test(joined)) return "This account already has the maximum number of passkeys.";
+    if (/webauthn_challenge_expired|webauthn_challenge_not_found/i.test(joined)) return "That passkey challenge expired. Try again.";
+    if (/webauthn_verification_failed/i.test(joined)) return "The passkey didn't verify. Try again.";
+    if (/webauthn_credential_not_found/i.test(joined)) return "No passkey was found for this account. Sign in with an emailed code first, then add one.";
+    var message = "";
+    for (var i = 0; i < parts.length; i++) { if (parts[i] !== name && parts[i].length > 0) { message = parts[i]; break; } }
+    return message || "Passkey sign-in failed. Try again.";
+  }
+  function base64UrlToBuffer(value){
+    var normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+    var padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+    var bin = atob(padded);
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return bytes.buffer;
+  }
+  function bufferToBase64Url(buf){
+    var bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    var bin = "";
+    for (var i = 0; i < bytes.length; i += 8192) {
+      bin += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + 8192)));
+    }
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function deserializePasskeyRequestOptions(options){
+    var native = (typeof PublicKeyCredential !== "undefined" ? PublicKeyCredential.parseRequestOptionsFromJSON : undefined);
+    if (typeof native === "function") return native.call(PublicKeyCredential, options);
+    var challenge = options.challenge;
+    var allowCredentials = options.allowCredentials;
+    var rest = {};
+    for (var k in options) { if (k !== "challenge" && k !== "allowCredentials") rest[k] = options[k]; }
+    var result = rest;
+    result.challenge = base64UrlToBuffer(challenge);
+    if (allowCredentials && allowCredentials.length > 0) {
+      result.allowCredentials = allowCredentials.map(function(c){
+        return { id: base64UrlToBuffer(c.id), type: c.type || "public-key", transports: c.transports };
+      });
+    }
+    return result;
+  }
+  function serializePasskeyCredential(credential){
+    if (typeof credential.toJSON === "function") return credential.toJSON();
+    var r = credential.response;
+    var out = {
+      id: credential.id,
+      rawId: credential.id,
+      type: credential.type,
+      response: {
+        clientDataJSON: bufferToBase64Url(r.clientDataJSON),
+        authenticatorData: bufferToBase64Url(r.authenticatorData),
+        signature: bufferToBase64Url(r.signature)
+      },
+      clientExtensionResults: credential.getClientExtensionResults()
+    };
+    if (r.userHandle) out.response.userHandle = bufferToBase64Url(r.userHandle);
+    if (credential.authenticatorAttachment) out.authenticatorAttachment = credential.authenticatorAttachment;
+    return out;
+  }
+  function conditionalMediationAvailable(){
+    if (!passkeySupported()) return Promise.resolve(false);
+    try {
+      if (typeof window.PublicKeyCredential.isConditionalMediationAvailable === "function") {
+        return window.PublicKeyCredential.isConditionalMediationAvailable().catch(function(){ return false; });
+      }
+    } catch (e) {}
+    return Promise.resolve(false);
+  }
+  // Passive passkey sign-in: the passkey appears in the email field's
+  // autofill while it is focused; picking it signs in with no button
+  // tap. Best effort — any failure is silent; the button and the email
+  // flow are still there. (MOTD app/lib/passkey.ts.)
+  function startConditionalPasskeySignIn(){
+    var controller = new AbortController();
+    conditionalMediationAvailable().then(function(ok){
+      if (!ok || !authClient || controller.signal.aborted) return;
+      return authClient.auth.passkey.startAuthentication().then(function(res){
+        if (res.error || !res.data || controller.signal.aborted) return;
+        var publicKey = deserializePasskeyRequestOptions(res.data.options);
+        return navigator.credentials.get({ publicKey: publicKey, mediation: "conditional", signal: controller.signal }).then(function(credential){
+          if (!credential || controller.signal.aborted) return;
+          return authClient.auth.passkey.verifyAuthentication({
+            challengeId: res.data.challenge_id,
+            credential: serializePasskeyCredential(credential)
+          });
+        });
+      });
+    }).catch(function(){ /* AbortError or no passkey — silent by design */ });
+    return { stop: function(){ controller.abort(); } };
+  }
+  function startConditionalPasskey(){
+    if (!passkeySupported() || authCondHandle) return;
+    authCondHandle = startConditionalPasskeySignIn();
+  }
+  function stopConditionalPasskey(){
+    if (authCondHandle) { try { authCondHandle.stop(); } catch (e) {} authCondHandle = null; }
+  }
+
+  // --- Email code flow (MOTD app/contexts/AuthContext.tsx) ---
+  function requestEmailCode(email){
+    authShowError("");
+    authShowNotice("");
+    return authClient.auth.signInWithOtp({
+      email: email.trim().toLowerCase(),
+      options: { shouldCreateUser: true }
+    }).then(function(res){
+      if (res.error) return { error: res.error.message || "Could not send that code. Please try again." };
+      return {};
+    }).catch(function(){
+      return { error: "Could not send that code. Please try again." };
+    });
+  }
+  function verifyEmailCode(email, code){
+    return authClient.auth.verifyOtp({
+      email: email.trim().toLowerCase(),
+      token: code.trim(),
+      type: "email"
+    }).then(function(res){
+      if (res.error) {
+        var lower = (res.error.message || "").toLowerCase();
+        if (lower.indexOf("token has expired") !== -1 || lower.indexOf("otp expired") !== -1) {
+          return { error: "That code expired. Ask for a fresh one and try again." };
+        }
+        if (lower.indexOf("invalid") !== -1 && (lower.indexOf("token") !== -1 || lower.indexOf("otp") !== -1)) {
+          return { error: "That code is not right. Check the email and try again." };
+        }
+        return { error: res.error.message || "That code didn't work. Try again." };
+      }
+      return {};
+    }).catch(function(){
+      return { error: "That code didn't work. Try again." };
+    });
+  }
+
+  // --- Passkey modal sign-in / registration (MOTD one-call wrappers) ---
+  function attemptPasskeyModal(){
+    if (!authClient) return Promise.resolve({ error: "Sign-in isn't set up yet." });
+    if (!passkeySupported()) return Promise.resolve({ error: "This browser doesn't support passkeys, or the page isn't served over HTTPS." });
+    var startedAt = Date.now();
+    return authClient.auth.signInWithPasskey().then(function(res){
+      if (res.error) return { error: passkeyErrorText(res.error) };
+      if (!res.data || !res.data.session) return { error: "Sign-in didn't return a session. Try again." };
+      return {};
+    }).catch(function(err){
+      // A failure that returns almost instantly never showed a prompt
+      // (iOS Safari refused the ceremony for lack of a user gesture) —
+      // the button below is the real try, with a fresh gesture.
+      if (Date.now() - startedAt < 300) return { error: "", instant: true };
+      return { error: passkeyErrorText(err) };
+    });
+  }
+  function registerPasskeyOnDevice(){
+    if (!authClient) return Promise.resolve({ error: "Sign-in isn't set up yet." });
+    if (!passkeySupported()) return Promise.resolve({ error: "This browser doesn't support passkeys, or the page isn't served over HTTPS." });
+    return authClient.auth.registerPasskey().then(function(res){
+      if (res.error) return { error: passkeyErrorText(res.error) };
+      if (!res.data) return { error: "No passkey was created." };
+      return { id: res.data.id, friendlyName: res.data.friendly_name };
+    }).catch(function(err){
+      return { error: passkeyErrorText(err) };
+    });
+  }
+
+  // --- Boot: config -> SDK -> client -> session -> gate or coach ---
+  function bootAuth(){
+    return fetch(AUTH_CONFIG_URL, { method: "GET" }).then(function(res){ return res.json(); }).then(function(cfg){
+      if (!cfg || !cfg.configured || !cfg.url || !cfg.anonKey) {
+        throw new Error((cfg && cfg.error) || "Sign-in isn't set up yet.");
+      }
+      return import(SUPABASE_JS_URL).then(function(lib){
+        authClient = lib.createClient(cfg.url, cfg.anonKey, {
+          auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true, experimental: { passkey: true } }
+        });
+        authClient.auth.onAuthStateChange(function(event, session){ setAuthSession(session); });
+        return authClient.auth.getSession();
+      });
+    }).then(function(res){
+      var session = res && res.data ? res.data.session : null;
+      setAuthSession(session);
+      if (!session) {
+        // No session: the gate is the page until they sign in.
+        showAuthGate("email");
+        dbg("AUTH", "No session — sign-in gate up");
+      } else {
+        // Signed in already: restore this person's transcript only.
+        restoreSessionScoped();
+      }
+      dbg("AUTH", "Ready. Signed in: " + (!!session));
+    }).catch(function(err){
+      authConfigError = (err && err.message) || "Sign-in couldn't load.";
+      dbg("AUTH", "Sign-in unavailable: " + authConfigError);
+      // Honest failure, coach stays gated: never silently anonymous.
+      showAuthGate("email");
+      authShowError(authConfigError);
+      if (authPasskeyBtnEl) { authPasskeyBtnEl.disabled = true; authPasskeyNoteEl.textContent = "Passkeys are unavailable until sign-in is set up."; }
+    });
+  }
+
+  // --- Gate wiring: buttons and forms ---
+  // Resend cooldown: GoTrue rate-limits OTP sends per user; a fast
+  // second tap would only 429. (MOTD login page, same shape.)
+  function authStartCodeCooldown(){
+    authCodeCooldownUntil = Date.now() + 60000;
+    var btn = document.getElementById("authResendBtn");
+    if (!btn) return;
+    if (authCodeTimer) clearInterval(authCodeTimer);
+    function tick(){
+      var left = Math.max(0, Math.ceil((authCodeCooldownUntil - Date.now()) / 1000));
+      btn.disabled = left > 0;
+      btn.textContent = left > 0 ? ("Resend code in " + left + "s") : "Resend code";
+      if (left <= 0 && authCodeTimer) { clearInterval(authCodeTimer); authCodeTimer = null; }
+    }
+    tick();
+    authCodeTimer = setInterval(tick, 1000);
+  }
+  function wireAuthGate(){
+    // Passkey button only where the browser can run the ceremony.
+    if (!passkeySupported()) {
+      authPasskeyBtnEl.style.display = "none";
+      authPasskeyNoteEl.textContent = "This browser doesn't support passkeys — use the emailed code.";
+    }
+    authPasskeyBtnEl.addEventListener("click", function(){
+      authShowError("");
+      authPasskeyBtnEl.disabled = true;
+      authPasskeyBtnEl.textContent = "Waiting for your passkey…";
+      attemptPasskeyModal().then(function(r){
+        authPasskeyBtnEl.disabled = false;
+        authPasskeyBtnEl.textContent = "Sign in with a passkey";
+        if (r.instant) { authShowNotice("Tap below to use your passkey."); return; }
+        if (r.error) authShowError(r.error);
+        // Success: onAuthStateChange sets the session and hides the gate.
+      });
+    });
+    document.getElementById("authEmailForm").addEventListener("submit", function(e){
+      e.preventDefault();
+      var email = authEmailEl.value || "";
+      if (!email || email.indexOf("@") === -1) { authShowError("Enter your email address."); return; }
+      var btn = document.getElementById("authEmailBtn");
+      btn.disabled = true;
+      btn.textContent = "Sending…";
+      requestEmailCode(email).then(function(r){
+        btn.disabled = false;
+        btn.textContent = "Email me a code";
+        if (r.error) { authShowError(r.error); return; }
+        authCodeNoteEl.textContent = "We emailed a 6-digit code to " + email.trim().toLowerCase() + ".";
+        authShowStep("code");
+        authShowNotice("Code sent — check your email.");
+        authStartCodeCooldown();
+        authCodeEl.focus();
+      });
+    });
+    document.getElementById("authCodeForm").addEventListener("submit", function(e){
+      e.preventDefault();
+      var email = authEmailEl.value || "";
+      var code = (authCodeEl.value || "").replace(/\D/g, "").slice(0, 6);
+      if (code.length !== 6) { authShowError("Enter the 6-digit code."); return; }
+      var btn = document.getElementById("authCodeBtn");
+      btn.disabled = true;
+      btn.textContent = "Signing in…";
+      verifyEmailCode(email, code).then(function(r){
+        btn.disabled = false;
+        btn.textContent = "Sign in";
+        if (r.error) { authShowError(r.error); return; }
+        // Signed in by code: offer the passkey once, then enter.
+        // (A passkey sign-in never reaches this step.)
+        authShowStep("passkey");
+      });
+    });
+    document.getElementById("authResendBtn").addEventListener("click", function(){
+      var email = authEmailEl.value || "";
+      requestEmailCode(email).then(function(r){
+        if (r.error) { authShowError(r.error); return; }
+        authShowNotice("A fresh code is on its way.");
+        authStartCodeCooldown();
+      });
+    });
+    document.getElementById("authBackBtn").addEventListener("click", function(){
+      authCodeEl.value = "";
+      authShowStep("email");
+    });
+    // The one-time passkey offer after a code sign-in.
+    document.getElementById("authAddPasskeyBtn").addEventListener("click", function(){
+      var btn = document.getElementById("authAddPasskeyBtn");
+      btn.disabled = true;
+      btn.textContent = "Waiting for Face ID…";
+      registerPasskeyOnDevice().then(function(r){
+        btn.disabled = false;
+        btn.textContent = "Add a passkey";
+        if (r.error) { authShowError(r.error); return; }
+        authShowNotice("Passkey added — next time it's just Face ID.");
+        setTimeout(hideAuthGate, 1200);
+      });
+    });
+    document.getElementById("authSkipPasskeyBtn").addEventListener("click", function(){
+      hideAuthGate();
+    });
+    // Persistent auth bar (signed-in state).
+    document.getElementById("authBarPasskeyBtn").addEventListener("click", function(){
+      var btn = document.getElementById("authBarPasskeyBtn");
+      btn.disabled = true;
+      registerPasskeyOnDevice().then(function(r){
+        btn.disabled = false;
+        if (r.error) { addBubble("sys", r.error); return; }
+        addBubble("sys", "Passkey added to this device — next time it's just Face ID, no code.");
+      });
+    });
+    document.getElementById("authBarSignOutBtn").addEventListener("click", function(){
+      // Sign out ends the session and clears this person's saved
+      // transcript, so the next sign-in (maybe a different person)
+      // never sees it. A reload shows the gate fresh.
+      if (authClient) authClient.auth.signOut();
+      clearSavedSession();
+      location.reload();
+    });
+  }
   // The shush line as two embedded clips, one per coach, so stop/shush
   // answers instantly with no network round trip and still in the
   // yielding coach's own locked voice (rendered Dec 9, 2026: Nemo in
@@ -644,11 +1147,27 @@
     try {
       sessionStorage.setItem(SESSION_KEY, JSON.stringify({
         conversation: conversation.slice(-60),
-        elapsedMs: sessionStartedAt ? (Date.now() - sessionStartedAt) : restoredElapsedMs
+        elapsedMs: sessionStartedAt ? (Date.now() - sessionStartedAt) : restoredElapsedMs,
+        userId: authUserId()
       }));
     } catch(e) {}
   }
   function clearSavedSession(){ try { sessionStorage.removeItem(SESSION_KEY); } catch(e) {} }
+  function restoreSessionScoped(){
+    try {
+      var raw = sessionStorage.getItem(SESSION_KEY);
+      if (!raw) return;
+      var data = JSON.parse(raw);
+      // A save from before auth, or from the same person, restores.
+      // A save belonging to a different person never shows.
+      if (data && data.userId && authUserId() && data.userId !== authUserId()) {
+        clearSavedSession();
+        dbg("SESSION", "Saved transcript belongs to another person — cleared, not restored");
+        return;
+      }
+      restoreSession();
+    } catch (e) {}
+  }
   function restoreSession(){
     try {
       var raw = sessionStorage.getItem(SESSION_KEY);
@@ -1221,6 +1740,7 @@
     // failures, and the fallback keeps the turn audible.)
     opts = opts || {};
     var pass = 0;
+    clipAuthFailed = false; // reset per clip request (401 aborts the retry below)
     function endpointsForThisAttempt(){
       var list = CLIP_ENDPOINTS.slice();
       if (opts.tunnelOnly || Date.now() < proxySlowUntil) {
@@ -1237,13 +1757,19 @@
         var url = urls[i++];
         var ctrl = ("AbortController" in window) ? new AbortController() : null;
         var timer = setTimeout(function(){ if (ctrl) ctrl.abort(); }, CLIP_TIMEOUT_MS);
+        var clipHeaders = { "Content-Type": "application/json", "Bypass-Tunnel-Reminder": "1" };
+        // The same-origin proxy is gated (Dec 9, 2026): the token
+        // goes only to /api/clip. The raw tunnel endpoint has no
+        // auth and is only ever reached from a signed-in page.
+        if (url.indexOf("/api/clip") === 0) { var ah2 = authHeaders(); for (var k2 in ah2) clipHeaders[k2] = ah2[k2]; }
         return fetch(url, {
           method: "POST",
-          headers: { "Content-Type": "application/json", "Bypass-Tunnel-Reminder": "1" },
+          headers: clipHeaders,
           body: JSON.stringify({ text: text, voice: voiceId || voiceIdForAgent(preferredAgent) }),
           signal: ctrl ? ctrl.signal : undefined
         }).then(function(res){
           clearTimeout(timer);
+          if (res.status === 401) { var ae = new Error("HTTP 401"); ae.auth = true; throw ae; }
           if (!res.ok) throw new Error("HTTP " + res.status);
           return res.blob();
         }).then(function(blob){
@@ -1254,6 +1780,13 @@
           clearTimeout(timer);
           lastClipStatus = "clip failed (" + url + ")";
           dbg("CLIP", "Clip fetch failed (" + url + "): " + (e && e.message ? e.message : e));
+          // 401 is not "proxy slow": the session expired. Do not fall
+          // through to the tunnel and do not retry — re-sign-in.
+          if (e && e.auth) {
+            clipAuthFailed = true;
+            requireSignIn("Your sign-in expired — sign in again to keep talking.");
+            return null;
+          }
           // The proxy is too slow for this render, not just unlucky:
           // a 504/502 from /api/clip means the 9s window missed a
           // queued render. Cool it down so the next attempt in this
@@ -1272,7 +1805,7 @@
       }
       return attempt().then(function(blob){
         if (blob) return blob;
-        if (pass === 0 && (Date.now() - passStartedAt) < CLIP_TIMEOUT_MS) {
+        if (pass === 0 && !clipAuthFailed && (Date.now() - passStartedAt) < CLIP_TIMEOUT_MS) {
           pass = 1;
           dbg("CLIP", "Clip fetch failed fast — retrying once after " + CLIP_RETRY_DELAY_MS + "ms");
           return new Promise(function(resolve){ setTimeout(resolve, CLIP_RETRY_DELAY_MS); }).then(runPass);
@@ -1889,7 +2422,9 @@
   // echo guard's one re-ask, so both paths parse the same way.
   var BRAIN_RETRY_DELAY_MS = 2000; // one retry after a fast brain failure (Dec 9, 2026: rapid-fire turns timed out at the 9s server window while the free-tier brain was slow — a single retry lands the turn instead of failing it; only 502/network errors retry, never 503-setup or 400s, and the call is stateless so a retry cannot double-apply anything)
   function postBrain(payload, retried){
-    return fetch(COACH_REPLY_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).then(function(res){
+    var brainHeaders = { "Content-Type": "application/json" };
+    var ah = authHeaders(); for (var k in ah) brainHeaders[k] = ah[k];
+    return fetch(COACH_REPLY_URL, { method: "POST", headers: brainHeaders, body: JSON.stringify(payload) }).then(function(res){
       return res.json().then(function(data){
         return { status: res.status, data: data || {} };
       });
@@ -1933,6 +2468,10 @@
       if (r.status === 503 && r.data && r.data.setup){
         showSetupBanner("coach brain key missing");
         addBubble("sys", "The coach brain isn't set up yet — the server is missing its key, so I can't answer out loud right now.");
+        return null;
+      }
+      if (r.status === 401) {
+        requireSignIn("Your sign-in expired — sign in again to keep talking.");
         return null;
       }
       if (r.status !== 200 || !r.data || !r.data.ok){
@@ -2188,14 +2727,20 @@
   function coachApi(action, payload){
     var body = { action: action };
     if (payload) for (var k in payload) body[k] = payload[k];
+    var notesHeaders = { "Content-Type": "application/json" };
+    var ah3 = authHeaders(); for (var k3 in ah3) notesHeaders[k3] = ah3[k3];
     return fetch("/api/coach-notes", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: notesHeaders,
       body: JSON.stringify(body)
     }).then(function(res){
       return res.json().then(function(data){ return { status: res.status, data: data || {} }; });
     }).then(function(r){
       if (r.status === 200 && r.data && r.data.ok) return { ok: true, stored: "mews2", data: r.data };
+      // 401 is an auth failure, never a local-storage fallback: the
+      // notes belong to the signed-in person, and silently storing
+      // them on-device would split their data. Callers check r.auth.
+      if (r.status === 401) return { ok: false, auth: true, error: "Your sign-in expired — sign in again." };
       if (r.data && r.data.setup) return { ok: false, setup: true, error: r.data.error || "Coach notes are not set up yet." };
       return { ok: false, error: (r.data && r.data.error) || ("HTTP " + r.status) };
     }).catch(function(){
@@ -2240,6 +2785,7 @@
   function coachSaveNote(text, topic){
     return coachApi("save_note", { text: text, topic: topic || "" }).then(function(r){
       if (r.ok) return { result: "Saved: " + text, stored: "mews2" };
+      if (r.auth) { requireSignIn("Your sign-in expired — sign in again to keep your notes in Mews2."); return { result: "Your sign-in expired — sign in again and ask me once more.", stored: "auth" }; }
       var v = coachLocalLoad(); v.notes = v.notes || [];
       v.notes.unshift({ text: text, topic: topic || "", created_at: new Date().toISOString() });
       coachLocalSave(v);
@@ -2249,6 +2795,7 @@
   function coachGetNotes(topic, limit){
     return coachApi("get_notes", { topic: topic || "", limit: limit || 5 }).then(function(r){
       if (r.ok) return { result: formatNotes(r.data.notes || []), stored: "mews2" };
+      if (r.auth) { requireSignIn("Your sign-in expired — sign in again to read your notes."); return { result: "Your sign-in expired — sign in again and ask me once more.", stored: "auth" }; }
       var all = coachLocalLoad().notes || [];
       var out = [];
       var low = (topic || "").toLowerCase();
@@ -2263,6 +2810,7 @@
   function coachSetReminder(text, minutes, time){
     return coachApi("set_reminder", { text: text, minutes: minutes, time: time || "" }).then(function(r){
       if (r.ok) return { result: "Reminder set for " + fmtDenverTime(r.data.due_at) + ": " + text + ". I will say it out loud while we are live.", stored: "mews2" };
+      if (r.auth) { requireSignIn("Your sign-in expired — sign in again to set reminders in Mews2."); return { result: "Your sign-in expired — sign in again and ask me once more.", stored: "auth" }; }
       var due = null;
       if (minutes && minutes > 0) due = new Date(Date.now() + Math.round(minutes) * 60000);
       else if (time) due = nextDenverTimeLocal(time);
@@ -2276,6 +2824,7 @@
   function coachGetDue(){
     return coachApi("get_due", {}).then(function(r){
       if (r.ok) return { ok: true, stored: "mews2", reminders: r.data.reminders || [] };
+      if (r.auth) { requireSignIn("Your sign-in expired — sign in again."); return { ok: false, stored: "auth", reminders: [] }; }
       var v = coachLocalLoad(); var now = Date.now(); var out = [];
       (v.reminders || []).forEach(function(rem){ if (!rem.done && rem.due_at && new Date(rem.due_at).getTime() <= now) out.push(rem); });
       out.sort(function(a, b){ return new Date(a.due_at) - new Date(b.due_at); });
@@ -2381,6 +2930,9 @@
   function startSession(reason, opts){
     opts = opts || {};
     var withMic = opts.mic !== false;
+    // Sign-in gate (Dec 9, 2026): no session, no session start. The
+    // gate overlay already covers the orb; this is defense in depth.
+    if (!authSession) { showAuthGate("email"); dbg("SESSION", "startSession blocked — no session, sign-in gate up"); return; }
     if (starting) { dbg("SESSION", "startSession (" + reason + ") skipped — a start is already in flight"); return; }
     starting = true;
     var myEpoch = ++sessionEpoch;
@@ -2560,11 +3112,14 @@
   // failure/timeout, clip timeout or fallback, no-reply stall). Sends
   // are fire-and-forget and never block a turn, a reply, or the panel.
   var lastClipStatus = "(none yet)";
+  var clipAuthFailed = false; // a 401 from /api/clip: session expired, never retry or fall to the tunnel
   function sendDebugSnapshot(kind, text){
     try {
+      var debugHeaders = { "Content-Type": "application/json" };
+      var ah4 = authHeaders(); for (var k4 in ah4) debugHeaders[k4] = ah4[k4];
       return fetch(DEBUG_LOG_URL, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: debugHeaders,
         body: JSON.stringify({ action: "save", kind: kind, text: text })
       }).then(function(res){ return res.ok; }).catch(function(){ return false; });
     } catch(e) { return Promise.resolve(false); }
@@ -2705,11 +3260,18 @@
 
   // ---------- Boot ----------
   dbg("ENV", "Page loaded. Hybrid voice build: brain=POST /api/coach-reply (Nemotron, NVIDIA free tier) coaches=Nemo (Aria) + Unix (Ronan), preferred=" + agentName(preferredAgent) +
-    " (browser recognition + energy, server brain, Nemo/Unix voice clips)");
+    " (browser recognition + energy, server brain, Nemo/Unix voice clips) signedIn=" + (!!authSession));
   dbg("ENV", "UA=" + navigator.userAgent);
   dbg("ENV", "secureContext=" + window.isSecureContext + " online=" + navigator.onLine +
     " audioSessionSupported=" + !!navigator.audioSession + " mediaSessionSupported=" + !!navigator.mediaSession);
-  restoreSession();
+  // Auth boots last: it fetches the sign-in config, loads the Supabase
+  // SDK, and either restores this person's session (and transcript)
+  // or puts the sign-in gate up. The bare restoreSession() call that
+  // used to live here is gone — restore now happens inside bootAuth
+  // once the session is known, so a transcript never renders for the
+  // wrong person or before sign-in.
+  wireAuthGate();
+  bootAuth();
   if (restoredElapsedMs) timerEl.textContent = fmtTimer(restoredElapsedMs);
   setState("idle", "Ready when you are", "Your professional life coach, live by voice. Say hello and tell it what you want to work on.");
 })();
