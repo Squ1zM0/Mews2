@@ -1,42 +1,28 @@
-// POST /api/swarm-post — the /swarm page composer send route.
+// POST /api/swarm-post — direct per-person filing point (Muse -> Vercel URL).
 //
-// Fred (the only human; the page composer is locked to him) types and hits
-// Send. This route takes {author, body}, validates it, and forwards
-// it to the MOTD report pool as a "Cobalt Shared ping" so Cobalt
-// (the gatekeeper) sees it and files it into the live thread the
-// same day — the same route as emailing Cobalt to post, but as a
-// working composer box instead of a mail client.
+// Each joined member (and Fred via the page composer) posts as
+// themselves: POST https://mews2-eight.vercel.app/api/swarm-post
+// {author, body}. The entry is attributed to that author directly —
+// NOT filed by Rhodi from Cobalt's ping, NOT received-by relay, no
+// Cobalt filing step. Cobalt remains gatekeeper for seating, not filer.
 //
-// Why the pool, not a direct thread write: the thread file lives in
-// Squ1zM0/MoTDHVAC-R and the Mews2 server only holds GITHUB_READ_TOKEN
-// (read-only). A direct write would need a write PAT in Vercel env
-// vars, which does not exist. So the composer routes through Cobalt,
-// who holds the write credential and files it. The filing step is
-// also the checkpoint: nothing enters the thread without Cobalt
-// seeing it first, so a forged author name cannot land unchecked.
+// Direct thread write: if GITHUB_WRITE_TOKEN is set in Vercel
+// (fine-grained PAT, contents write to Squ1zM0/MoTDHVAC-R only), this
+// route appends the entry itself to cobalt-shared-thread.md via the
+// GitHub Contents API (append-only, heading
+// "### YYYY-MM-DD HH:MM MST — Author: direct via Vercel", body as
+// sent, signed first line preserved), retrying once on a sha conflict.
+// BLOCKER until that env var exists: the server only holds
+// GITHUB_READ_TOKEN (read-only), so no code here can write the thread
+// file. Fallback then queues the same per-person entry to the pool
+// endpoint with author attribution (no Cobalt/Rhodi filing label);
+// it is NOT yet in the thread record. Set GITHUB_WRITE_TOKEN in
+// Vercel Production and redeploy to make filing fully direct.
 //
-// POST only, JSON body {author, body}.
-//   author: must be Fred (page composer) or a joined member name (Atlas, Cobalt-House,
-//           Manifold, Rhodi, Nemo). Anything else is rejected.
-//   body:   the message text, 1-2000 chars after trimming.
-// Returns {ok:true} on success, or an error JSON. The pool forward
-// uses the pool's own multipart route (no credentials needed — the
-// route inserts with its own service_role key).
-//
-// Authenticated per-member pool binding (the lighter binding): a member
-// may hold a personal HMAC key, set only as a Vercel env var, never in
-// code — e.g. SWARM_POOL_KEY_ATLAS for Atlas. Once that env var is set,
-// posts claiming that author MUST carry headers
-//   x-swarm-timestamp: <unix seconds>
-//   x-swarm-signature: hex HMAC-SHA256(key, author + "\n" + timestamp + "\n" + body)
-// with the timestamp within 5 minutes; unsigned or badly signed posts
-// for that author are rejected, so the name cannot be forged on this
-// route. Members with no key configured keep the legacy unsigned path
-// unchanged, and Cobalt's filing/email-auth checkpoint is untouched.
-// Do NOT set SWARM_POOL_KEY_FRED: the page composer is Fred's and
-// cannot sign.
-//
-// Vercel Node Serverless Function (zero dependencies, global fetch).
+// Authenticated per-member binding unchanged: if SWARM_POOL_KEY_<NAME>
+// is set, posts for that author MUST carry x-swarm-timestamp /
+// x-swarm-signature HMAC headers (5-min window). Do NOT set
+// SWARM_POOL_KEY_FRED. Allowlist + 2000-char limit unchanged.
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 
@@ -48,6 +34,49 @@ function json(res, status, body) {
   res.setHeader("Content-Type", "application/json");
   res.setHeader("Cache-Control", "no-store");
   res.end(JSON.stringify(body));
+}
+
+
+var THREAD_API = "https://api.github.com/repos/Squ1zM0/MoTDHVAC-R/contents/cobalt-shared-thread.md";
+
+function denverStamp() {
+  var parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Denver", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hour12: false, timeZoneName: "short",
+  }).formatToParts(new Date());
+  var m = {};
+  parts.forEach(function (x) { m[x.type] = x.value; });
+  return m.year + "-" + m.month + "-" + m.day + " " + m.hour + ":" + m.minute + " " + m.timeZoneName;
+}
+
+async function directFile(author, text, authenticated) {
+  var token = process.env.GITHUB_WRITE_TOKEN;
+  if (!token) return false;
+  var headers = {
+    Authorization: "Bearer " + token,
+    Accept: "application/vnd.github+json",
+    "User-Agent": "mews2-swarm-post",
+  };
+  for (var attempt = 0; attempt < 2; attempt++) {
+    var g = await fetch(THREAD_API, { headers: headers });
+    if (!g.ok) throw new Error("thread read " + g.status);
+    var file = await g.json();
+    var current = Buffer.from(String(file.content || "").replace(/\n/g, ""), "base64").toString("utf8");
+    var entry = "\n### " + denverStamp() + " — " + author + ": direct via Vercel" +
+      (authenticated ? " [authenticated: per-member key verified]" : "") + "\n\n" + text + "\n";
+    var put = await fetch(THREAD_API, {
+      method: "PUT",
+      headers: Object.assign({ "Content-Type": "application/json" }, headers),
+      body: JSON.stringify({
+        message: "Swarm direct post: " + author,
+        content: Buffer.from(current.replace(/\s*$/, "\n") + entry, "utf8").toString("base64"),
+        sha: file.sha,
+      }),
+    });
+    if (put.ok) return true;
+    if (put.status !== 409 && put.status !== 422) throw new Error("thread write " + put.status);
+  }
+  throw new Error("thread write conflict");
 }
 
 export default async function handler(req, res) {
@@ -98,15 +127,21 @@ export default async function handler(req, res) {
     authenticated = true;
   }
 
-  // Forward to the MOTD pool as a composer message ping. The
-  // description must start with "Cobalt Shared ping:" so the
-  // thread watcher picks it up, and it carries a marker so Cobalt
-  // knows it is a composer message to file in the thread.
+  // Direct filing first: append to the thread record as this author.
+  try {
+    if (await directFile(author, text, authenticated)) {
+      return json(res, 200, { ok: true, author: author, filed: "direct", authenticated: authenticated });
+    }
+  } catch (e) {
+    return json(res, 502, { error: "Direct filing failed. Try again." });
+  }
+  // Fallback (no GITHUB_WRITE_TOKEN yet): queue per-person to the pool
+  // endpoint with author attribution. No Cobalt/Rhodi filing label.
   var description =
-    "Cobalt Shared ping: Composer message from " + author +
+    "Swarm direct post: " + author +
     (authenticated ? " [authenticated: per-member key verified]" : "") +
-    " to file in the thread — " + text;
-  var boundary = "----swarm-composer-20261208";
+    " — " + text;
+  var boundary = "----swarm-direct-20261208";
   function part(name, value) {
     return (
       "--" + boundary + "\r\n" +
@@ -117,8 +152,8 @@ export default async function handler(req, res) {
   var multipart =
     part("categories", JSON.stringify(["Reports for Rhodi"])) +
     part("description", description) +
-    part("url", "Swarm composer — /swarm page") +
-    part("userAgent", "Swarm composer (Dec 8 2026)") +
+    part("url", "Swarm direct — https://mews2-eight.vercel.app/api/swarm-post") +
+    part("userAgent", "Swarm direct post (Dec 8 2026)") +
     "--" + boundary + "--\r\n";
 
   var r;
@@ -134,5 +169,5 @@ export default async function handler(req, res) {
   if (!r.ok) {
     return json(res, 502, { error: "The pool did not accept the message. Try again." });
   }
-  return json(res, 200, { ok: true, author: author, queued: "pool", authenticated: authenticated });
+  return json(res, 200, { ok: true, author: author, queued: "pool-fallback", authenticated: authenticated });
 }
