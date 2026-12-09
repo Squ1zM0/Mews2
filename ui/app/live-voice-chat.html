@@ -983,6 +983,9 @@
         dbg("WS", "WebSocket closed code=" + ev.code + " reason=" + JSON.stringify(ev.reason || "") + " wasClean=" + ev.wasClean);
         wsLog.push("[" + new Date().toISOString() + "] close code=" + ev.code + " reason=" + JSON.stringify(ev.reason || ""));
         if (!settled) {
+          // A stale socket closing after a newer one took over must not
+          // fail the live session (the 1008 double-socket kill).
+          if (ws && ws !== socket) { dbg("WS", "Stale socket closed after a newer one took over — ignoring"); return; }
           settled = true; clearTimeout(setupTimeout);
           reject(new Error("Gemini closed the connection (code " + ev.code + (ev.reason ? ": " + ev.reason : "") + ")"));
           return;
@@ -995,6 +998,9 @@
     });
   }
 
+  // Last voice switch the page acted on — the model sometimes fires the
+  // change_voice tool twice for the same voice ~400ms apart.
+  var lastVoiceSwitch = { name: "", at: 0 };
   function handleServerMessage(msg, socket, onSetupComplete){
     if (msg.setupComplete) {
       dbg("WS", "setupComplete received — session live, model=" + MODEL + " voice=" + VOICE_NAME);
@@ -1026,9 +1032,19 @@
         }
         var wanted = normalizeVoiceName(call.args && typeof call.args.voiceName === "string" ? call.args.voiceName : "");
         var ok = !!wanted;
-        dbg("VOICE", "Voice change requested by the model: " + wanted + (ok ? " — switching" : " — unknown voice"));
-        try { socket.send(JSON.stringify({ toolResponse: { functionResponses: [{ id: call.id, name: call.name, response: { result: ok ? ("Switching to " + wanted + " now.") : "I don't know that voice. Ask the user which of the 30 voices they want." } }] } })); } catch(e) {}
-        if (ok) {
+        // Same voice as the one already speaking: nothing to switch to.
+        // The model sometimes calls this twice for the same voice in a row;
+        // restarting twice opens two sockets on one resumption handle and
+        // Gemini kills one with 1008, which used to kill the whole session.
+        // So: already on that voice, or the same switch less than 10s ago —
+        // answer the tool call, but do not restart.
+        var nowMs = Date.now();
+        var alreadyOn = ok && wanted === VOICE_NAME;
+        var dupSwitch = ok && lastVoiceSwitch.name === wanted && nowMs - lastVoiceSwitch.at < 10000;
+        dbg("VOICE", "Voice change requested by the model: " + wanted + (ok ? (alreadyOn ? " — already on it, no restart" : dupSwitch ? " — duplicate switch, no restart" : " — switching") : " — unknown voice"));
+        try { socket.send(JSON.stringify({ toolResponse: { functionResponses: [{ id: call.id, name: call.name, response: { result: ok ? (alreadyOn ? ("Already using " + wanted + ".") : dupSwitch ? ("Already switching to " + wanted + ".") : ("Switching to " + wanted + " now.")) : "I don't know that voice. Ask the user which of the 30 voices they want." } }] } })); } catch(e) {}
+        if (ok && !alreadyOn && !dupSwitch) {
+          lastVoiceSwitch = { name: wanted, at: nowMs };
           setTimeout(function(){
             if (!running) return;
             // selectVoice restarts the session itself when live; set the
@@ -1146,7 +1162,11 @@
   function stopStateTicker(){ if (stateInt) { clearInterval(stateInt); stateInt = null; } }
 
   // ---------- Start / stop ----------
+  var starting = false, sessionEpoch = 0;
   function startSession(reason){
+    if (starting) { dbg("SESSION", "startSession (" + reason + ") skipped — a start is already in flight"); return; }
+    starting = true;
+    var myEpoch = ++sessionEpoch;
     hideBanners();
     running = true;
     reconnectAttempts = 0;
@@ -1171,8 +1191,9 @@
       startCapture(stream);
       return connectWebSocket(token, "start");
     }).then(function(socket){
-      if (!socket) return;
-      if (!running) { try { socket.close(); } catch(e) {} return; }
+      if (!socket) { starting = false; return; }
+      if (myEpoch !== sessionEpoch) { starting = false; dbg("SESSION", "Stale start resolved after a newer start — closing its socket, keeping the new session"); try { socket.close(); } catch(e) {} return; }
+      if (!running) { starting = false; try { socket.close(); } catch(e) {} return; }
       ws = socket;
       wsSetupDone = true;
       live = true;
@@ -1188,7 +1209,13 @@
         var text = pendingText; pendingText = null;
         sendTextTurn(text);
       }
+      starting = false;
     }).catch(function(err){
+      starting = false;
+      if (myEpoch !== sessionEpoch) { dbg("SESSION", "Stale start failed after a newer start — ignoring: " + (err && err.message ? err.message : err)); return; }
+      // A stale start failing after a newer session went live must not
+      // kill the live session (the 1008 double-socket kill).
+      if (live && ws) { dbg("SESSION", "Stale start failed after a session went live — ignoring: " + (err && err.message ? err.message : err)); return; }
       dbg("SESSION", "Start failed: " + (err && err.name ? err.name + " " : "") + (err && err.message ? err.message : err));
       var wasRunning = running;
       if (pendingMicStream && pendingMicStream !== micStream) {
@@ -1216,6 +1243,7 @@
   function stopSession(reason, keepErrorState){
     dbg("SESSION", "stopSession (" + reason + ")");
     running = false;
+    starting = false;
     live = false;
     wsSetupDone = false;
     reconnecting = false;
