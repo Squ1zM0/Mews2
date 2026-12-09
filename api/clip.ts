@@ -21,8 +21,17 @@
 // under it; oversize gets the service's 413). Voice is passed through;
 // the service validates it against its allow-list. The serverless window
 // is ~10s, so the forward times out at 9s like /api/coach-reply —
-// steady-state renders are ~4s; a queued render that misses the window
-// 504s and the page retries / falls back to the tunnel URL.
+// steady-state renders are ~4s, but a render that runs ~12s, or a render
+// queued behind others on the service (which renders one clip at a
+// time), misses the window and 504s. That 9s ceiling is the Vercel free
+// tier's function limit, not a tunable timeout: the proxy cannot wait
+// out a queue, so the page adapts instead (Dec 9, 2026) — a proxy 504
+// or 502 puts the proxy on a 60s cooldown and the page goes straight
+// to the tunnel, which can wait out a queue, and chunk prefetches never
+// use the proxy at all, because a prefetch queues behind the chunk
+// still rendering and would 504 the same way. A proxy attempt that
+// times out still burns a render slot on the service, so the page
+// stops spending them once the proxy has shown it is slow.
 //
 // Vercel Node Serverless Function (zero dependencies, global fetch).
 // Written in plain-JS style so `node --check` passes on the file itself.
