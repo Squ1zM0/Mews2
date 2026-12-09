@@ -1049,12 +1049,17 @@
     if (data.sha === lastSha) { setLiveMode(data.entries.length); return; }
     // No fake arrival typing: a new entry renders immediately; the
     // typing row only ever shows real typists from the feed.
-    var atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+    // Pin to the newest message on every arrival. renderEntries
+    // rebuilds the log DOM, which resets scrollTop to 0, so the
+    // re-pin must be unconditional: a was-at-bottom gate latches the
+    // view at the top — with the keyboard open the log shrinks and
+    // the gate never passes, and once at the top it never passes
+    // again. Freddy's call: pinned to the bottom wins.
     renderEntries(data.entries);
     lastSha = data.sha;
     lastCount = data.entries.length;
     setLiveMode(data.entries.length);
-    if (atBottom) scrollToLive();
+    scrollToLive();
   }
   function feedFailed(){
     if (!liveOn) setSnapshotMode();
