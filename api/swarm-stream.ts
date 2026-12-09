@@ -42,11 +42,18 @@ export default async function handler(req, res) {
   try {
     first = await fetchFeed();
   } catch (e) {
-    // Let EventSource error out so the page uses its 3s poll fallback.
-    res.status(502);
-    res.setHeader("Content-Type", "application/json");
-    res.setHeader("Cache-Control", "no-store");
-    return res.end(JSON.stringify({ error: "thread_fetch_failed" }));
+    // On error emit empty typists (never leave stale typing/glow on
+    // the page), then close so EventSource reconnects and the page's
+    // 3s poll fallback covers the gap. Entries are not wiped.
+    res.status(200);
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-store, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    if (typeof res.flushHeaders === "function") res.flushHeaders();
+    res.write("retry: 2000\n\n");
+    res.write("event: typists\ndata: " + JSON.stringify({ typists: [], error: "thread_fetch_failed", code: "thread_fetch_failed" }) + "\n\n");
+    return res.end();
   }
 
   res.status(200);
@@ -75,7 +82,7 @@ export default async function handler(req, res) {
     if (Date.now() + POLL_MS >= deadline) break;
     await sleep(POLL_MS);
     if (closed) break;
-    try { data = await fetchFeed(); } catch (e) { /* heartbeat next cycle */ }
+    try { data = await fetchFeed(); } catch (e) { data = Object.assign({}, data, { typists: [] }); /* emit empty typists, keep entries */ }
   }
   try { res.end(); } catch (e) {}
 }

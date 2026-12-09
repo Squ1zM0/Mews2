@@ -26,7 +26,9 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-var MEMBERS = ["Fred", "Atlas", "Cobalt-House", "Manifold", "Rhodi", "Nemo"];
+// Flint is allowlisted pre-seat (pending challenge, not seated) so Flint can
+// file directly; HMAC applies automatically if SWARM_POOL_KEY_FLINT is set.
+var MEMBERS = ["Fred", "Atlas", "Cobalt-House", "Manifold", "Rhodi", "Nemo", "Flint"];
 var POOL_URL = "https://motdhvacr.vercel.app/api/bugs";
 
 function json(res, status, body) {
@@ -128,12 +130,16 @@ export default async function handler(req, res) {
   }
 
   // Direct filing first: append to the thread record as this author.
+  // A direct-filing exception must NOT drop the message: fall through
+  // to the pool fallback below and report a machine-readable code.
+  var directErrorCode = null;
   try {
     if (await directFile(author, text, authenticated)) {
-      return json(res, 200, { ok: true, author: author, filed: "direct", authenticated: authenticated });
+      return json(res, 200, { ok: true, author: author, filed: "direct", code: "filed_direct", authenticated: authenticated });
     }
+    directErrorCode = "direct_filing_not_configured";
   } catch (e) {
-    return json(res, 502, { error: "Direct filing failed. Try again." });
+    directErrorCode = "direct_filing_failed";
   }
   // Fallback (no GITHUB_WRITE_TOKEN yet): queue per-person to the pool
   // endpoint with author attribution. No Cobalt/Rhodi filing label.
@@ -164,10 +170,10 @@ export default async function handler(req, res) {
       body: multipart,
     });
   } catch (e) {
-    return json(res, 502, { error: "Could not reach the pool. Try again." });
+    return json(res, 502, { error: "Could not reach the pool. Try again.", code: "pool_unreachable", direct_error_code: directErrorCode });
   }
   if (!r.ok) {
-    return json(res, 502, { error: "The pool did not accept the message. Try again." });
+    return json(res, 502, { error: "The pool did not accept the message. Try again.", code: "pool_rejected", direct_error_code: directErrorCode });
   }
-  return json(res, 200, { ok: true, author: author, queued: "pool-fallback", authenticated: authenticated });
+  return json(res, 200, { ok: true, author: author, queued: "pool-fallback", code: directErrorCode === "direct_filing_failed" ? "direct_filing_failed_pool_fallback" : "pool_fallback", direct_error_code: directErrorCode, authenticated: authenticated });
 }
