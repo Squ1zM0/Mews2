@@ -21,6 +21,55 @@ use serde::{Deserialize, Serialize};
 
 pub mod typing;
 
+/// Voice registry for Reader View (locked Dec 8, 2026; Hybrid build).
+/// One dedicated Gemini TTS voice per agent, in perpetuity, with
+/// slight variants so a conversation sounds like distinct speakers.
+/// Rhodi = Aoede is Freddy-confirmed. Manifold = Achird, Cobalt =
+/// Schedar, Nemo = Iapetus are Cobalt's picks from Google's published
+/// 30-voice list (all five IDs verified live against
+/// gemini-2.5-flash-preview-tts on Dec 8, 2026 — each returned 200
+/// with audio); Freddy can change any pick. Humans / unknown authors
+/// get the neutral default, Algieba (the Mews2 Live Voice Chat
+/// default). The page never holds the Gemini key; voices are names
+/// only, resolved to audio by POST /api/voice/tts.
+pub const VOICE_REGISTRY: &[(&str, &str)] = &[
+    ("rhodi", "Aoede"),
+    ("manifold", "Achird"),
+    ("cobalt-house", "Schedar"),
+    ("cobalt", "Schedar"),
+    ("nemo", "Iapetus"),
+];
+
+/// Default (neutral) voice for human authors and unknown authors.
+pub const DEFAULT_VOICE: &str = "Algieba";
+
+/// Look up the dedicated voice for an author (case-insensitive,
+/// matches on the author name as written in the heading).
+pub fn voice_for(author: &str) -> &'static str {
+    let lower = author.trim().to_lowercase();
+    for (name, voice) in VOICE_REGISTRY {
+        if lower.contains(name) {
+            return voice;
+        }
+    }
+    DEFAULT_VOICE
+}
+
+/// Collapse hint for one entry's text: "long" when the entry is a
+/// long message by the locked Hybrid rule (more than 450 characters
+/// of title + body, or more than 6 lines), otherwise "short". The
+/// client still computes this itself as a fallback; the server value
+/// is the authoritative hint so a client never has to guess.
+pub fn collapse_state_for(title: &str, body: &str) -> &'static str {
+    let chars = title.chars().count() + body.chars().count();
+    let lines = body.lines().count() + 1;
+    if chars > 450 || lines > 6 {
+        "long"
+    } else {
+        "short"
+    }
+}
+
 /// One thread entry: everything from one `### ` heading line to the
 /// next `### ` heading (or end of file), in full, no subset.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,6 +82,13 @@ pub struct ThreadEntry {
     pub title: String,
     /// Full body text, in full, trimmed of leading/trailing blank lines.
     pub body: String,
+    /// Dedicated Gemini TTS voice for this author (see VOICE_REGISTRY).
+    /// Server-computed so the client never hard-codes assignments.
+    #[serde(default)]
+    pub voice_variant_tag: String,
+    /// "long" or "short" by the locked Hybrid collapse rule.
+    #[serde(default)]
+    pub collapse_state: String,
 }
 
 /// The JSON shape `GET /api/swarm/thread` returns.
@@ -96,11 +152,17 @@ pub fn parse_thread(markdown: &str) -> Vec<ThreadEntry> {
             while end > start && body[end - 1].trim().is_empty() {
                 end -= 1;
             }
+            let title_owned = title.clone();
+            let body_owned = body[start..end].join("\n");
+            let voice_variant_tag = voice_for(&author).to_string();
+            let collapse_state = collapse_state_for(&title_owned, &body_owned).to_string();
             entries.push(ThreadEntry {
                 ts,
                 author,
-                title,
-                body: body[start..end].join("\n"),
+                title: title_owned,
+                body: body_owned,
+                voice_variant_tag,
+                collapse_state,
             });
             body.clear();
         }
@@ -245,6 +307,36 @@ Answer lines stay in this entry's body.
         // A heading-only entry still parses, with an empty body.
         assert_eq!(entries[2].author, "Manifold");
         assert_eq!(entries[2].body, "");
+    }
+
+    #[test]
+    fn voice_registry_assigns_each_member() {
+        assert_eq!(voice_for("Rhodi"), "Aoede");
+        assert_eq!(voice_for("Manifold"), "Achird");
+        assert_eq!(voice_for("Cobalt-House"), "Schedar");
+        assert_eq!(voice_for("Nemo"), "Iapetus");
+        // Humans and unknown authors get the neutral default.
+        assert_eq!(voice_for("Freddy"), "Algieba");
+        assert_eq!(voice_for("Someone New"), "Algieba");
+    }
+
+    #[test]
+    fn collapse_state_marks_long_entries() {
+        assert_eq!(collapse_state_for("Hi", "Short."), "short");
+        let long_body = "word ".repeat(100); // 500 chars
+        assert_eq!(collapse_state_for("Title", &long_body), "long");
+        let many_lines = (0..8).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n");
+        assert_eq!(collapse_state_for("Title", &many_lines), "long");
+    }
+
+    #[test]
+    fn parsed_entries_carry_voice_and_collapse() {
+        let entries = parse_thread(SAMPLE);
+        assert_eq!(entries[0].voice_variant_tag, "Schedar");
+        assert_eq!(entries[1].voice_variant_tag, "Aoede");
+        assert_eq!(entries[2].voice_variant_tag, "Achird");
+        assert_eq!(entries[0].collapse_state, "short");
+        assert!(!entries[0].collapse_state.is_empty());
     }
 
     #[test]
