@@ -464,8 +464,8 @@
   // Flat Row, no bubble. Threaded: 1 indent only, deeper flatten to level 1.
   // Long message: collapse after 5-6 lines or ~450 chars, whichever
   // first. Never shrink below 15px (body is 16px). Never auto-expand.
-  var POLL_MS = 20000;
-  var ARRIVAL_PAUSE_MS = 1500;
+  var POLL_MS = 3000; // fallback poll when SSE is unavailable
+  var ARRIVAL_PAUSE_MS = 350;
   var COLLAPSE_CHARS = 450;
   var COLLAPSE_WORDS = 100; // preview budget: ~90-110 words / 5-6 lines
   var COLLAPSE_LINES = 6;
@@ -476,6 +476,9 @@
   var arrivalTimer = null;
   var activeTypists = [];
   var expandedKeys = {}; // entry key -> true while the user has it open
+  var stream = null; // EventSource to /api/swarm-stream (push-like)
+  var pollTimer = null;
+  var streamRetryTimer = null;
   var stickyKey = null;
 
   // Voice registry — mirrors the server registry in
@@ -874,53 +877,93 @@
     footnote.textContent = "Free, no accounts, secure. Nothing here is link-public. The live thread is private; this page shows every entry live, as it happens. The swarm is hosted on Mews2.";
   }
 
+  function applyFeed(data){
+    if (!data || !Array.isArray(data.entries)) throw new Error("feed shape unexpected");
+    // Typing + glow update in the same cycle as the feed arrives.
+    renderTypists(data.typists || []);
+    publishActivity(data.entries);
+    if (lastSha === null){
+      renderEntries(data.entries);
+      lastSha = data.sha;
+      lastCount = data.entries.length;
+      setLiveMode(data.entries.length);
+      scrollToLive();
+      return;
+    }
+    if (data.sha === lastSha) { setLiveMode(data.entries.length); return; }
+    var newest = data.entries[data.entries.length - 1];
+    var author = (newest && newest.author) || "Swarm";
+    if (arrivalTimer) clearTimeout(arrivalTimer);
+    showTyping(author);
+    arrivalTimer = setTimeout(function(){
+      arrivalTimer = null;
+      var wasReading = log.querySelector("article.msg.expanded") !== null;
+      renderEntries(data.entries);
+      lastSha = data.sha;
+      lastCount = data.entries.length;
+      hideTyping();
+      setLiveMode(data.entries.length);
+      if (!wasReading) scrollToLive();
+    }, ARRIVAL_PAUSE_MS);
+  }
+  function feedFailed(){
+    if (!liveOn) setSnapshotMode();
+    else label.textContent = "Live \u00b7 " + lastCount + " messages \u00b7 feed unreachable, retrying\u2026";
+  }
   function loadLive(){
-    fetch("/api/swarm-thread", {cache: "no-store"})
+    if (document.hidden) return;
+    fetch("/api/swarm-thread?t=" + Date.now(), {cache: "no-store"})
       .then(function(res){
         if (!res.ok) throw new Error("feed answered " + res.status);
         return res.json();
       })
-      .then(function(data){
-        if (!data || !Array.isArray(data.entries)) throw new Error("feed shape unexpected");
-        renderTypists(data.typists || []);
-        if (lastSha === null){
-          renderEntries(data.entries);
-          lastSha = data.sha;
-          lastCount = data.entries.length;
-          setLiveMode(data.entries.length);
-          scrollToLive();
-          return;
-        }
-        if (data.sha === lastSha) return; // Nothing new.
-        var newest = data.entries[data.entries.length - 1];
-        var author = (newest && newest.author) || "Swarm";
-        if (arrivalTimer) clearTimeout(arrivalTimer);
-        showTyping(author);
-        arrivalTimer = setTimeout(function(){
-          arrivalTimer = null;
-          var wasReading = log.querySelector("article.msg.expanded") !== null;
-          renderEntries(data.entries);
-          lastSha = data.sha;
-          lastCount = data.entries.length;
-          hideTyping();
-          setLiveMode(data.entries.length);
-          if (!wasReading) scrollToLive();
-        }, ARRIVAL_PAUSE_MS);
-      })
-      .catch(function(){
-        if (!liveOn) setSnapshotMode();
-        else label.textContent = "Live \u00b7 " + lastCount + " messages \u00b7 feed unreachable, retrying\u2026";
-      });
+      .then(applyFeed)
+      .catch(feedFailed);
+  }
+  function startPolling(){
+    if (pollTimer || document.hidden) return;
+    pollTimer = setInterval(loadLive, POLL_MS);
+  }
+  function stopPolling(){
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  }
+  function startStream(){
+    if (document.hidden) return;
+    if (!window.EventSource) { startPolling(); return; }
+    if (stream) return;
+    try { stream = new EventSource("/api/swarm-stream"); }
+    catch (e) { stream = null; startPolling(); return; }
+    stream.onopen = function(){ stopPolling(); };
+    stream.onmessage = function(ev){
+      try { applyFeed(JSON.parse(ev.data)); } catch (e) { feedFailed(); }
+    };
+    stream.onerror = function(){
+      // EventSource auto-reconnects; 3s poll covers the gap. If the
+      // browser gave up entirely, reopen the stream shortly.
+      startPolling();
+      if (stream && stream.readyState === 2) {
+        stream = null;
+        if (!streamRetryTimer) streamRetryTimer = setTimeout(function(){
+          streamRetryTimer = null; startStream();
+        }, 10000);
+      }
+    };
+  }
+  function stopStream(){
+    if (stream) { try { stream.close(); } catch (e) {} stream = null; }
+    stopPolling();
   }
 
   loadLive();
-  setInterval(loadLive, POLL_MS);
+  startStream();
+  startPolling(); // until SSE opens; onopen stops it
 
   document.addEventListener("visibilitychange", function(){
-    if (!document.hidden) loadLive();
+    if (document.hidden) stopStream();
+    else { loadLive(); startStream(); }
   });
-  window.addEventListener("focus", loadLive);
-  window.addEventListener("online", loadLive);
+  window.addEventListener("focus", function(){ loadLive(); startStream(); });
+  window.addEventListener("online", function(){ loadLive(); startStream(); });
 
   // ---------- Reader View: read aloud in each author's voice ----------
   // One "Read aloud" toggle unlocks audio. Messages read as they
@@ -1184,6 +1227,8 @@
         if (out.ok && out.d && out.d.ok) {
           composerInput.value = "";
           if (composerStatus) composerStatus.textContent = "Sent per person via Vercel.";
+          loadLive(); // immediate refresh after send
+          setTimeout(loadLive, 2000);
         } else {
           if (composerStatus) composerStatus.textContent = "Could not send. Try again.";
         }
@@ -1257,7 +1302,7 @@
   }
   setShortForm(false);
 
-  window.__swarmChat = { showTyping: showTyping, hideTyping: hideTyping, scrollToLive: scrollToLive, loadLive: loadLive, setClosed: setClosed, setMinimized: setMinimized, setMaximized: setMaximized, setReadAloud: setReadAloud, speakSingle: speakSingle, voiceFor: voiceFor, setShortForm: setShortForm };
+  window.__swarmChat = { showTyping: showTyping, hideTyping: hideTyping, scrollToLive: scrollToLive, loadLive: loadLive, startStream: startStream, setClosed: setClosed, setMinimized: setMinimized, setMaximized: setMaximized, setReadAloud: setReadAloud, speakSingle: speakSingle, voiceFor: voiceFor, setShortForm: setShortForm };
 })();
 
 
