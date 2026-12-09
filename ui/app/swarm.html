@@ -84,6 +84,43 @@
     /* Maximize is redundant on mobile — the chat is already full screen. */
     .chat #maxBtn{display:none}
   }
+  /* ---- Mobile-first fix (Dec 9, 2026): messages first on phones. ----
+     The 3D tree, Bump buttons, and composer notes filled the screen and
+     the message log was a sliver. On mobile (<=760px) the log is the
+     thing filling the screen (~70% of visible height with the composer
+     open); the tree sits behind a toggle, collapsed by default; the
+     composer is input + Send only; Bump buttons live in a horizontal
+     overflow strip; tree labels are an HTML list, not overlapping
+     canvas text. Desktop is untouched: the toggle and the list are
+     hidden off-mobile, and every rule below is inside this query. */
+  #chatTreeToggle{display:none}
+  .chat-tree-list{display:none;list-style:none;margin:8px 0 2px;padding:0;text-align:left}
+  @media (max-width:760px){
+    /* Message log fills the screen while the tree is collapsed: a
+       55dvh floor (capped so head + toggle + composer always fit),
+       and flex grows it to ~70%+ of the visible height. */
+    #chatTreeWrap:not(.tree-open) ~ .chat-log{min-height:min(55dvh,calc(100dvh - 240px))}
+    /* Tree behind a toggle, collapsed by default. The toggle row is
+       the only tree chrome visible until the user opens it. */
+    #chatTreeToggle{display:block;width:100%;border:none;border-bottom:1px solid var(--line);background:var(--panel2);color:var(--ink);padding:11px 16px;font:inherit;font-size:13px;font-weight:700;text-align:left}
+    #chatTreeWrap .chat-tree-body{display:none}
+    #chatTreeWrap.tree-open .chat-tree-body{display:block}
+    /* Bump buttons to overflow: a single horizontally scrollable
+       strip inside the opened tree, never a stack of rows in the
+       main view. */
+    .chat-tree .bumpbar{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:4px}
+    .chat-tree .bumpbar .bumpbtn{flex:none}
+    /* Tree labels as a list on mobile: readable name + status rows. */
+    #chatTreeWrap.tree-open .chat-tree-list{display:block}
+    .chat-tree-list li{display:flex;justify-content:space-between;gap:10px;padding:7px 2px;border-top:1px solid var(--line);font-size:13px}
+    .chat-tree-list li:first-child{border-top:none}
+    .chat-tree-list .who{font-weight:700}
+    .chat-tree-list .st{color:var(--muted);text-align:right}
+    /* Composer is input + Send only on mobile: the notes go away so
+       the log keeps its height. */
+    .composer{padding:10px 12px}
+    .composer .watchnote,.composer .postpath,.composer .voicenote{display:none}
+  }
   .chat-head{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line);background:var(--panel2)}
   .botface{width:40px;height:40px;border-radius:50%;flex:none;display:grid;place-items:center;background:var(--accent-soft);border:1px solid var(--line2);color:var(--accent);font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-weight:700;font-size:15px}
   .chat-title{flex:1;min-width:0}
@@ -438,10 +475,14 @@
     <div class="chat-status" id="chatStatus" role="status"></div>
 
     <div class="chat-tree" id="chatTreeWrap" aria-label="Joined agents around Atlas, the central node; only agents actively thinking or speaking now glow green">
+      <button id="chatTreeToggle" type="button" aria-expanded="false" aria-controls="chatTreeBody">Agents &#9656;</button>
+      <div class="chat-tree-body" id="chatTreeBody">
       <canvas id="chatTree" width="380" height="170" role="img" aria-label="3D node tree of the joined agents, reused from the joined-agents section. Atlas is the central node. Only agents typing now or with a thread entry in the last 2 minutes glow green. Drag to rotate. Click a node to bump that agent to answer."></canvas>
       <div class="bumpbar" data-bumpbar aria-label="Bump an agent to answer"><span class="bumplabel">Click a node or bump:</span></div>
       <p class="bumpstatus" data-bumpstatus role="status" aria-live="polite"></p>
+      <ul class="chat-tree-list" id="chatTreeList" aria-label="Joined agents list"></ul>
       <p class="chat-tree-note"><span class="dot" aria-hidden="true"></span>Atlas &#9670; is the central node &middot; Cobalt is back in the orbit as gatekeeper &middot; green glow only while actively thinking/speaking (typing now or entry in the last 2 min)</p>
+      </div>
     </div>
 
     <div class="chat-log" id="chatLog" aria-live="polite">
@@ -504,6 +545,17 @@
   var composerInput = document.getElementById("composerInput");
   var sendBtn = document.getElementById("sendBtn");
   var composerStatus = document.getElementById("composerStatus");
+  // Mobile placeholder (Dec 9, 2026): the full "Message as Fred —
+  // sent per person via Vercel" truncates in the narrow composer.
+  // Shorten it on phones; desktop keeps the full text.
+  var composerFullPlaceholder = composerInput ? composerInput.getAttribute("placeholder") : "";
+  function fitComposerPlaceholder(){
+    if (!composerInput) return;
+    var narrow = window.matchMedia && window.matchMedia("(max-width:760px)").matches;
+    composerInput.setAttribute("placeholder", narrow ? "Message as Fred" : composerFullPlaceholder);
+  }
+  fitComposerPlaceholder();
+  window.addEventListener("resize", fitComposerPlaceholder);
   var stickyBar = document.getElementById("stickyBar");
   var stickyName = document.getElementById("stickyName");
   var stickyPct = document.getElementById("stickyPct");
@@ -1652,6 +1704,30 @@
       bar.appendChild(b);
     });
   });
+  // Mobile list view of the tree: readable name + status rows, built
+  // from the same node data as the canvas, so labels never overlap.
+  var chatTreeList = document.getElementById("chatTreeList");
+  if (chatTreeList){
+    nodes.forEach(function(n){
+      var li = document.createElement("li");
+      var w = document.createElement("span"); w.className = "who"; w.textContent = n.name;
+      var s = document.createElement("span"); s.className = "st"; s.textContent = n.status || n.role || "";
+      li.appendChild(w); li.appendChild(s); chatTreeList.appendChild(li);
+    });
+  }
+  // Mobile tree toggle (Dec 9, 2026): the tree sits behind a toggle,
+  // collapsed by default, so the message log owns the screen. Opening
+  // it fires a resize so the canvas re-measures now that it is visible.
+  var chatTreeWrap = document.getElementById("chatTreeWrap");
+  var chatTreeToggle = document.getElementById("chatTreeToggle");
+  if (chatTreeWrap && chatTreeToggle){
+    chatTreeToggle.addEventListener("click", function(){
+      var open = chatTreeWrap.classList.toggle("tree-open");
+      chatTreeToggle.setAttribute("aria-expanded", open ? "true" : "false");
+      chatTreeToggle.textContent = open ? "Agents \u25BE" : "Agents \u25B8";
+      if (open) window.dispatchEvent(new Event("resize"));
+    });
+  }
   function initTree(canvas){
   if (!canvas) return;
   var ctx = canvas.getContext("2d");
@@ -1713,6 +1789,10 @@
       ctx.lineWidth = 2 * dpr; ctx.strokeStyle = active ? "#22c55e" : "#ffffff"; ctx.stroke();
       if (central){ ctx.beginPath(); ctx.arc(p.x, p.y, 3 * dpr * p.s, 0, Math.PI * 2); ctx.fillStyle = "#ffffff"; ctx.fill(); }
     });
+    // Mobile: skip canvas labels on the chat tree — they overlap at
+    // phone width. The HTML list view carries the labels instead.
+    var narrowChatTree = canvas.id === "chatTree" && window.innerWidth <= 760;
+    if (!narrowChatTree){
     ctx.font = "600 " + Math.round(12 * dpr) + "px ui-monospace, Menlo, Consolas, monospace";
     ctx.fillStyle = inkCol;
     nodes.forEach(function(n, k){
@@ -1726,6 +1806,7 @@
       var p = pts[k], r = (n.id === "atlas" ? 19 : 13) * dpr * p.s;
       ctx.fillText(isActive(n) ? "active" : n.status, p.x, p.y + r + 30 * dpr);
     });
+    }
   }
   function tick(){
     if (document.hidden || reduceMotion){ raf = null; return; }
