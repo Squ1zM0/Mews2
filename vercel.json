@@ -36,6 +36,10 @@
       "source": "/swarm"
     },
     {
+      "destination": "/swarm.html",
+      "source": "/storm"
+    },
+    {
       "destination": "/index.html",
       "source": "/(.*)"
     }
