@@ -74,7 +74,16 @@
   /* Chat window — floating, ever-present chat box, docked bottom-right.
      It stays on screen while the page scrolls; it is not an inline section. */
   .chat{position:fixed;right:16px;bottom:16px;z-index:60;width:min(420px,calc(100vw - 32px));height:min(600px,calc(100vh - 32px));overflow:hidden;display:flex;flex-direction:column}
-  @media (max-width:480px){.chat{right:12px;bottom:12px;width:calc(100vw - 24px);height:min(560px,calc(100vh - 24px))}}
+  /* Mobile: full screen only. A docked box looks cramped on a phone;
+     on mobile the chat fills the whole view. Breakpoint 760px covers
+     phones and small tablets; desktop keeps the docked 420px box. */
+  @media (max-width:760px){
+    .chat{inset:0;right:0;bottom:0;width:100vw;height:100vh;height:100dvh;border-radius:0;border:none;z-index:70}
+    /* Minimized on mobile: header bar docked at the bottom, not full screen. */
+    .chat.minimized{inset:auto;right:12px;bottom:12px;left:12px;width:auto;height:auto;border-radius:var(--radius)}
+    /* Maximize is redundant on mobile — the chat is already full screen. */
+    .chat #maxBtn{display:none}
+  }
   .chat-head{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line);background:var(--panel2)}
   .botface{width:40px;height:40px;border-radius:50%;flex:none;display:grid;place-items:center;background:var(--accent-soft);border:1px solid var(--line2);color:var(--accent);font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-weight:700;font-size:15px}
   .chat-title{flex:1;min-width:0}
@@ -1051,7 +1060,12 @@
   });
 
   // Maximize: fill the view. Tapping again restores the normal size.
+  function isMobileChat(){
+    return window.matchMedia && window.matchMedia("(max-width:760px)").matches;
+  }
   function setMaximized(on){
+    // Mobile is full screen already — maximize is a no-op there.
+    if (on && isMobileChat()) return;
     chat.classList.toggle("maximized", on);
     if (on) chat.classList.remove("minimized");
     maxBtn.setAttribute("aria-pressed", String(on));
