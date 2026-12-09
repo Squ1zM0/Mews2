@@ -318,10 +318,11 @@
   var state = "idle";
   var audioCtx = null, micStream = null, micSource = null, processor = null, muteGain = null;
   var playbackGain = null;
-  var ws = null, wsSetupDone = false;
+  var ws = null, wsSetupDone = false, latestSocket = null;
   var sessionHandle = null;     // session-resumption handle
   var sessionStartedAt = 0, connectionStartedAt = 0, timerInt = null, stateInt = null;
   var reconnectTimer = null, reconnecting = false, reconnectAttempts = 0;
+  var reconnectRetryTimer = null, reconnectEpoch = 0;
   var nextPlayTime = 0, activeSources = [];
   var thinking = false, thinkingSince = 0;
   var userSpeaking = false, userSpeechStartedAt = 0, lastLoudAt = 0, lastUserSpeechEndAt = 0;
@@ -929,6 +930,12 @@
       try { socket = new WebSocket(url); }
       catch(e) { reject(e); return; }
       socket.binaryType = "arraybuffer";
+      // The newest connection attempt. A close from any older socket is
+      // stale and must be ignored — the old code compared against `ws`,
+      // which still points at the previous dead socket during a reconnect,
+      // so a genuine 1008 on the live attempt got swallowed and the
+      // promise hung until the 15s timeout, spawning a second socket.
+      latestSocket = socket;
       var settled = false;
       var setupTimeout = setTimeout(function(){
         if (!settled) { settled = true; reject(new Error("Timed out waiting for Gemini setup to complete")); }
@@ -983,14 +990,18 @@
         dbg("WS", "WebSocket closed code=" + ev.code + " reason=" + JSON.stringify(ev.reason || "") + " wasClean=" + ev.wasClean);
         wsLog.push("[" + new Date().toISOString() + "] close code=" + ev.code + " reason=" + JSON.stringify(ev.reason || ""));
         if (!settled) {
-          // A stale socket closing after a newer one took over must not
-          // fail the live session (the 1008 double-socket kill).
-          if (ws && ws !== socket) { dbg("WS", "Stale socket closed after a newer one took over — ignoring"); return; }
+          // A close from a superseded socket must not fail anything.
+          // Only the newest attempt's close counts.
+          if (socket !== latestSocket) { dbg("WS", "Stale socket closed after a newer one took over — ignoring"); return; }
+          // 1008 "already connected" means the server still holds the old
+          // connection for this resumption handle. Drop the handle so the
+          // next attempt starts a fresh session instead of 1008ing again.
+          if (ev.code === 1008) { sessionHandle = null; dbg("WS", "1008 — dropped the resumption handle, next attempt starts fresh"); }
           settled = true; clearTimeout(setupTimeout);
           reject(new Error("Gemini closed the connection (code " + ev.code + (ev.reason ? ": " + ev.reason : "") + ")"));
           return;
         }
-        if (socket === ws && running && !reconnecting) {
+        if (socket === ws && socket === latestSocket && running && !reconnecting) {
           live = false; wsSetupDone = false;
           scheduleReconnect("connection closed unexpectedly (code " + ev.code + ")");
         }
@@ -1119,9 +1130,21 @@
       reconnecting = false;
       dbg("WS", "Reconnect failed: " + (err && err.message ? err.message : err));
       if (running && reconnectAttempts < 8) {
+        // After a 1008 the server may still hold the old connection, so
+        // wait at least 3s before the fresh-session retry.
         var waitMs = Math.min(2000 * Math.pow(2, reconnectAttempts - 1), 15000);
+        if (err && /1008/.test(err.message || "")) waitMs = Math.max(waitMs, 3000);
         setState("reconnecting", "Reconnecting…", "Connection dropped — retry " + reconnectAttempts + " of 8 in " + Math.round(waitMs / 1000) + "s. Your voice and conversation are kept.");
-        setTimeout(function(){ scheduleReconnect("retry after failure"); }, waitMs);
+        // Track the retry timer and stamp its epoch: stopSession and a
+        // fresh start both bump the epoch, so an orphaned retry from a
+        // dead reconnect loop can never open a second socket mid-session.
+        var myEpoch = reconnectEpoch;
+        if (reconnectRetryTimer) clearTimeout(reconnectRetryTimer);
+        reconnectRetryTimer = setTimeout(function(){
+          reconnectRetryTimer = null;
+          if (myEpoch !== reconnectEpoch) { dbg("WS", "Reconnect retry skipped — superseded by a stop or a fresh start"); return; }
+          scheduleReconnect("retry after failure");
+        }, waitMs);
       } else if (running) {
         live = false;
         setState("error", "Connection lost", "Tried 8 times — tap the mic to start again, or bring the page back to the front and it will retry.");
@@ -1166,6 +1189,7 @@
   function startSession(reason){
     if (starting) { dbg("SESSION", "startSession (" + reason + ") skipped — a start is already in flight"); return; }
     starting = true;
+    reconnectEpoch++;
     var myEpoch = ++sessionEpoch;
     hideBanners();
     running = true;
@@ -1244,6 +1268,8 @@
     dbg("SESSION", "stopSession (" + reason + ")");
     running = false;
     starting = false;
+    reconnectEpoch++;
+    if (reconnectRetryTimer) { clearTimeout(reconnectRetryTimer); reconnectRetryTimer = null; }
     live = false;
     wsSetupDone = false;
     reconnecting = false;
