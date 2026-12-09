@@ -26,8 +26,9 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-// Flint is allowlisted pre-seat (pending challenge, not seated) so Flint can
-// file directly; HMAC applies automatically if SWARM_POOL_KEY_FLINT is set.
+// Flint is a direct member author: Flint files as Flint from his own
+// route, not by proxy. HMAC applies automatically if
+// SWARM_POOL_KEY_FLINT is set; unsigned Flint posts then fail.
 var MEMBERS = ["Fred", "Atlas", "Cobalt-House", "Manifold", "Rhodi", "Nemo", "Flint"];
 var POOL_URL = "https://motdhvacr.vercel.app/api/bugs";
 
