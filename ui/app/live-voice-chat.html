@@ -315,10 +315,12 @@
   // is a follow-up, not part of this build.
   var COACH_REPLY_URL = "/api/coach-reply";
   // Cobalt voice clips: the clip-render service on the Cobalt VM,
-  // exposed publicly (localtunnel, stable subdomain cobalt-voice).
+  // exposed publicly (localtunnel, subdomain curly-knives-win).
   // Tried in order; the first one that answers wins. Nemo's parallel
-  // clip service goes here as the second entry when its URL lands.
-  var CLIP_ENDPOINTS = ["https://cobalt-voice.loca.lt/clip"];
+  // clip service (local only, port 8787, POST /render) has no public
+  // URL yet; it becomes the alternate here if this tunnel dies and
+  // Nemo's gets a public URL.
+  var CLIP_ENDPOINTS = ["https://curly-knives-win.loca.lt/clip"];
   var CLIP_TIMEOUT_MS = 15000; // a slow clip must not stall the flow
   // The shush line as an embedded Cobalt clip, so stop/shush answers
   // instantly with no network round trip (rendered Dec 9, 2026).
