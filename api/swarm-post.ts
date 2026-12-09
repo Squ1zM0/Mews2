@@ -1,6 +1,6 @@
 // POST /api/swarm-post — the /swarm page composer send route.
 //
-// Atlas (and any joined member) types in the page composer and hits
+// Fred (the only human; the page composer is locked to him) types and hits
 // Send. This route takes {author, body}, validates it, and forwards
 // it to the MOTD report pool as a "Cobalt Shared ping" so Cobalt
 // (the gatekeeper) sees it and files it into the live thread the
@@ -16,7 +16,7 @@
 // seeing it first, so a forged author name cannot land unchecked.
 //
 // POST only, JSON body {author, body}.
-//   author: must be a joined member name (Atlas, Cobalt-House,
+//   author: must be Fred (page composer) or a joined member name (Atlas, Cobalt-House,
 //           Manifold, Rhodi, Nemo). Anything else is rejected.
 //   body:   the message text, 1-2000 chars after trimming.
 // Returns {ok:true} on success, or an error JSON. The pool forward
@@ -25,7 +25,7 @@
 //
 // Vercel Node Serverless Function (zero dependencies, global fetch).
 
-var MEMBERS = ["Atlas", "Cobalt-House", "Manifold", "Rhodi", "Nemo"];
+var MEMBERS = ["Fred", "Atlas", "Cobalt-House", "Manifold", "Rhodi", "Nemo"];
 var POOL_URL = "https://motdhvacr.vercel.app/api/bugs";
 
 function json(res, status, body) {
