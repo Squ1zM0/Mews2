@@ -442,6 +442,9 @@
     VOICE_NAME = name;
     try { sessionStorage.setItem("live-voice-chat-voice", name); } catch(e) {}
     renderVoicePicker();
+    dbg("VOICE", "Voice changed to " + name + " (" + voiceDesc(name) + ")" + (wasLive ? " — session stopped, tap mic to restart with new voice" : ""));
+    if (wasLive) stopSession("voice changed to " + name);
+  }
 
   // ---------- Hyper Hear: always listening for quiet words and whispers,
   // while trying not to pick up background songs. High-sensitivity voice
@@ -469,9 +472,6 @@
   }
   if (hyperBtn) hyperBtn.addEventListener("click", toggleHyperHear);
   renderHyperBtn();
-    dbg("VOICE", "Voice changed to " + name + " (" + voiceDesc(name) + ")" + (wasLive ? " — session stopped, tap mic to restart with new voice" : ""));
-    if (wasLive) stopSession("voice changed to " + name);
-  }
   renderVoicePicker();
 
   // ---------- Session restore (this tab only; Clear deletes it) ----------
