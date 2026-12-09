@@ -316,6 +316,7 @@
 </div>
 
 <script>
+
 (function(){
   "use strict";
 
@@ -421,11 +422,7 @@
   var energySamples = [];       // dB samples for the current utterance
   var utteranceStartAt = 0;
   var lastEnergy = null, lastSpeechParams = null;
-  var turnQueue = []; // coach turns waiting while one is in flight — answered in order, never skipped
-  var speakQueue = [];    // replies waiting for their turn to speak, in order
-  var coachTurnCount = 0; // completed coach turns — drives auto-debug snapshots and the debug log (was never declared: coachTurnCount++ threw ReferenceError, killing every coach turn before the brain fetch and killing buildDebugLog, so Send Debug did nothing)
-  var speakBusy = false;  // a reply is fetching its clip or speaking right now
-  var speakDoneCb = null; // one-shot: called when the active reply ends or is superseded
+  var coachTurnCount = 0; // completed coach turns (debug log only)
   var reflectiveSilence = false; // user said stop/shush: one short line, then true silence
   var brainConfigured = null;   // GET /api/coach-reply health probe result
   var sessionStartedAt = 0, timerInt = null, stateInt = null;
@@ -1016,7 +1013,7 @@
     if (window.speechSynthesis) { try { speechSynthesis.cancel(); } catch(e) {} }
     botSpeaking = false;
     setAvatarGlow(0);
-    endActiveSpeak();
+    finishSpeakNow();
   }
   function wireClipAnalyser(){
     // The duo avatar glow follows Cobalt's voice while a clip plays.
@@ -1122,7 +1119,7 @@
           revealTo(clipAudio.currentTime / clipAudio.duration);
           // Safety net: if the ended event is ever missed, do not stall
           // the queue forever — finish once playback has run its course.
-          if (clipAudio.ended) { finishReveal(); finishSpeak(); }
+          if (clipAudio.ended) { finishReveal(); finishSpeakNow(); }
         }
       }, 100);
       if (clipAnalyser) { if (clipGlowRaf) cancelAnimationFrame(clipGlowRaf); clipGlowRaf = requestAnimationFrame(clipGlowTick); }
@@ -1134,7 +1131,7 @@
       botSpeaking = false; setAvatarGlow(0); setMediaSession(false);
       if (isBlobUrl && clipAudioUrl) { try { URL.revokeObjectURL(clipAudioUrl); } catch(e) {} clipAudioUrl = ""; }
       dbg("CLIP", "Clip ended — full reply text shown");
-      finishSpeak();
+      finishSpeakNow();
     };
     clipAudio.onerror = function(){ fallbackToSpeech("audio error"); };
     var played = null;
@@ -1149,7 +1146,7 @@
     if (!window.speechSynthesis) {
       finishReveal();
       dbg("SPEECH", "speechSynthesis not supported — reply shown as text only");
-      finishSpeak();
+      finishSpeakNow();
       return;
     }
     if (!clipFallbackNoted) {
@@ -1170,7 +1167,7 @@
       // Safety net: if the end event is ever missed, do not stall the
       // queue forever — finish once playback has run well past its
       // estimated length. (The end event normally fires first.)
-      if (frac >= 1.5) { finishReveal(); finishSpeak(); }
+      if (frac >= 1.5) { finishReveal(); finishSpeakNow(); }
     }, 100);
     u.onstart = function(){
       if (myToken !== speakToken) { fillBubbleText(bubbleObj, text); return; }
@@ -1183,14 +1180,14 @@
       if (myToken !== speakToken) { fillBubbleText(bubbleObj, text); return; }
       finishReveal();
       botSpeaking = false; setAvatarGlow(0); setMediaSession(false);
-      finishSpeak();
+      finishSpeakNow();
     };
     u.onerror = function(ev){
       if (myToken !== speakToken) { fillBubbleText(bubbleObj, text); return; }
       finishReveal();
       botSpeaking = false; setAvatarGlow(0); setMediaSession(false);
       dbg("SPEECH", "Speech failed: " + (ev && ev.error ? ev.error : "unknown") + " — reply still shown as text");
-      finishSpeak();
+      finishSpeakNow();
     };
     try {
       speechSynthesis.speak(u);
@@ -1198,7 +1195,7 @@
     } catch(e) {
       finishReveal();
       dbg("SPEECH", "speak() failed: " + (e && e.message ? e.message : e));
-      finishSpeak();
+      finishSpeakNow();
     }
   }
   function isPlaying(){
@@ -1489,14 +1486,14 @@
   // short reflective line, then true silence until the user speaks
   // again. The session stays live and the mic stays on; it never drops
   // to Idle. (Ending the session is a reload, Clear, or the CarPlay /
-  // lock-screen stop.) userText is the typed/spoken "stop" itself when
-  // there is one, so it shows in the thread like any other turn.
-  function requestStop(reason, userText){
+  // lock-screen stop.) A stop never posts a message — the orb tap used
+  // to add a "stop" user bubble, which was wrong: stopping interrupts,
+  // it does not send a turn.
+  function requestStop(reason){
     if (!running) return;
-    if (userText) { addBubble("user", userText); currentUserBubble = null; }
     reflectiveSilence = true;
     thinking = false;
-    speakReply("Let's sit with that for a second.", { rate: 0.85, pitch: 0.8, volume: 0.5 }, true);
+    speakReflectiveLine("Let's sit with that for a second.", { rate: 0.85, pitch: 0.8, volume: 0.5 });
     dbg("SILENCE", "Stop requested (" + reason + ") — reflective line spoken, now truly silent until the user speaks");
   }
   function finalizeTurn(finalText){
@@ -1504,13 +1501,10 @@
     userTranscript(finalText);
     currentUserBubble = null;
     if (isStopRequest(finalText)) {
-      requestStop("voice stop", null);
+      requestStop("voice stop");
       return;
     }
     if (reflectiveSilence) { reflectiveSilence = false; dbg("SILENCE", "User spoke again — reflective silence over"); }
-    // A reply that waited out the silence can speak now — pump before
-    // queueing this turn, so replies stay strictly in order.
-    pumpSpeak();
     lastUserSpeechEndAt = Date.now();
     var energy = computeEnergy(finalText);
     lastEnergy = energy;
@@ -1525,140 +1519,43 @@
     }
     return out.slice(-10);
   }
-  function finishCoachTurn(){
-    // A coach turn is fully done — its brain answered and its reply
-    // finished speaking, or the turn failed outright. Answer the next
-    // queued turn, if any, in the order it arrived. A turn stays in
-    // flight until its reply finishes speaking, so fast follow-ups can
-    // never stomp the reply ahead of them. If the session ended, drop
-    // the queue instead of answering into a dead session.
-    if (!running) { coachReplyInFlight = false; thinking = false; turnQueue.length = 0; return; }
-    coachReplyInFlight = false;
-    thinking = false;
-    maybeAutoDebug();
-    if (turnQueue.length) {
-      var next = turnQueue.shift();
-      sendCoachTurn(next.text, next.energy, next.opts);
-    }
-  }
-
-  // Turn queue: a coach turn that arrives while one is in flight waits
-  // its turn instead of being dropped or killing the reply ahead of it.
-  // The reply speaks only after its brain answer arrives, so queued
-  // turns are answered strictly in order — like takes in a session.
-  function sendCoachTurn(text, energy, opts){
-    opts = opts || {};
-    if (coachReplyInFlight) {
-      var firstQueued = turnQueue.length === 0;
-      turnQueue.push({ text: text, energy: energy, opts: opts });
-      if (firstQueued) addBubble("sys", "Queued — answering in order.");
-      dbg("COACH", "Turn queued — a coach reply is already in flight");
-      return;
-    }
-    // Defensive net: anything that throws synchronously here used to
-    // kill the turn with no reply and no error (that is how one missing
-    // var declaration silenced every typed turn). Surface it instead.
-    try {
-    thinking = true; thinkingSince = Date.now(); firstAudioPending = true;
+  function finishSpeakNow(){ var cb = speakDone; speakDone = null; speakingNow = false; if (cb) { try { cb(); } catch(e) {} } }
+  var turnChain = Promise.resolve();
+  var speakDone = null;
+  var speakingNow = false;
+  function sendCoachTurn(text, energy, opts){ opts = opts || {}; turnChain = turnChain.then(function(){ return runCoachTurn(text, energy, opts); }); return turnChain; }
+  function runCoachTurn(text, energy, opts){
+    thinking = true;
+    thinkingSince = Date.now();
+    firstAudioPending = true;
     if (opts.silent || (energy && energy.typed)) lastUserSpeechEndAt = 0;
-    coachReplyInFlight = true;
     coachTurnCount++;
-    var payload = {
-      transcript: text,
-      energy: energy || { volume: "normal", pace: "normal", mood: "neutral" },
-      history: coachHistory(),
-      hyperHear: hyperHear
-    };
+    var payload = { transcript: text, energy: energy || { volume: "normal", pace: "normal", mood: "neutral" }, history: coachHistory(), hyperHear: hyperHear };
     dbg("COACH", "POST /api/coach-reply (" + text.length + " chars, energy " + JSON.stringify(payload.energy) + ")");
-    var toolRounds = 0;
-    // One automatic retry on a brain timeout or network failure. The
-    // free-tier brain's queueing varies run to run — live probes came
-    // back in 1.1s and in 9.5s+ (past the server's 9s fetch budget), so
-    // a turn can 502 even though the brain is up. Re-asking is safe:
-    // the brain is stateless and the turn is idempotent. Only 502s and
-    // network errors retry; a 503 setup (key missing) or a 400 never
-    // would. Worst case the user waits ~2s extra, then sees the same
-    // plain-language error as before.
-    // A brain fetch gets a hard 25s timeout: a fetch that never settles
-    // used to stall the whole queue with no reply and no error, because
-    // there was no AbortController at all. A timeout does NOT retry — a
-    // hung server is not cured by asking it again; the caller surfaces
-    // the error, sends an error snapshot, and drains the queue instead.
-    var runOnce = function(body, attempt){
-      attempt = attempt || 0;
-      var ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
-      var timer = null;
-      if (ctrl) timer = setTimeout(function(){ try { ctrl.abort(); } catch(e) {} }, 25000);
-      return fetch(COACH_REPLY_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        signal: ctrl ? ctrl.signal : undefined
-      }).then(function(res){
-        if (timer) clearTimeout(timer);
-        return res.json().then(function(data){ return { status: res.status, data: data || {} }; });
-      }).then(function(r){
-        if (r.status === 502 && attempt < 1) {
-          dbg("COACH", "Brain timed out (502) — retrying once in 2s");
-          return new Promise(function(resolve){ setTimeout(resolve, 2000); }).then(function(){ return runOnce(body, attempt + 1); });
-        }
-        return r;
-      }).catch(function(e){
-        if (timer) clearTimeout(timer);
-        if (e && e.name === "AbortError") {
-          dbg("COACH", "Brain fetch timed out after 25s — no retry");
-          throw e;
-        }
-        if (attempt < 1) {
-          dbg("COACH", "Brain unreachable — retrying once in 2s");
-          return new Promise(function(resolve){ setTimeout(resolve, 2000); }).then(function(){ return runOnce(body, attempt + 1); });
-        }
-        throw e;
+    return fetch(COACH_REPLY_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).then(function(res){
+      return res.json().then(function(data){
+        return { status: res.status, data: data || {} };
       });
-    };
-    runOnce(payload).then(function(r){
-      if (r.status === 503 && r.data && r.data.setup) {
-        turnQueue.length = 0;
+    }).then(function(r){
+      if (r.status === 503 && r.data && r.data.setup){
         showSetupBanner("coach brain key missing");
         addBubble("sys", "The coach brain isn't set up yet — the server is missing its key, so I can't answer out loud right now.");
-        dbg("COACH", "Coach reply 503 setup — brain key missing");
-        sendErrorDebug("brain 503 setup — key missing");
-        finishCoachTurn();
         return null;
       }
-      if (r.status !== 200 || !r.data || !r.data.ok) {
-        var msg = (r.data && r.data.error) || ("The coach brain didn't answer (HTTP " + r.status + ").");
-        addBubble("sys", msg);
-        dbg("COACH", "Coach reply failed: " + msg);
-        sendErrorDebug("brain failed: " + msg);
-        finishCoachTurn();
+      if (r.status !== 200 || !r.data || !r.data.ok){
+        addBubble("sys", (r.data && r.data.error) || ("The coach brain didn't answer (HTTP " + r.status + ")."));
         return null;
       }
-      if (r.data.tool_call) {
-        toolRounds++;
-        if (toolRounds > 1) {
-          addBubble("sys", "The coach asked for a second tool in one turn — I stopped there. Try asking again.");
-          dbg("COACH", "Tool loop cut off after one round");
-          finishCoachTurn();
-          return null;
-        }
-        var tc = r.data.tool_call;
-        dbg("TOOL", tc.name + " called by the coach brain");
-        return handleCoachTool(tc.name, tc.args || {}).then(function(result){
-          return runOnce({
-            transcript: "",
-            energy: payload.energy,
-            history: coachHistory(),
-            hyperHear: hyperHear,
-            tool_result: typeof result === "string" ? result : JSON.stringify(result)
+      if (r.data.tool_call){
+        return handleCoachTool(r.data.tool_call.name, r.data.tool_call.args || {}).then(function(result){
+          return fetch(COACH_REPLY_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ transcript: "", energy: payload.energy, history: coachHistory(), hyperHear: hyperHear, tool_result: typeof result === "string" ? result : JSON.stringify(result) }) }).then(function(res2){
+            return res2.json().then(function(data2){
+              return { status: res2.status, data: data2 || {} };
+            });
           });
         }).then(function(r2){
-          if (!r2) return null;
-          if (r2.status !== 200 || !r2.data || !r2.data.ok || !r2.data.reply) {
+          if (!r2 || r2.status !== 200 || !r2.data || !r2.data.ok || !r2.data.reply){
             addBubble("sys", "The tool ran, but the coach didn't answer after it. Try asking again.");
-            dbg("COACH", "Follow-up reply missing after tool result");
-            sendErrorDebug("follow-up reply missing after tool result");
-            finishCoachTurn();
             return null;
           }
           return { reply: r2.data.reply, speech: r2.data.speech || speechParamsFor(payload.energy) };
@@ -1666,117 +1563,40 @@
       }
       return { reply: r.data.reply, speech: r.data.speech || speechParamsFor(payload.energy) };
     }).then(function(out){
-      if (!out) return; // error path already surfaced its own bubble and finished the turn
-      if (!out.reply) {
-        // The brain answered 200/ok with no reply text. That used to
-        // end the turn silently — no bubble, no error, and the user saw
-        // nothing. Surface it instead: a sys bubble, a log line, an
-        // error snapshot, and finish the turn normally.
-        dbg("COACH", "No reply from brain — surfacing instead of ending silently");
-        sendErrorDebug("brain returned no reply text");
+      if (!out) return;
+      if (!out.reply){
         addBubble("sys", "The coach came back empty-handed just now — try that again.");
-        finishCoachTurn();
         return;
       }
       lastSpeechParams = out.speech;
-      // The turn stays in flight until its reply finishes speaking —
-      // finishCoachTurn runs as the speak-done callback, then the next
-      // queued turn starts. That is what keeps a fast follow-up from
-      // stomping the reply ahead of it.
-      speakReply(out.reply, out.speech, false, finishCoachTurn);
+      return speakReplyAsync(out.reply, out.speech);
     }).catch(function(e){
       addBubble("sys", "Couldn't reach the coach brain. Try again.");
       dbg("COACH", "Coach reply error: " + (e && e.message ? e.message : e));
-      sendErrorDebug("brain unreachable: " + (e && e.message ? e.message : e));
-      finishCoachTurn();
+    }).then(function(){
+      thinking = false;
     });
-    } catch(e) {
-      coachReplyInFlight = false; thinking = false;
-      addBubble("sys", "Something went wrong starting that reply — try again.");
-      dbg("COACH", "Coach turn failed before the brain fetch: " + (e && e.message ? e.message : e));
-      sendErrorDebug("coach turn failed before brain fetch: " + (e && e.message ? e.message : e));
-      finishCoachTurn();
+  }
+    function sendGreeting(){
+      thinking = true; thinkingSince = Date.now(); firstAudioPending = true;
+      sendCoachTurn("[session start]", { volume: "normal", pace: "normal", mood: "neutral" }, { silent: true });
     }
-  }
-  function sendGreeting(){
-    thinking = true; thinkingSince = Date.now(); firstAudioPending = true;
-    sendCoachTurn("[session start]", { volume: "normal", pace: "normal", mood: "neutral" }, { silent: true });
-  }
-  // Speak pump: replies speak one at a time, in order, like takes in
-  // a session. A reply that arrives while one is speaking waits in the
-  // queue — it is never dropped and never stomps the reply ahead of it.
-  // That is what fixes the rapid-fire empty bubbles: the old code let a
-  // new turn stop the clip fetch of the reply ahead of it, and that
-  // reply's bubble stayed empty forever.
-  function pumpSpeak(){
-    if (speakBusy) return;        // one reply speaks at a time
-    if (!running) return;         // session over — leave the queue alone
-    if (reflectiveSilence) return; // true silence after a stop/shush, until the user speaks
-    var next = speakQueue.shift();
-    if (!next) return;
-    if (isSilenced()) {
-      // Silence mode: the reply is shown as text, never spoken, and the
-      // turn still completes so the queue keeps moving.
-      addBubble("bot", next.text);
-      currentBotBubble = null;
-      dbg("SPEECH", "Silenced — reply shown as a bubble, not spoken");
-      if (next.onDone) { try { next.onDone(); } catch(e) {} }
-      pumpSpeak();
-      return;
-    }
-    speakBusy = true;
-    speakDoneCb = next.onDone || null;
-    speakReplyNow(next.text, next.speech, false);
-  }
+  function speakReplyAsync(text, speech){ return new Promise(function(resolve){ if (!text) { resolve(); return; } if (!running) { resolve(); return; } if (reflectiveSilence) { addBubble("bot", text); currentBotBubble = null; dbg("SPEECH", "Reflective silence — reply shown as text, not spoken"); resolve(); return; } if (isSilenced()) { addBubble("bot", text); currentBotBubble = null; dbg("SPEECH", "Silenced — reply shown as a bubble, not spoken"); resolve(); return; } speakReplyNow(text, speech, false, resolve); }); }
+  function speakReflectiveLine(text, speech){ stopCoachAudio(); speakReplyNow(text, speech, true, null); }
 
-  function finishSpeak(){
-    // The active reply ended (clip played through, fallback finished,
-    // or it was stopped/superseded). One-shot: run its done callback,
-    // then start the next queued reply. Idempotent — safe to call from
-    // an ended event that arrives after a stop already finished the turn.
-    if (!speakBusy) return;
-    speakBusy = false;
-    var cb = speakDoneCb; speakDoneCb = null;
-    if (cb) { try { cb(); } catch(e) {} }
-    pumpSpeak();
-  }
-
-  function endActiveSpeak(){
-    // End the reply currently fetching/speaking, if any, and run its
-    // done callback — but do not start the next one. The caller pumps
-    // after its own state is settled (a stop, a mute, a barge-in).
-    if (!speakBusy) return;
-    speakBusy = false;
-    var cb = speakDoneCb; speakDoneCb = null;
-    if (cb) { try { cb(); } catch(e) {} }
-  }
-
-  function speakReply(text, speech, isReflective, onDone){
-    // One entry point for every spoken reply. Normal replies queue up
-    // and speak one at a time, in order. The reflective (shush) line
-    // jumps the queue and interrupts right now.
-    if (!text) { if (onDone) onDone(); return; }
-    if (isReflective) {
-      // Shush line: stop whatever is speaking, play this now. The
-      // reply it cuts off keeps its text (filled in full where it was
-      // still empty) — never an empty bubble.
-      stopCoachAudio();
-      speakBusy = true;
-      speakDoneCb = onDone || null;
-      speakReplyNow(text, speech, true);
-      return;
-    }
-    speakQueue.push({ text: text, speech: speech, onDone: onDone || null });
-    pumpSpeak();
-  }
-
-  function speakReplyNow(text, speech, isReflective){
+  function speakReplyNow(text, speech, isReflective, onDone){
     // The single place a reply is actually spoken (clip or fallback).
-    // Called only by the speak pump (one at a time) or directly for the
-    // reflective shush line. The bubble appears immediately; while the
-    // clip renders it shows "…" so the wait is visible, and the state
-    // stays on Thinking until audio starts — the bubble never sits
-    // blank with no sign of life for 12s.
+    // Called only by the turn chain (one reply at a time, in order) or
+    // directly for the reflective shush line. The bubble appears
+    // immediately; while the clip renders it shows "…" so the wait is
+    // visible, and the state stays on Thinking until audio starts — the
+    // bubble never sits blank with no sign of life for 12s.
+    // onDone is the turn chain's one-shot: it resolves when this reply
+    // finishes speaking (playClipSource / speakWithSynthesis end paths
+    // call finishSpeakNow), so the next turn starts only after this
+    // reply has been heard.
+    speakDone = onDone || null;
+    speakingNow = true;
     if (currentUserBubble) currentUserBubble = null;
     // The bubble appears immediately; the full text is in the saved
     // record from the start and reveals as the voice speaks.
@@ -1798,7 +1618,7 @@
       if (myToken !== speakToken) { fillBubbleText(bubbleObj, text); return; }
       if (!blob) {
         lastClipStatus = "clip failed on all endpoints";
-        sendErrorDebug("clip fetch failed on all endpoints — fallback to device voice");
+        dbg("CLIP", "Clip fetch failed on all endpoints — falling back to device voice");
         speakWithSynthesis(text, sp, bubbleObj, myToken); return;
       }
       clipAudioUrl = URL.createObjectURL(blob);
@@ -1806,8 +1626,10 @@
     });
   }
   function speakCoachLine(text, speech){
-    // Timer and reminder announcements: bubble + voice, no server turn.
-    speakReply(text, speech || { rate: 1, pitch: 1, volume: 1 }, false);
+    // Timer and reminder announcements: if a reply is speaking, show
+    // text only and never stomp the coach's voice; otherwise speak now.
+    if (speakingNow) { addBubble("bot", text); currentBotBubble = null; return; }
+    speakReplyNow(text, speech || { rate: 1, pitch: 1, volume: 1 }, false, null);
   }
   function primeSpeech(){
     // iOS Safari only unlocks speechSynthesis after a user gesture: speak
@@ -2179,9 +2001,7 @@
     userSpeaking = false;
     botSpeaking = false;
     reflectiveSilence = false;
-    coachReplyInFlight = false;
-    turnQueue.length = 0;  // a dead session answers nothing queued
-    speakQueue.length = 0;
+    turnChain = Promise.resolve(); // a dead session answers nothing: the old chain is orphaned, new turns start fresh
     stopReminderChecker();
     silencedUntil = 0;
     unmuteBotAudio();
@@ -2198,17 +2018,15 @@
   function sendTextTurn(text){
     addBubble("user", text);
     currentUserBubble = null;
-    // Typing is re-engaging too: a reply that waited out a stop's
-    // silence can speak now, before this turn queues behind it.
+    // Typing is re-engaging too: it ends a stop's reflective silence.
     if (reflectiveSilence) { reflectiveSilence = false; dbg("SILENCE", "User typed again — reflective silence over"); }
-    pumpSpeak();
     sendCoachTurn(text, { volume: "normal", pace: "normal", mood: "neutral", typed: true }, {});
   }
 
   // ---------- Tap handling: audio unlock is synchronous, before any await ----------
   orb.addEventListener("click", function(){
     dbg("UI", "Mic orb tapped — running(before)=" + running + " state=" + state);
-    if (running) { requestStop("mic orb tapped", "stop"); return; }
+    if (running) { requestStop("mic orb tapped"); return; }
     // Synchronously inside the tap: declare capture category, create +
     // resume the AudioContext, prime media routing. The getUserMedia
     // permission dialog does not count as a user gesture on iOS, so none
@@ -2287,7 +2105,7 @@
     var lines = [];
     lines.push("=== DEBUG SNAPSHOT (" + reason + ") ===");
     lines.push("At: " + new Date().toISOString() + " (local: " + new Date().toLocaleString() + ")");
-    lines.push("State: " + state + " | running=" + running + " live=" + live + " | coach turns: " + coachTurnCount + " | reply in flight: " + coachReplyInFlight + " | turn queue: " + turnQueue.length + " | speak queue: " + speakQueue.length + " | reflective silence: " + reflectiveSilence);
+    lines.push("State: " + state + " | running=" + running + " live=" + live + " | coach turns: " + coachTurnCount + " | speaking: " + speakingNow + " | reflective silence: " + reflectiveSilence);
     lines.push("Last turn energy: " + (lastEnergy ? JSON.stringify(lastEnergy) : "(none)") + " | last speech params: " + (lastSpeechParams ? JSON.stringify(lastSpeechParams) : "(none)"));
     lines.push("Clip: " + lastClipStatus + " | brain configured: " + (brainConfigured === null ? "(not probed yet)" : brainConfigured ? "yes" : "NO"));
     lines.push("--- LAST EVENTS ---");
@@ -2296,22 +2114,6 @@
     conversation.slice(-4).forEach(function(m){ lines.push("[" + new Date(m.at).toISOString() + "] " + m.who + ": " + m.text); });
     lines.push("=== END SNAPSHOT ===");
     return lines.join("\n");
-  }
-  var lastErrorDebugAt = 0;
-  function sendErrorDebug(reason){
-    var now = Date.now();
-    if (now - lastErrorDebugAt < 10000) return; // at most one error snapshot per 10s
-    lastErrorDebugAt = now;
-    dbg("DEBUG", "Error snapshot: " + reason);
-    sendDebugSnapshot("error", buildDebugSnapshot(reason));
-  }
-  var autoDebugTurnCount = 0;
-  function maybeAutoDebug(){
-    autoDebugTurnCount++;
-    if (autoDebugTurnCount % 3 === 0) {
-      dbg("DEBUG", "Auto snapshot after coach turn " + autoDebugTurnCount);
-      sendDebugSnapshot("auto", buildDebugSnapshot("auto after " + autoDebugTurnCount + " coach turns"));
-    }
   }
 
   // ---------- Send Debug (log panel + snapshot to Cobalt) ----------
@@ -2334,7 +2136,7 @@
     lines.push("");
     lines.push("--- HYBRID LOOP (browser hearing + energy, server brain, Cobalt voice clips) ---");
     lines.push("Speech recognition: " + (recognitionSupported ? "supported (" + (window.SpeechRecognition ? "SpeechRecognition" : "webkitSpeechRecognition") + "), continuous off (iOS-safe), restarts while running" : "NOT supported in this browser — typed input only"));
-    lines.push("Recognition restarts: " + recognitionRestarts + " | coach turns: " + coachTurnCount + " | reply in flight: " + coachReplyInFlight + " | reflective silence: " + reflectiveSilence);
+    lines.push("Recognition restarts: " + recognitionRestarts + " | coach turns: " + coachTurnCount + " | speaking: " + speakingNow + " | reflective silence: " + reflectiveSilence);
     if (recognitionErrors.length) recognitionErrors.forEach(function(l){ lines.push("  " + l); });
     else lines.push("  (no recognition errors yet)");
     lines.push("");
@@ -2443,6 +2245,7 @@
   if (restoredElapsedMs) timerEl.textContent = fmtTimer(restoredElapsedMs);
   setState("idle", "Ready when you are", "Your professional life coach, live by voice. Say hello and tell it what you want to work on.");
 })();
+
 </script>
 </body>
 </html>
