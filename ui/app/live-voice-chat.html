@@ -268,8 +268,17 @@
   // Source: Google Live API voice list (cloud.google.com/vertex-ai/generative-ai/docs/live-api/configure-language-voice), checked Dec 8, 2026.
   var VOICES = [["Zephyr","Bright"],["Puck","Upbeat"],["Charon","Informative"],["Kore","Firm"],["Fenrir","Excitable"],["Leda","Youthful"],["Orus","Firm"],["Aoede","Breezy"],["Callirrhoe","Easy-going"],["Autonoe","Bright"],["Enceladus","Breathy"],["Iapetus","Clear"],["Umbriel","Easy-going"],["Algieba","Smooth"],["Despina","Smooth"],["Erinome","Clear"],["Algenib","Gravelly"],["Rasalgethi","Informative"],["Laomedeia","Upbeat"],["Achernar","Soft"],["Alnilam","Firm"],["Schedar","Even"],["Gacrux","Mature"],["Pulcherrima","Forward"],["Achird","Friendly"],["Zubenelgenubi","Casual"],["Vindemiatrix","Gentle"],["Sadachbia","Lively"],["Sadaltager","Knowledgeable"],["Sulafat","Warm"]];
   function voiceDesc(name){ for (var i=0;i<VOICES.length;i++) if (VOICES[i][0]===name) return VOICES[i][1]; return ""; }
+  // The model does not always spell a voice name exactly as published
+  // ("despina", "Despina " etc.) — match it case-insensitively and return
+  // the canonical name, or "" when it is not one of the 30 voices.
+  function normalizeVoiceName(raw){
+    if (typeof raw !== "string") return "";
+    var t = raw.replace(/^\s+|\s+$/g, "").toLowerCase();
+    for (var i=0;i<VOICES.length;i++) if (VOICES[i][0].toLowerCase() === t) return VOICES[i][0];
+    return "";
+  }
   try { var savedVoice = sessionStorage.getItem("live-voice-chat-voice"); if (savedVoice && voiceDesc(savedVoice)) VOICE_NAME = savedVoice; } catch(e) {}
-  var SYSTEM_INSTRUCTION = "Speak slowly and calmly in a low, smooth voice. Keep every reply to 1-2 short sentences. If the user asks you to change your voice, call the change_voice tool with the voice name they asked for. You have 30 voices and you CAN change your voice, never say you cannot change it or that you are locked into one voice. If they do not name a voice, ask which one they want. If they ask mid-sentence while you are speaking, call the tool right away and do not finish your sentence first.";
+  var SYSTEM_INSTRUCTION = "Speak slowly and calmly in a low, smooth voice. Keep every reply to 1-2 short sentences. If the user asks you to change your voice, call the change_voice tool with the exact voice name they asked for, and do it right away without finishing your sentence first. Never bring up changing your voice, offer to change it, or mention your voices unless the user asks about it first. Never say you cannot change your voice or are locked into one voice. If they do not name a voice, ask which one they want.";
   var TOKEN_ENDPOINT = "/api/session";
   var WS_BASE = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
   var RECONNECT_AFTER_MS = 9 * 60 * 1000;   // before the ~10-minute connection limit
@@ -446,13 +455,18 @@
     if (voiceSummary) voiceSummary.textContent = VOICE_NAME + " · " + voiceDesc(VOICE_NAME);
   }
   function selectVoice(name){
+    name = normalizeVoiceName(name) || name;
     if (!voiceDesc(name)) return;
     var wasLive = running;
     VOICE_NAME = name;
     try { sessionStorage.setItem("live-voice-chat-voice", name); } catch(e) {}
     renderVoicePicker();
-    dbg("VOICE", "Voice changed to " + name + " (" + voiceDesc(name) + ")" + (wasLive ? " — session stopped, tap mic to restart with new voice" : ""));
-    if (wasLive) stopSession("voice changed to " + name);
+    dbg("VOICE", "Voice changed to " + name + " (" + voiceDesc(name) + ")" + (wasLive ? " — restarting session in the new voice, still listening" : ""));
+    if (wasLive) {
+      stopSession("voice changed to " + name);
+      addBubble("sys", "Switched to " + name + " — still listening.");
+      startSession("voice changed to " + name);
+    }
   }
 
   // ---------- Hyper Hear: always listening for quiet words and whispers,
@@ -616,11 +630,12 @@
     var wasSaying = currentBotBubble && currentBotBubble.record ? currentBotBubble.record.text : "";
     dbg("VOICE", "Mid-sentence voice change to " + wanted + " (user interrupted) — was saying: " + wasSaying.slice(0, 120));
     addBubble("sys", "Switching voice to " + wanted + " mid-sentence…");
-    selectVoice(wanted);
+    // selectVoice restarts the session itself when live; set the
+    // continue-prompt first so the new session picks it up.
     pendingText = wasSaying
       ? "You were just saying: \"" + wasSaying.slice(0, 300) + "\". Continue that exact thought mid-sentence, in this new voice, without starting over or apologising."
       : "You just switched to the voice " + wanted + ". Greet the user in one short sentence as this voice.";
-    startSession("voice changed mid-sentence to " + wanted);
+    selectVoice(wanted);
   }
   function botTranscript(fragment){
     if (currentUserBubble) currentUserBubble = null;
@@ -1003,16 +1018,19 @@
           try { socket.send(JSON.stringify({ toolResponse: { functionResponses: [{ id: call.id, name: call.name, response: { result: "Unknown tool." } }] } })); } catch(e) {}
           return;
         }
-        var wanted = call.args && typeof call.args.voiceName === "string" ? call.args.voiceName : "";
-        var ok = !!voiceDesc(wanted);
+        var wanted = normalizeVoiceName(call.args && typeof call.args.voiceName === "string" ? call.args.voiceName : "");
+        var ok = !!wanted;
         dbg("VOICE", "Voice change requested by the model: " + wanted + (ok ? " — switching" : " — unknown voice"));
         try { socket.send(JSON.stringify({ toolResponse: { functionResponses: [{ id: call.id, name: call.name, response: { result: ok ? ("Switching to " + wanted + " now.") : "I don't know that voice. Ask the user which of the 30 voices they want." } }] } })); } catch(e) {}
         if (ok) {
           setTimeout(function(){
             if (!running) return;
-            selectVoice(wanted);
+            // selectVoice restarts the session itself when live; set the
+            // greeting first so the new session picks it up as its first turn.
             pendingText = "You just switched to the voice " + wanted + ". Greet the user in one short sentence as this voice.";
-            startSession("voice changed by voice request to " + wanted);
+            selectVoice(wanted);
+          }, 500);
+        }
           }, 500);
         }
       });
