@@ -144,7 +144,7 @@
   .sample-err.show{display:block}
   .voicegrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;min-width:0}
   .voicecard{border:1px solid var(--line2);background:var(--panel);color:var(--ink);border-radius:11px;padding:9px 10px;text-align:left;font:inherit;min-height:52px;min-width:0;display:flex;flex-direction:column;gap:6px;overflow:hidden}
-  .voicecard b{display:block;font-size:13px;overflow-wrap:anywhere}
+  .voicecard b{display:block;font-size:12px;overflow-wrap:anywhere}
   .voicecard span{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
   .voicecard[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);outline:2px solid var(--accent-bright)}
   .voicecard .pick{border:none;background:none;color:inherit;font:inherit;text-align:left;padding:0;cursor:pointer}
@@ -326,7 +326,7 @@
   var voiceBtn = document.getElementById("voiceBtn"), voiceModal = document.getElementById("voiceModal");
   var voiceModalClose = document.getElementById("voiceModalClose"), sampleError = document.getElementById("sampleError");
   var sampleAudio = document.getElementById("sampleAudio");
-  var samplePlayingName = null, samplePlayingBtn = null, sampleFetchingName = null;
+  var samplePlayingName = null, samplePlayingBtn = null, sampleFetchingName = null, sampleFetchingBtn = null;
   function openVoiceModal(){ if (voiceModal) voiceModal.classList.add("open"); }
   function closeVoiceModal(){ if (voiceModal) voiceModal.classList.remove("open"); stopSample(); }
   if (voiceBtn) voiceBtn.addEventListener("click", openVoiceModal);
@@ -342,7 +342,8 @@
     if (sampleBufferSource) { try { sampleBufferSource.stop(); } catch(e) {} sampleBufferSource = null; }
     if (sampleAudio) { try { sampleAudio.pause(); } catch(e) {} sampleAudio.removeAttribute("src"); sampleAudio.load(); }
     if (samplePlayingBtn) { samplePlayingBtn.textContent = "▶ Test"; samplePlayingBtn.classList.remove("playing"); }
-    samplePlayingName = null; samplePlayingBtn = null; sampleFetchingName = null;
+    if (sampleFetchingBtn) { sampleFetchingBtn.textContent = "▶ Test"; sampleFetchingBtn.classList.remove("playing"); }
+    samplePlayingName = null; samplePlayingBtn = null; sampleFetchingName = null; sampleFetchingBtn = null;
   }
   if (sampleAudio) sampleAudio.addEventListener("ended", stopSample);
   // Fallback if the <audio> element refuses the sample (Safari has done
@@ -381,9 +382,15 @@
     if (samplePlayingName === name || sampleFetchingName === name) { stopSample(); return; }
     stopSample();
     showSampleError("");
-    sampleFetchingName = name;
+    sampleFetchingName = name; sampleFetchingBtn = btn;
     btn.textContent = "…"; btn.classList.add("playing");
     primeMediaElement();
+    var sampleTimer = setTimeout(function(){
+      if (sampleFetchingName !== name) return;
+      stopSample();
+      showSampleError("The sample for " + name + " took too long. Try Test again.");
+      dbg("SAMPLE", "Sample fetch timed out for " + name);
+    }, 15000);
     fetch("/api/sample", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -391,8 +398,9 @@
     }).then(function(res){
       return res.json().then(function(data){ return { ok: res.ok, data: data }; });
     }).then(function(result){
-      if (sampleFetchingName !== name) return; // user stopped / picked another while fetching
-      sampleFetchingName = null;
+      clearTimeout(sampleTimer);
+      if (sampleFetchingName !== name) { btn.textContent = "▶ Test"; btn.classList.remove("playing"); return; } // user stopped / picked another while fetching
+      sampleFetchingName = null; sampleFetchingBtn = null;
       if (!result.ok || !result.data || !result.data.audio) {
         btn.textContent = "▶ Test"; btn.classList.remove("playing");
         showSampleError("Couldn't play a sample for " + name + ": " + ((result.data && result.data.error) || "server error") + " Your live session is unaffected.");
@@ -409,6 +417,7 @@
       btn.textContent = "■ Stop"; btn.classList.add("playing");
       dbg("SAMPLE", "Playing sample for " + name);
     }).catch(function(e){
+      clearTimeout(sampleTimer);
       if (sampleFetchingName !== name) return;
       sampleFetchingName = null;
       btn.textContent = "▶ Test"; btn.classList.remove("playing");
