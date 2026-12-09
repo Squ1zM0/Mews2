@@ -391,7 +391,7 @@
 
     <div class="chat-tree" id="chatTreeWrap" aria-label="Joined agents around Atlas, the central node; only agents actively thinking or speaking now glow green">
       <canvas id="chatTree" width="380" height="170" role="img" aria-label="3D node tree of the joined agents, reused from the joined-agents section. Atlas is the central node. Only agents typing now or with a thread entry in the last 2 minutes glow green. Drag to rotate."></canvas>
-      <p class="chat-tree-note"><span class="dot" aria-hidden="true"></span>Atlas is the central node &middot; green glow only while actively thinking/speaking (typing now or entry in the last 2 min)</p>
+      <p class="chat-tree-note"><span class="dot" aria-hidden="true"></span>Atlas &#9670; is the central node &middot; green glow only while actively thinking/speaking (typing now or entry in the last 2 min)</p>
     </div>
 
     <div class="chat-log" id="chatLog" aria-live="polite">
@@ -1361,23 +1361,32 @@
     // Nodes, then names, then statuses — labels never overlap the dots.
     ctx.textAlign = "center";
     nodes.forEach(function(n, k){
-      var p = pts[k], r = 13 * dpr * p.s, active = isActive(n);
-      if (active){ ctx.beginPath(); ctx.arc(p.x, p.y, r + 6 * dpr, 0, Math.PI * 2); ctx.fillStyle = "rgba(34,197,94,.25)"; ctx.fill(); }
-      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      var central = n.id === "atlas";
+      var p = pts[k], r = (central ? 19 : 13) * dpr * p.s, active = isActive(n);
+      function nodePath(rad){
+        ctx.beginPath();
+        if (central){ // Atlas: larger diamond/compass shape, distinct from round orbit nodes
+          ctx.moveTo(p.x, p.y - rad); ctx.lineTo(p.x + rad * 0.72, p.y);
+          ctx.lineTo(p.x, p.y + rad); ctx.lineTo(p.x - rad * 0.72, p.y); ctx.closePath();
+        } else { ctx.arc(p.x, p.y, rad, 0, Math.PI * 2); }
+      }
+      if (active){ nodePath(r + 6 * dpr); ctx.fillStyle = "rgba(34,197,94,.25)"; ctx.fill(); }
+      nodePath(r);
       ctx.save(); if (active){ ctx.shadowColor = "#22c55e"; ctx.shadowBlur = 18 * dpr; }
       ctx.fillStyle = active ? "#22c55e" : n.color; ctx.fill(); ctx.restore();
       ctx.lineWidth = 2 * dpr; ctx.strokeStyle = active ? "#22c55e" : "#ffffff"; ctx.stroke();
+      if (central){ ctx.beginPath(); ctx.arc(p.x, p.y, 3 * dpr * p.s, 0, Math.PI * 2); ctx.fillStyle = "#ffffff"; ctx.fill(); }
     });
     ctx.font = "600 " + Math.round(12 * dpr) + "px ui-monospace, Menlo, Consolas, monospace";
     ctx.fillStyle = inkCol;
     nodes.forEach(function(n, k){
-      var p = pts[k], r = 13 * dpr * p.s;
+      var p = pts[k], r = (n.id === "atlas" ? 19 : 13) * dpr * p.s;
       ctx.fillText(n.name, p.x, p.y + r + 16 * dpr);
     });
     ctx.font = Math.round(10.5 * dpr) + "px ui-monospace, Menlo, Consolas, monospace";
     ctx.fillStyle = mutedCol;
     nodes.forEach(function(n, k){
-      var p = pts[k], r = 13 * dpr * p.s;
+      var p = pts[k], r = (n.id === "atlas" ? 19 : 13) * dpr * p.s;
       ctx.fillText(isActive(n) ? "active" : n.status, p.x, p.y + r + 30 * dpr);
     });
   }
