@@ -1148,13 +1148,34 @@
     };
     dbg("COACH", "POST /api/coach-reply (" + text.length + " chars, energy " + JSON.stringify(payload.energy) + ")");
     var toolRounds = 0;
-    var runOnce = function(body){
+    // One automatic retry on a brain timeout or network failure. The
+    // free-tier brain's queueing varies run to run — live probes came
+    // back in 1.1s and in 9.5s+ (past the server's 9s fetch budget), so
+    // a turn can 502 even though the brain is up. Re-asking is safe:
+    // the brain is stateless and the turn is idempotent. Only 502s and
+    // network errors retry; a 503 setup (key missing) or a 400 never
+    // would. Worst case the user waits ~2s extra, then sees the same
+    // plain-language error as before.
+    var runOnce = function(body, attempt){
+      attempt = attempt || 0;
       return fetch(COACH_REPLY_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body)
       }).then(function(res){
         return res.json().then(function(data){ return { status: res.status, data: data || {} }; });
+      }).then(function(r){
+        if (r.status === 502 && attempt < 1) {
+          dbg("COACH", "Brain timed out (502) — retrying once in 2s");
+          return new Promise(function(resolve){ setTimeout(resolve, 2000); }).then(function(){ return runOnce(body, attempt + 1); });
+        }
+        return r;
+      }).catch(function(e){
+        if (attempt < 1) {
+          dbg("COACH", "Brain unreachable — retrying once in 2s");
+          return new Promise(function(resolve){ setTimeout(resolve, 2000); }).then(function(){ return runOnce(body, attempt + 1); });
+        }
+        throw e;
       });
     };
     runOnce(payload).then(function(r){
