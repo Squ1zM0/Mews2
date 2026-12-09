@@ -115,6 +115,14 @@
   .msgtext p:last-child{margin-bottom:0}
   .msgtext .para-rest{display:none}
   .msg.expanded .msgtext .para-rest{display:block}
+  /* Short form / long form: Short shows each message as a synopsis
+     of the entire message (its title, when it has one, plus its
+     opening line). Long shows the entire message. No clamp, no
+     truncation — short is a summary, long is the full text. */
+  .msgsynopsis{display:none;font-size:15px;line-height:22px;color:var(--ink2)}
+  .msgsynopsis .syntitle{font-weight:700;color:var(--ink)}
+  .chat-log.shortform .msgtext,.chat-log.shortform .longui{display:none}
+  .chat-log.shortform .msgsynopsis{display:block}
   .longbadge{display:inline-block;background:var(--accent-soft);border:1px solid var(--line2);color:var(--accent);font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:11px;font-weight:700;letter-spacing:.04em;border-radius:8px;padding:3px 8px;margin:2px 0 8px}
   .readmore{display:block;width:100%;border:none;background:var(--accent);color:var(--accent-ink);border-radius:12px;padding:10px 14px;font-weight:700;font-size:14px;margin-top:8px}
   .msg.expanded .readmore{display:none}
@@ -358,6 +366,7 @@
       </div>
       <div class="winbtns">
         <button class="winbtn wide" id="readAloudBtn" type="button" aria-pressed="false" aria-label="Read aloud in each member's voice" title="Read aloud — messages read as they come into view, one at a time, in the author's voice. Rhodi: Aoede · Manifold: Achird* · Cobalt: Schedar* · Nemo: Iapetus* (*Cobalt's pick)">Read aloud</button>
+        <button class="winbtn" id="viewBtn" type="button" aria-pressed="false" aria-label="Switch between short form and long form" title="Short form — a synopsis of each message. Long form — the entire message.">Short</button>
         <button class="winbtn" id="minBtn" type="button" aria-pressed="false" aria-label="Minimize chat window" title="Minimize">&minus;</button>
         <button class="winbtn" id="maxBtn" type="button" aria-pressed="false" aria-label="Maximize chat window" title="Maximize">&#x26F6;</button>
         <button class="winbtn" id="closeBtn" type="button" aria-label="Close chat window" title="Close">&times;</button>
@@ -419,6 +428,7 @@
   var closeBtn = document.getElementById("closeBtn");
   var reopenBtn = document.getElementById("chatReopen");
   var readAloudBtn = document.getElementById("readAloudBtn");
+  var viewBtn = document.getElementById("viewBtn");
   var composerInput = document.getElementById("composerInput");
   var sendBtn = document.getElementById("sendBtn");
   var composerStatus = document.getElementById("composerStatus");
@@ -1107,7 +1117,59 @@
     if (e.key === "Enter") composerSend();
   });
 
-  window.__swarmChat = { showTyping: showTyping, hideTyping: hideTyping, scrollToLive: scrollToLive, loadLive: loadLive, setClosed: setClosed, setMinimized: setMinimized, setMaximized: setMaximized, setReadAloud: setReadAloud, speakSingle: speakSingle, voiceFor: voiceFor };
+  // Short form / long form: Short shows each message as a synopsis
+  // of the entire message (its title when it has one, plus its
+  // opening line). Long shows the entire message. The synopsis is
+  // built from the message itself, so it works for live entries and
+  // the static snapshot alike, and it is rebuilt whenever the log
+  // changes (new entries arriving).
+  function firstSentence(text){
+    var t = String(text || "").replace(/\s+/g, " ").trim();
+    if (!t) return "";
+    var m = t.match(/^(.{20,}?[.!?])(\s|$)/);
+    if (m) return m[1];
+    return t.length > 180 ? t.slice(0, 180).replace(/\s+\S*$/, "") + "…" : t;
+  }
+  function buildSynopses(){
+    var articles = log.querySelectorAll("article.msg");
+    for (var i = 0; i < articles.length; i++){
+      var a = articles[i];
+      if (a.querySelector(".msgsynopsis")) continue;
+      var body = a.querySelector(".msgbody");
+      var msgtext = a.querySelector(".msgtext");
+      if (!body || !msgtext) continue;
+      var titleEl = a.querySelector(".msgtitle");
+      var title = titleEl ? String(titleEl.textContent || "").trim() : "";
+      var syn = document.createElement("div");
+      syn.className = "msgsynopsis";
+      var html = "";
+      if (title) html += '<span class="syntitle">' + esc(title) + "</span> — ";
+      html += esc(firstSentence(msgtext.textContent));
+      syn.innerHTML = html;
+      body.insertBefore(syn, msgtext);
+    }
+  }
+  function setShortForm(on){
+    buildSynopses();
+    log.classList.toggle("shortform", !!on);
+    if (viewBtn) {
+      viewBtn.textContent = on ? "Long" : "Short";
+      viewBtn.setAttribute("aria-pressed", String(!!on));
+    }
+  }
+  if (viewBtn) viewBtn.addEventListener("click", function(){
+    setShortForm(!log.classList.contains("shortform"));
+  });
+  // Rebuild synopses when live entries render, so new messages get
+  // one too. Hooked into the existing loadLive path via a mutation
+  // observer on the log.
+  if (window.MutationObserver) {
+    var synObserver = new MutationObserver(function(){ if (log.classList.contains("shortform")) buildSynopses(); });
+    synObserver.observe(log, { childList: true, subtree: false });
+  }
+  setShortForm(false);
+
+  window.__swarmChat = { showTyping: showTyping, hideTyping: hideTyping, scrollToLive: scrollToLive, loadLive: loadLive, setClosed: setClosed, setMinimized: setMinimized, setMaximized: setMaximized, setReadAloud: setReadAloud, speakSingle: speakSingle, voiceFor: voiceFor, setShortForm: setShortForm };
 })();
 
 
