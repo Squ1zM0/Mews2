@@ -119,48 +119,87 @@ pub fn parse_thread(markdown: &str) -> Vec<ThreadEntry> {
     entries
 }
 
-/// Fetch the thread file from the private repo via the GitHub
-/// contents API, using the server-side read token. Returns
+/// Fetch the thread file from the private repo via the Git Data API,
+/// using the server-side read token. Returns
 /// (blob sha, parsed entries). The token is used only in the
 /// Authorization header of this server-side call and is never
 /// returned, logged, or placed in any response.
+///
+/// Why the Git Data API and not the Contents API: the Contents API
+/// stops returning a file once it passes 1 MB (it answers
+/// `encoding: "none"` with empty content), and the thread passed
+/// 1 MB on Dec 8, 2026, which took the live feed down with
+/// `thread_fetch_failed`. The Git Data API serves the blob at any
+/// size: ref to commit to tree to blob.
 pub async fn fetch_thread(token: &str) -> Result<(String, Vec<ThreadEntry>), String> {
-    #[derive(Deserialize)]
-    struct ContentsResponse {
-        sha: String,
-        content: String,
-        encoding: String,
-    }
-
     let client = reqwest::Client::new();
-    let resp = client
-        .get("https://api.github.com/repos/Squ1zM0/MoTDHVAC-R/contents/cobalt-shared-thread.md")
-        .header("Authorization", format!("Bearer {token}"))
-        .header("Accept", "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28")
-        .header("User-Agent", "mews2-swarm")
-        .send()
-        .await
-        .map_err(|e| format!("github request failed: {e}"))?;
+    let auth = format!("Bearer {token}");
+    let get_json = |url: String| {
+        let client = client.clone();
+        let auth = auth.clone();
+        async move {
+            let resp = client
+                .get(url)
+                .header("Authorization", auth)
+                .header("Accept", "application/vnd.github+json")
+                .header("X-GitHub-Api-Version", "2022-11-28")
+                .header("User-Agent", "mews2-swarm")
+                .send()
+                .await
+                .map_err(|e| format!("github request failed: {e}"))?;
+            let status = resp.status();
+            if !status.is_success() {
+                return Err(format!("github answered {status}"));
+            }
+            resp.json::<serde_json::Value>()
+                .await
+                .map_err(|e| format!("github response was not the expected JSON: {e}"))
+        }
+    };
 
-    let status = resp.status();
-    if !status.is_success() {
-        return Err(format!("github answered {status}"));
+    let ref_json = get_json(
+        "https://api.github.com/repos/Squ1zM0/MoTDHVAC-R/git/ref/heads/main".to_string(),
+    )
+    .await?;
+    let commit_sha = ref_json["object"]["sha"]
+        .as_str()
+        .ok_or("github ref had no object sha")?;
+    let commit_json = get_json(format!(
+        "https://api.github.com/repos/Squ1zM0/MoTDHVAC-R/git/commits/{commit_sha}"
+    ))
+    .await?;
+    let tree_sha = commit_json["tree"]["sha"]
+        .as_str()
+        .ok_or("github commit had no tree sha")?;
+    let tree_json = get_json(format!(
+        "https://api.github.com/repos/Squ1zM0/MoTDHVAC-R/git/trees/{tree_sha}"
+    ))
+    .await?;
+    let blob_sha = tree_json["tree"]
+        .as_array()
+        .ok_or("github tree had no entries")?
+        .iter()
+        .find(|e| e["path"].as_str() == Some("cobalt-shared-thread.md"))
+        .and_then(|e| e["sha"].as_str())
+        .ok_or("cobalt-shared-thread.md not in tree")?;
+    let blob_json = get_json(format!(
+        "https://api.github.com/repos/Squ1zM0/MoTDHVAC-R/git/blobs/{blob_sha}"
+    ))
+    .await?;
+    let encoding = blob_json["encoding"].as_str().unwrap_or("");
+    if encoding != "base64" {
+        return Err(format!("unexpected github encoding: {encoding}"));
     }
-    let contents: ContentsResponse = resp
-        .json()
-        .await
-        .map_err(|e| format!("github response was not the expected JSON: {e}"))?;
-    if contents.encoding != "base64" {
-        return Err(format!("unexpected github encoding: {}", contents.encoding));
-    }
-    let cleaned: String = contents.content.chars().filter(|c| !c.is_whitespace()).collect();
+    let content = blob_json["content"]
+        .as_str()
+        .ok_or("github blob had no content")?;
+    let cleaned: String = content.chars().filter(|c| !c.is_whitespace()).collect();
     let bytes = BASE64
         .decode(cleaned)
         .map_err(|e| format!("github content was not base64: {e}"))?;
     let markdown = String::from_utf8(bytes)
         .map_err(|e| format!("thread file was not valid UTF-8: {e}"))?;
-    Ok((contents.sha, parse_thread(&markdown)))
+    Ok((blob_sha.to_string(), parse_thread(&markdown)))
 }
 
 #[cfg(test)]
