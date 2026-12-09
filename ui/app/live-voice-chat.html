@@ -509,7 +509,13 @@
     authSession = session || null;
     updateAuthBar();
     if (authSession) {
-      hideAuthGate();
+      // Do not close the one-time passkey offer: if the gate is open
+      // on the passkey step, the user just signed in (code or email
+      // link) and must add a passkey or skip — a SIGNED_IN event that
+      // lands after the offer opened would otherwise hide it before
+      // they see it.
+      var offerUp = authGateEl.classList.contains("open") && authStepPasskeyEl && !authStepPasskeyEl.hidden;
+      if (!offerUp) hideAuthGate();
       if (!wasSignedIn) dbg("AUTH", "Signed in as " + authUserEmail());
     }
   }
@@ -651,7 +657,10 @@
     authShowNotice("");
     return authClient.auth.signInWithOtp({
       email: email.trim().toLowerCase(),
-      options: { shouldCreateUser: true }
+      // The magic link must land back on this page (already on the
+      // Redirect URLs allowlist), not the app root — Supabase falls
+      // back to the Site URL when emailRedirectTo is absent.
+      options: { shouldCreateUser: true, emailRedirectTo: "https://mews2-eight.vercel.app/live-voice-chat.html" }
     }).then(function(res){
       if (res.error) return { error: res.error.message || "Could not send that code. Please try again." };
       return {};
@@ -712,6 +721,13 @@
 
   // --- Boot: config -> SDK -> client -> session -> gate or coach ---
   function bootAuth(){
+    // The email link lands here with the session in the URL (magic
+    // link: ?code=... for PKCE, or #access_token=... for the implicit
+    // flow). The SDK consumes those params when the client starts, so
+    // capture the fact now, before they are gone — a session that
+    // arrived in the URL gets the passkey offer, the same as after a
+    // code sign-in; a session restored from storage does not.
+    var sessionFromUrl = /[?&#](access_token|code)=/.test(window.location.href);
     return fetch(AUTH_CONFIG_URL, { method: "GET" }).then(function(res){ return res.json(); }).then(function(cfg){
       if (!cfg || !cfg.configured || !cfg.url || !cfg.anonKey) {
         throw new Error((cfg && cfg.error) || "Sign-in isn't set up yet.");
@@ -730,6 +746,12 @@
         // No session: the gate is the page until they sign in.
         showAuthGate("email");
         dbg("AUTH", "No session — sign-in gate up");
+      } else if (sessionFromUrl) {
+        // Landed from the email link: offer the passkey once, the same
+        // as after a code sign-in — not just the signed-in bar.
+        restoreSessionScoped();
+        showAuthGate("passkey");
+        dbg("AUTH", "Signed in from the email link — passkey offer up");
       } else {
         // Signed in already: restore this person's transcript only.
         restoreSessionScoped();
@@ -811,8 +833,11 @@
         btn.textContent = "Sign in";
         if (r.error) { authShowError(r.error); return; }
         // Signed in by code: offer the passkey once, then enter.
-        // (A passkey sign-in never reaches this step.)
-        authShowStep("passkey");
+        // (A passkey sign-in never reaches this step.) Open the gate
+        // on the passkey step — merely toggling the step leaves the
+        // offer invisible, because the SIGNED_IN event already closed
+        // the gate (see setAuthSession).
+        showAuthGate("passkey");
       });
     });
     document.getElementById("authResendBtn").addEventListener("click", function(){
