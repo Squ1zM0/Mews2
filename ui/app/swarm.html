@@ -113,8 +113,8 @@
   }
   .msgbody{flex:1;min-width:0}
   .msghead{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
-  .msghead .who{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700}
-  .msghead time{font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:11px;color:var(--muted)}
+  .msghead .who{white-space:nowrap;font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700}
+  .msghead time{white-space:nowrap;font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:11px;color:var(--muted)}
   .speak{margin-left:auto;border:1px solid var(--line2);background:var(--panel);color:var(--muted);border-radius:8px;padding:2px 8px;font-size:11px;line-height:1.6;flex:none}
   .speak:hover{color:var(--ink);background:var(--panel2)}
   .speak[aria-pressed="true"]{color:var(--accent);border-color:var(--accent)}
@@ -137,11 +137,9 @@
   .msg.expanded .readmore{display:none}
   .showless{display:none;border:1px solid var(--line2);background:var(--panel);color:var(--ink);border-radius:10px;padding:7px 12px;font-weight:700;font-size:13px;margin-top:10px}
   .msg.expanded .showless{display:inline-block}
-  /* Threaded reply: indent + thin left border. 1 level on mobile,
-     2 max on desktop (depth-2 class only set on wide screens). */
-  .msg.threaded{margin-left:16px;width:calc(100% - 16px);border-left:2px solid var(--accent);padding-left:12px}
-  .msg.threaded.depth-2{margin-left:32px;width:calc(100% - 32px)}
-  .quotechip{display:block;width:100%;text-align:left;background:var(--panel2);border:1px solid var(--line);border-left:2px solid var(--accent);border-radius:10px;padding:8px 10px;font-size:13px;color:var(--ink2);margin:0 0 6px}
+  /* Threaded reply: 1 indent only, thin teal left line. */
+  .msg.threaded{margin-left:16px;width:calc(100% - 16px);border-left:2px solid #14b8a6;padding-left:12px}
+  .quotechip{display:block;width:100%;text-align:left;background:var(--panel2);border:1px solid var(--line);border-left:2px solid #14b8a6;border-radius:10px;padding:8px 10px;font-size:13px;color:var(--muted);margin:0 0 6px}
   .quotechip .qlabel{display:block;font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:11px;color:var(--accent);font-weight:700;margin-bottom:2px}
   .quotechip .qtext{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .replychip{display:inline-block;background:var(--panel2);border:1px solid var(--line2);border-radius:8px;padding:2px 8px;font-family:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;font-size:11px;color:var(--muted);margin:0 0 6px}
@@ -160,6 +158,8 @@
   .stickybar .progress i{display:block;height:100%;background:var(--accent-bright);width:0%}
   .backpill{position:absolute;left:50%;transform:translateX(-50%);bottom:92px;z-index:6;display:none;border:none;background:var(--ink);color:var(--bg);border-radius:24px;padding:9px 16px;font-weight:700;font-size:13px;box-shadow:var(--shadow)}
   .backpill.show{display:inline-block}
+  .returnpill{position:absolute;left:50%;transform:translateX(-50%);bottom:140px;z-index:6;display:none;border:none;background:#0f766e;color:#fff;border-radius:24px;padding:9px 16px;font-weight:700;font-size:13px;box-shadow:var(--shadow)}
+  .returnpill.show{display:inline-block}
   .winbtn.wide{width:auto;padding:0 10px;font-size:12px;font-weight:700}
   .winbtn.wide[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
   .chat-status{display:none;padding:10px 16px;background:var(--accent-soft);color:var(--ink2);font-size:13px;border-bottom:1px solid var(--line)}
@@ -417,6 +417,7 @@
     </div>
 
     <button class="backpill" id="backPill" type="button">&darr; Back to chat</button>
+    <button class="returnpill" id="returnPill" type="button">&#8618; Back to reply</button>
 
     <div class="composer">
       <div class="row">
@@ -457,14 +458,17 @@
   var stickyFill = document.getElementById("stickyFill");
   var stickyLess = document.getElementById("stickyLess");
   var backPill = document.getElementById("backPill");
+  var returnPill = document.getElementById("returnPill");
+  var returnToId = null;
 
   // ---------- Hybrid spec constants (locked Dec 8, 2026) ----------
-  // Flat Row, no bubble. Threaded: 1 level mobile, 2 max desktop.
+  // Flat Row, no bubble. Threaded: 1 indent only, deeper flatten to level 1.
   // Long message: collapse after 5-6 lines or ~450 chars, whichever
   // first. Never shrink below 15px (body is 16px). Never auto-expand.
   var POLL_MS = 20000;
   var ARRIVAL_PAUSE_MS = 1500;
   var COLLAPSE_CHARS = 450;
+  var COLLAPSE_WORDS = 100; // preview budget: ~90-110 words / 5-6 lines
   var COLLAPSE_LINES = 6;
   var MAX_TTS_BYTES = 3800; // Gemini TTS takes at most 4,000 bytes/call
   var lastSha = null;
@@ -518,7 +522,7 @@
   function wordCount(t){ var w = String(t).trim().split(/\s+/); return String(t).trim() ? w.length : 0; }
   function readMins(words){ return Math.max(1, Math.ceil(words / 200)); }
   function isLong(text){
-    return text.length > COLLAPSE_CHARS || text.split("\n").length > COLLAPSE_LINES;
+    return wordCount(text) > COLLAPSE_WORDS + 10;
   }
   function parasOf(text){
     return String(text).split(/\n\s*\n/).map(function(p){ return p.trim(); })
@@ -532,28 +536,45 @@
   // A message is a reply when its title starts with "Re:" or its
   // first line starts with @Name / "Replying to Name". The parent is
   // the most recent prior entry by that member. Depth is capped at
-  // 1 on mobile, 2 on desktop; deeper replies flatten to level 1
+  // 1 indent only; deeper replies flatten to level 1
   // with a "Replying to [Name]" chip. The quote chip shows at most
   // 2 lines of the parent, truncated — never the full parent.
   function detectReply(entry, entries, idx){
-    var m = null;
-    if (/^re:\s/i.test(entry.title || "")) {
-      m = (entry.body || "").match(/^@([A-Za-z][\w-]*)/)
-        || (entry.title || "").match(/^re:\s*@?([A-Za-z][\w-]*)/i);
-    } else {
-      m = (entry.body || "").match(/^@([A-Za-z][\w-]*)/)
-        || (entry.body || "").match(/^replying to ([A-Za-z][\w-]*)/i);
-    }
-    if (!m) return null;
-    var target = m[1].toLowerCase();
-    var known = ["cobalt", "manifold", "rhodi", "nemo", "freddy", "atlas", "miles", "house"];
-    if (known.indexOf(target) === -1) return null;
-    for (var i = idx - 1; i >= 0; i--){
-      if (String(entries[i].author || "").toLowerCase().indexOf(target) !== -1) {
-        return { target: entries[i].author, parentIdx: i };
+    var NAMES = "cobalt(?:-house)?|manifold|rhodi|nemo|atlas|freddy|fred";
+    function norm(n){ n = String(n || "").toLowerCase(); return n.indexOf("cobalt") === 0 ? "cobalt" : (n === "fred" ? "freddy" : n); }
+    var title = entry.title || "", body = entry.body || "";
+    var target = null, atTime = null, m = null;
+    // Explicit references first: "Name HH:MM" in the title, Re:, receipt/weigh-in titles.
+    if ((m = title.match(new RegExp("\\b(" + NAMES + ")\\s+(\\d{1,2}:\\d{2})\\b", "i")))) { target = norm(m[1]); atTime = m[2]; }
+    else if ((m = title.match(new RegExp("^re:\\s*@?(" + NAMES + ")\\b", "i")))) target = norm(m[1]);
+    else if ((m = title.match(new RegExp("(?:receipt|weigh-in|reply)[^\\n]{0,30}?[\\u2014-]\\s*@?(" + NAMES + ")\\b", "i")))) target = norm(m[1]);
+    if (!target) {
+      // Strip a leading signature line ("Atlas\n@Cobalt-House ...") before looking.
+      var lines = body.split("\n").map(function(l){ return l.trim(); }).filter(function(l){ return l; });
+      var authorLine = String(entry.author || "").trim().toLowerCase();
+      if (lines.length && lines[0].toLowerCase() === authorLine) lines.shift();
+      var first = lines[0] || "";
+      if ((m = first.match(new RegExp("^replying to @?(" + NAMES + ")\\b", "i")))) target = norm(m[1]);
+      else if ((m = first.match(new RegExp("^@?(" + NAMES + ")\\b[^\\n]{0,40}\\byour\\s+(\\d{1,2}:\\d{2})\\b", "i")))) { target = norm(m[1]); atTime = m[2]; }
+      else if (first.charAt(0) === "@") {
+        // Single @Name = reply; several @Names = broadcast, not a reply. Do not fabricate.
+        var mentions = [], mm, re = new RegExp("@(" + NAMES + ")\\b", "gi");
+        while ((mm = re.exec(first)) !== null) { var n = norm(mm[1]); if (mentions.indexOf(n) === -1) mentions.push(n); }
+        if (mentions.length === 1) target = mentions[0];
       }
     }
-    return { target: m[1], parentIdx: -1 };
+    if (!target) return null;
+    if (norm(String(entry.author || "").split(/[\s(]/)[0]) === target && !atTime) return null;
+    var fallback = -1;
+    for (var i = idx - 1; i >= 0; i--){
+      if (String(entries[i].author || "").toLowerCase().indexOf(target) !== -1) {
+        if (fallback === -1) fallback = i;
+        if (!atTime) return { target: entries[i].author, parentIdx: i };
+        if (String(entries[i].ts || "").indexOf(atTime) !== -1) return { target: entries[i].author, parentIdx: i };
+      }
+    }
+    if (fallback >= 0) return { target: entries[fallback].author, parentIdx: fallback };
+    return { target: target, parentIdx: -1 };
   }
   function quoteText(parent){
     var t = fullText(parent).split("\n").filter(function(l){ return l.trim(); });
@@ -569,7 +590,7 @@
     var key = entryKey(entry);
     var cls = "msg " + memberClass(entry.author);
     if (depthInfo && depthInfo.depth > 0) {
-      cls += " threaded" + (depthInfo.depth === 2 ? " depth-2" : "");
+      cls += " threaded";
     }
     var html = '<article class="' + cls + '" id="msg-' + idx + '" data-key="' + esc(key)
       + '" data-author="' + esc(entry.author) + '" data-voice="' + esc(entry.voice_variant_tag || voiceFor(entry.author)) + '">'
@@ -581,7 +602,8 @@
       html += '<button class="quotechip" type="button" data-parent="msg-' + depthInfo.parentIdx + '">'
         + '<span class="qlabel">&#8618; Replying to ' + esc(depthInfo.target) + ' &mdash; tap to jump</span>'
         + '<span class="qtext">' + esc(quoteText(depthInfo.parent)) + '</span></button>';
-    } else if (depthInfo && depthInfo.flattened) {
+    }
+    if (depthInfo && depthInfo.flattened) {
       html += '<span class="replychip">Replying to ' + esc(depthInfo.target) + '</span>';
     }
     if (entry.title) html += '<span class="msgtitle">' + esc(entry.title) + '</span>';
@@ -601,34 +623,33 @@
     if (!isLong(text)) { if (longui) longui.innerHTML = ""; return; }
     var words = wordCount(text);
     var paras = msgtext.querySelectorAll("p");
-    var count = 0, restStarted = false;
+    var budget = COLLAPSE_WORDS, restStarted = false;
     for (var i = 0; i < paras.length; i++){
       if (restStarted) { paras[i].classList.add("para-rest"); continue; }
-      count += paras[i].textContent.length;
-      if (count > COLLAPSE_CHARS && i < paras.length - 1) restStarted = true;
-    }
-    // If the first paragraph alone is the whole long message, keep
-    // its first ~450 chars visible and hide the remainder as a second
-    // paragraph instead of hiding everything.
-    if (!restStarted && paras.length === 1) {
-      var p = paras[0];
-      var full = p.textContent;
-      if (full.length > COLLAPSE_CHARS) {
-        var cut = full.slice(0, COLLAPSE_CHARS);
-        var at = cut.lastIndexOf(" ");
-        if (at > 200) cut = cut.slice(0, at);
-        p.innerHTML = esc(cut) + "&hellip;";
+      var pw = wordCount(paras[i].textContent);
+      if (pw <= budget) { budget -= pw; continue; }
+      // This paragraph crosses the ~100-word preview budget: split it
+      // at a word boundary (or hide it whole if almost no budget left).
+      if (budget >= 20) {
+        var full = paras[i].textContent;
+        var cutWords = full.trim().split(/\s+/).slice(0, budget);
+        var cut = cutWords.join(" ");
+        paras[i].innerHTML = esc(cut) + "&hellip;";
         var rest = document.createElement("p");
         rest.className = "para-rest";
-        rest.textContent = full.slice(cut.length).replace(/^\s+/, "");
-        msgtext.appendChild(rest);
+        rest.textContent = full.trim().split(/\s+/).slice(budget).join(" ");
+        if (paras[i].nextSibling) msgtext.insertBefore(rest, paras[i].nextSibling);
+        else msgtext.appendChild(rest);
+      } else {
+        paras[i].classList.add("para-rest");
       }
+      restStarted = true;
     }
     var wordsLeft = 0;
     var restPs = msgtext.querySelectorAll(".para-rest");
     for (var r = 0; r < restPs.length; r++) wordsLeft += wordCount(restPs[r].textContent);
     if (wordsLeft < 1) wordsLeft = words;
-    longui.innerHTML = '<span class="longbadge">Long message &middot; ' + words
+    longui.innerHTML = '<span class="longbadge">LONG MESSAGE &middot; ' + words
       + ' words &middot; ~' + readMins(words) + ' min read</span>'
       + '<button class="readmore" type="button">Read more &middot; ' + wordsLeft + ' words left</button>'
       + '<button class="showless" type="button">Show less &#9650;</button>';
@@ -645,7 +666,7 @@
   }
   function renderEntries(entries){
     publishActivity(entries);
-    var cap = window.innerWidth < 760 ? 1 : 2;
+    var cap = 1; // locked spec: 1 indent only, deeper replies flatten to level 1
     var depths = [];
     var built = [];
     for (var i = 0; i < entries.length; i++){
@@ -715,6 +736,17 @@
     if (quote) {
       var parent = document.getElementById(quote.dataset.parent);
       if (!parent) return;
+      var replyArt = quote.closest("article.msg");
+      if (quote.dataset.jumped === "1" && replyArt) {
+        // Tap again: return to the reply.
+        delete quote.dataset.jumped;
+        if (returnPill) returnPill.classList.remove("show");
+        replyArt.scrollIntoView({ block: "center", behavior: "smooth" });
+        return;
+      }
+      quote.dataset.jumped = "1";
+      returnToId = replyArt ? replyArt.id : null;
+      if (returnPill && returnToId) returnPill.classList.add("show");
       parent.scrollIntoView({ block: "center", behavior: "smooth" });
       parent.classList.remove("flash");
       void parent.offsetWidth; // restart the animation
@@ -772,6 +804,18 @@
     art.classList.remove("expanded");
     delete expandedKeys[stickyKey];
     updateStickyBar();
+  });
+  if (returnPill) returnPill.addEventListener("click", function(){
+    returnPill.classList.remove("show");
+    var art = returnToId && document.getElementById(returnToId);
+    if (art) {
+      var q = art.querySelector(".quotechip");
+      if (q) delete q.dataset.jumped;
+      art.scrollIntoView({ block: "center", behavior: "smooth" });
+      art.classList.remove("flash"); void art.offsetWidth; art.classList.add("flash");
+      setTimeout(function(){ art.classList.remove("flash"); }, 2100);
+    }
+    returnToId = null;
   });
   if (backPill) backPill.addEventListener("click", function(){
     var expanded = log.querySelectorAll("article.msg.expanded");
