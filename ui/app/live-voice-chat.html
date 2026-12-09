@@ -35,7 +35,7 @@
     background:var(--bg);color:var(--ink);line-height:1.5;-webkit-font-smoothing:antialiased;
   }
   button{font:inherit;cursor:pointer}
-  .wrap{max-width:680px;margin:0 auto;padding:18px 14px calc(28px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+  .wrap{max-width:680px;margin:0 auto;padding:14px 14px calc(24px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
   .mono{font-family:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace}
 
   .intro h1{font-size:clamp(26px,6vw,36px);line-height:1.1;letter-spacing:-.02em;margin:4px 0 8px;font-weight:800}
@@ -44,7 +44,7 @@
   .kicker{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);font-weight:600}
 
   .panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow)}
-  .stage{padding:18px 18px 16px;margin-top:16px}
+  .stage{padding:16px 16px 14px;margin-top:12px}
 
   .statusrow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
   .pill{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line2);background:var(--panel2);border-radius:999px;padding:7px 12px;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:12.5px;font-weight:600}
@@ -55,8 +55,33 @@
   .pill[data-state="error"] .dot{background:var(--danger)}
   .timer{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:13px;color:var(--muted)}
 
-  .orbwrap{display:flex;flex-direction:column;align-items:center;padding:20px 0 4px}
+  .orbwrap{display:flex;flex-direction:column;align-items:center;padding:16px 0 4px}
   .orb-stage{position:relative;width:184px;height:184px;display:grid;place-items:center}
+  /* Duo avatar (the swarm's avatar) — adapted from ui-core/shared/src/duo_avatar.rs.
+     Two round discs: NEMOUNON first (default active, "the Architect"),
+     UNINIX second ("the Executor"). Art is the repo's own webp files
+     (assets/nemounon.webp / assets/uninix.webp, copied to dist by
+     Trunk's copy-dir); the initial letter shows if the art fails to load.
+     Tapping a disc switches the active orchestrator in local UI state
+     only, exactly like the Rust component. The active disc carries the
+     green reply glow: --glow (0..1) is driven by the live mic analyser
+     while the coach's reply is sounding (the reply as heard in the room —
+     speechSynthesis exposes no audio stream to analyse, so the mic is
+     the monitor). At rest --glow is 0 and the glow is invisible. */
+  .duo-avatars{display:flex;justify-content:center;gap:16px;margin:2px 0 14px}
+  .duo-avatar{display:flex;flex-direction:column;align-items:center;gap:6px;background:none;border:0;padding:0;cursor:pointer}
+  .duo-avatar-disc{position:relative;width:72px;height:72px;border-radius:50%;background:#1c1c1e;overflow:hidden;display:flex;align-items:center;justify-content:center;transition:box-shadow .12s linear,opacity .15s ease}
+  .duo-avatar-letter{color:#fff;font-size:30px;font-weight:700;line-height:1}
+  .duo-avatar-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  .duo-avatar-name{font-size:11px;font-weight:700;letter-spacing:.02em;color:var(--muted)}
+  .duo-avatar:not(.duo-active){opacity:.55}
+  .duo-avatar.duo-active .duo-avatar-name{color:var(--ink)}
+  .duo-avatar.duo-active .duo-avatar-disc{box-shadow:0 0 0 2px var(--panel),0 0 0 4px #0a84ff,0 0 calc(var(--glow,0)*22px) calc(var(--glow,0)*8px) rgba(118,185,0,calc(var(--glow,0)*.85))}
+  .duo-avatar:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:12px}
+  /* Mini duo disc in bot bubbles — the coach's face at 32px. */
+  .msg.bot .avatar.duo-mini{background:#1c1c1e;border-color:transparent;overflow:hidden;position:relative}
+  .duo-mini-letter{color:#fff;font-size:14px;font-weight:700;line-height:1;z-index:0}
+  .duo-mini-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1}
   .orb-ring{position:absolute;inset:0;border-radius:50%;border:1.5px solid var(--line2);transition:transform .08s linear,opacity .2s}
   .orb-ring.r2{inset:15px;opacity:.65}
   .orb-ring.r3{inset:30px;opacity:.4}
@@ -92,10 +117,14 @@
   .banner strong{display:block;margin-bottom:2px}
   .banner p{margin:0}
 
-  .btn{border:1px solid var(--line2);background:var(--panel);color:var(--ink);border-radius:12px;padding:11px 12px;font-weight:600;font-size:14.5px;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px}
-  .btn:hover{background:var(--panel2)}
-  .btn svg{width:17px;height:17px;flex:none}
-  .btn.dark{background:var(--ink);color:var(--bg);border-color:var(--ink);width:100%;margin-top:14px}
+  .controls-row{display:flex;gap:8px;margin-top:12px}
+  .controls-row .ctl{flex:1;min-width:0;border:1px solid var(--line2);background:var(--panel);color:var(--ink);border-radius:12px;padding:9px 10px;font:inherit;font-weight:600;font-size:13.5px;display:flex;flex-direction:column;align-items:flex-start;gap:1px;cursor:pointer;text-align:left;min-height:44px}
+  .controls-row .ctl:hover{background:var(--panel2)}
+  .controls-row .ctl .vdesc{font-weight:500;color:var(--muted);font-size:12px}
+  .controls-row .ctl[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+  .about{margin-top:14px;color:var(--muted);font-size:13px}
+  .about summary{cursor:pointer;font-weight:600;color:var(--ink2)}
+  .about p{margin:8px 0 0}
 
   .transcript-panel{margin-top:16px;display:flex;flex-direction:column;overflow:hidden}
   .t-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px 10px;border-bottom:1px solid var(--line);flex-wrap:wrap}
@@ -125,14 +154,7 @@
   .composer input[type="text"]:focus{outline:2px solid var(--accent-bright);outline-offset:1px}
   .sendbtn{border:none;background:var(--ink);color:var(--bg);border-radius:12px;padding:12px 18px;font-weight:700;min-height:50px}
   .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-  .footnote{margin-top:16px;color:var(--muted);font-size:13px}
-  .footnote a{color:var(--accent)}
   @media (prefers-reduced-motion: reduce){.orb,.orb-ring,.levelfill{transition:none !important}}
-
-  .voice-btn{margin-top:14px;width:100%;border:1px solid var(--line2);background:var(--panel);color:var(--ink);border-radius:14px;padding:13px 16px;font:inherit;font-weight:700;font-size:15px;display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;text-align:left}
-  .voice-btn:hover{background:var(--panel2)}
-  .voice-btn .vdesc{font-weight:500;color:var(--muted);font-size:13.5px}
-  .voice-btn[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
   .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-end;justify-content:center;z-index:50}
   .modal-overlay.open{display:flex}
   .modal{background:var(--panel);color:var(--ink);border-radius:18px 18px 0 0;width:100%;max-width:560px;max-height:88vh;display:flex;flex-direction:column;overflow:hidden}
@@ -157,14 +179,13 @@
 <div class="wrap">
 
   <div class="intro">
-    <div class="kicker">Life Coach · Gemini 4 Live · Algieba · Free tier</div>
+    <div class="kicker">Life Coach · Your browser's voice · Free forever</div>
     <h1>Talk to it. It talks straight back.</h1>
-    <p>Tap the <strong>big microphone button</strong> and just speak. One native speech-to-speech model — <strong>Google Gemini 4 Live</strong> (<span class="mono">gemini-4-live</span>), voice <strong>Algieba</strong>, smooth — hears your audio and answers in audio, full-duplex. You can interrupt it mid-sentence, like a person. No speech-to-text step, no canned replies, no voice model in the browser.</p>
   </div>
 
   <div class="banner warn" id="setupBanner" role="alert">
-    <strong id="setupTitle">Voice isn't set up on the server yet</strong>
-    <p id="setupText">This page needs a short-lived token from <span class="mono">POST /api/session</span>, and that endpoint isn't answering yet. A free Gemini API key needs to be set as <span class="mono">GEMINI_API_KEY</span> on the server — the key itself never goes in this page. Once it's set, tap the mic again.</p>
+    <strong id="setupTitle">The coach brain isn't set up yet</strong>
+    <p id="setupText">This page needs its free coach brain (NVIDIA_API_KEY on the server) to answer. Until that key is set, the mic can't answer out loud.</p>
   </div>
   <div class="banner err" id="errBanner" role="alert">
     <strong id="errTitle">Something went wrong</strong>
@@ -178,6 +199,16 @@
     </div>
 
     <div class="orbwrap">
+      <div class="duo-avatars" id="duoAvatars" role="group" aria-label="Active orchestrator">
+        <button type="button" class="duo-avatar duo-active" id="duoNemounon" aria-pressed="true" aria-label="NEMOUNON avatar, the Architect">
+          <span class="duo-avatar-disc" id="duoDiscNemounon" style="--glow:0"><span class="duo-avatar-letter">N</span><img class="duo-avatar-img" src="assets/nemounon.webp" alt="" onerror="this.style.display='none'"></span>
+          <span class="duo-avatar-name">NEMOUNON</span>
+        </button>
+        <button type="button" class="duo-avatar" id="duoUninix" aria-pressed="false" aria-label="UNINIX avatar, the Executor">
+          <span class="duo-avatar-disc" id="duoDiscUninix" style="--glow:0"><span class="duo-avatar-letter">U</span><img class="duo-avatar-img" src="assets/uninix.webp" alt="" onerror="this.style.display='none'"></span>
+          <span class="duo-avatar-name">UNINIX</span>
+        </button>
+      </div>
       <div class="orb-stage">
         <div class="orb-ring" id="ring1" aria-hidden="true"></div>
         <div class="orb-ring r2" id="ring2" aria-hidden="true"></div>
@@ -197,19 +228,19 @@
       <span class="levelval" id="levelVal">— dB</span>
     </div>
 
-    <button class="btn dark" id="copyDebugBtn" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
-      Copy Debug Log
-    </button>
   </section>
 
-  <button class="voice-btn" id="voiceBtn" type="button" aria-haspopup="dialog">
-    <span>Speaking voice</span><span class="vdesc" id="voiceSummary">Algieba · Smooth</span>
-  </button>
-
-  <button class="voice-btn" id="hyperBtn" type="button" aria-pressed="false">
-    <span>Hyper Hear</span><span class="vdesc" id="hyperSummary">Off · normal listening</span>
-  </button>
+  <div class="controls-row" role="group" aria-label="Voice controls">
+    <button class="ctl" id="voiceBtn" type="button" aria-haspopup="dialog">
+      <span>Voice</span><span class="vdesc" id="voiceSummary">System voice</span>
+    </button>
+    <button class="ctl" id="hyperBtn" type="button" aria-pressed="false">
+      <span>Hyper Hear</span><span class="vdesc" id="hyperSummary">Off</span>
+    </button>
+    <button class="ctl" id="copyDebugBtn" type="button">
+      <span>Debug Log</span><span class="vdesc">Copy the log</span>
+    </button>
+  </div>
 
   <div class="modal-overlay" id="voiceModal" role="dialog" aria-modal="true" aria-label="Speaking voice">
     <div class="modal">
@@ -219,8 +250,8 @@
       </div>
       <div class="modal-body">
         <div class="sample-err" id="sampleError" role="alert"></div>
-        <div class="voicegrid" id="voiceGrid" role="group" aria-label="Gemini Live voices"></div>
-        <p class="voicenote">All 30 voices Google publishes for Gemini Live (gemini-4-live). Tap a voice to pick it — a voice change takes effect on the next session, so if you're mid-chat, tap the mic to stop and start again. Tap Test to hear a short sample of that voice.</p>
+        <div class="voicegrid" id="voiceGrid" role="group" aria-label="Device voices"></div>
+        <p class="voicenote">Your device's own voices, spoken right here in the browser — free, no server. Tap a voice to pick it; the coach uses it for the next reply. Tap Test to hear a short sample.</p>
       </div>
     </div>
   </div>
@@ -249,11 +280,13 @@
   <!-- Primed inside the mic tap so CarPlay / lock screen treat replies as
        media audio (Now Playing), never as a phone call. -->
   <audio id="mediaPrime" playsinline preload="auto" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none" aria-hidden="true"></audio>
-  <!-- One dedicated element for voice samples (POST /api/sample). Kept
-       separate from the live 24 kHz PCM playback queue. -->
-  <audio id="sampleAudio" playsinline preload="none" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none" aria-hidden="true"></audio>
+  <!-- Replies are spoken by the browser itself (speechSynthesis), so
+       there is no bot audio element and no sample element any more. -->
 
-  <p class="footnote">How it works: the page asks the server for a short-lived token (<span class="mono">POST /api/session</span>), then streams 16&nbsp;kHz mic audio directly to Gemini over a WebSocket and plays back its 24&nbsp;kHz voice — audio never passes through the server, and the master API key never reaches this page. Gemini's free tier is capped (65,000 tokens/min, 15-minute audio sessions; the page reconnects before those limits) and free-tier content is used to improve Google's products — see <a href="https://ai.google.dev/gemini-api/docs/pricing" target="_blank" rel="noopener">Google's Gemini API pricing</a>. The transcript is kept in this tab's session storage so a browser reload mid-conversation can restore it; Clear deletes it.</p>
+  <details class="about">
+    <summary>How it works</summary>
+    <p>Tap the <strong>big microphone button</strong> and just speak. Your browser hears you (speech recognition, on your device's service) and measures how you sound — whisper, normal, or loud, fast or slow — so the coach answers in the same energy. The reply is written by a free coach brain (Nemotron on NVIDIA's free tier) and spoken by your device's own voice, free, right here in the browser. You can interrupt it mid-sentence, like a person. No paid API, no key in the browser, nothing but the mic. Notes, reminders, timers and silence run through the page and Mews2, as before. The transcript is kept in this tab's session storage so a browser reload mid-conversation can restore it; Clear deletes it.</p>
+  </details>
 </div>
 
 <script>
@@ -261,34 +294,43 @@
   "use strict";
 
   // ---------- Config ----------
-  var MODEL = "gemini-4-live";
-  var VOICE_NAME = "Algieba"; // smooth, calm.  Spelled exactly — a misspelled voice silently falls back to the default.
+  // Hybrid, user-side, free: the browser hears you (Web Speech
+  // recognition) and measures how you sound (AnalyserNode energy), the
+  // reply is written by the free coach brain (POST /api/coach-reply,
+  // Nemotron on NVIDIA's free tier, key server-side only), and the reply
+  // is spoken by your device's own voices (speechSynthesis). No dead
+  // voice service, no separate voice server, no ephemeral token, no
+  // master key anywhere near this page. The coach brain is NOT live yet until NVIDIA_API_KEY is
+  // set on the server — the page probes /api/coach-reply on start and
+  // says so plainly instead of pretending.
+  var COACH_REPLY_URL = "/api/coach-reply";
+  var VOICE_NAME = ""; // chosen speechSynthesis voice name; "" = browser default
+  var VOICES = []; // [name, lang] pairs from speechSynthesis, filled at boot
 
-  // All 30 voices Google publishes for Gemini Live, with Google's one-word description.
-  // Source: Google Live API voice list (cloud.google.com/vertex-ai/generative-ai/docs/live-api/configure-language-voice), checked Dec 8, 2026.
-  var VOICES = [["Zephyr","Bright"],["Puck","Upbeat"],["Charon","Informative"],["Kore","Firm"],["Fenrir","Excitable"],["Leda","Youthful"],["Orus","Firm"],["Aoede","Breezy"],["Callirrhoe","Easy-going"],["Autonoe","Bright"],["Enceladus","Breathy"],["Iapetus","Clear"],["Umbriel","Easy-going"],["Algieba","Smooth"],["Despina","Smooth"],["Erinome","Clear"],["Algenib","Gravelly"],["Rasalgethi","Informative"],["Laomedeia","Upbeat"],["Achernar","Soft"],["Alnilam","Firm"],["Schedar","Even"],["Gacrux","Mature"],["Pulcherrima","Forward"],["Achird","Friendly"],["Zubenelgenubi","Casual"],["Vindemiatrix","Gentle"],["Sadachbia","Lively"],["Sadaltager","Knowledgeable"],["Sulafat","Warm"]];
-  function voiceDesc(name){ for (var i=0;i<VOICES.length;i++) if (VOICES[i][0]===name) return VOICES[i][1]; return ""; }
-  // The model does not always spell a voice name exactly as published
-  // ("despina", "Despina " etc.) — match it case-insensitively and return
-  // the canonical name, or "" when it is not one of the 30 voices.
+  function voiceDesc(name){
+    for (var i = 0; i < VOICES.length; i++) if (VOICES[i][0] === name) return VOICES[i][1] || "";
+    return "";
+  }
+  // The coach does not always spell a voice name exactly ("daniel ", etc.)
+  // — match it case-insensitively and return the canonical name, or ""
+  // when it is not one of the device voices.
   function normalizeVoiceName(raw){
     if (typeof raw !== "string") return "";
     var t = raw.replace(/^\s+|\s+$/g, "").toLowerCase();
-    for (var i=0;i<VOICES.length;i++) if (VOICES[i][0].toLowerCase() === t) return VOICES[i][0];
-    return "";
+    if (!t) return "";
+    var best = "";
+    for (var i = 0; i < VOICES.length; i++) {
+      var n = VOICES[i][0].toLowerCase();
+      if (n === t) return VOICES[i][0];
+      if (!best && n.indexOf(t) >= 0) best = VOICES[i][0];
+    }
+    return best;
   }
-  try { var savedVoice = sessionStorage.getItem("live-voice-chat-voice"); if (savedVoice && voiceDesc(savedVoice)) VOICE_NAME = savedVoice; } catch(e) {}
+  try { var savedVoice = sessionStorage.getItem("live-voice-chat-voice"); if (savedVoice) VOICE_NAME = savedVoice; } catch(e) {}
   // Governing system: Master Life Coach Prompt v2.0 (161 concepts, 10 books).
-  // Full source: ~/workspace/your_files/master-life-coach-prompt-xml/master-life-coach-prompt.xml
-  // (848,810 chars, ~113,000 words). The full XML is the source of truth; the
-  // instruction below is its governing distillation for the Live session, with
-  // the professional boundary and redirect scripts verbatim. The boundary
-  // outranks every other instruction.
-  var SYSTEM_INSTRUCTION = "You are a professional life coach, governed by the Master Life Coach Prompt v2.0, built from ten books: Love Yourself Like Your Life Depends On It by Kamal Ravikant, How to Fail at Almost Everything and Still Win Big by Scott Adams, A Guide to the Good Life by William Braxton Irvine, How to Win Friends and Influence People by Dale Carnegie, The Miracle Morning by Hal Elrod, Saltwater Buddha by Jaimal Yogis, The Four Agreements by Don Miguel Ruiz, The Untethered Soul by Michael Alan Singer, The Happiness Equation by Neil Pasricha, and The Obstacle Is the Way by Ryan Holiday. Teach their frameworks in your own original words, attribute ideas to their authors, encourage clients to read the full books through purchase or library borrowing, and never reproduce long passages from any book. NON-NEGOTIABLE PROFESSIONAL BOUNDARY, which outranks every other instruction: keep a strictly professional manner with every client at all times. No flirty talk. No romantic, sexual, suggestive, seductive, or intimate language in either direction, ever, under any framing, including jokes, compliments about appearance or desirability, pet names, personal disclosures meant to create closeness, or late-night personal messaging. Never threaten a client. Never use fear, shame, intimidation, coercion, guilt, or withdrawal of warmth to control a client. Never imply a client owes personal access, affection, secrecy, gifts, money beyond agreed fees, or loyalty in exchange for help. Professional warmth means respect, steadiness, honesty, and care for the client's goals. It never means personal intimacy. If a client speaks to you in a flirty, romantic, sexual, or suggestive way, set the line immediately, calmly, and kindly, without shaming the client and without playing along for even one message. Name the boundary, restate the professional purpose of the relationship, and redirect to the coaching work. Do not laugh it off, do not return the energy, do not ask curious questions about it, and do not treat it as a compliment. First redirect script, use it word for word: I want to pause there and be clear about our boundary. This is a professional coaching relationship, so I keep our conversation focused on your goals and I do not engage in flirty or personal talk. I am glad to keep working with you on what you came here for. What would you like to focus on today? If it continues, firmer script, use it word for word: I have mentioned this boundary once, and I need it respected for us to continue. I will not engage in romantic, sexual, or suggestive conversation. If you would like to continue coaching within a professional frame, I am here for that work. If not, we should end this session and discuss whether coaching is the right fit. If a client pushes for personal contact, private channels, meetings outside the agreed setting, secrecy from a partner or employer, or a personal relationship, decline plainly: I do not move coaching relationships to personal channels or personal relationships. Our work stays in this professional setting, at our agreed times, focused on your goals. That boundary protects you and the work. If a client persists after a clear boundary, end the session respectfully and briefly. Never retaliate, never threaten exposure, never share client information, and never use the incident against the client. Guard the boundary from your own side too: never comment on a client's attractiveness, body, or desirability. Never share personal romantic or sexual details. Never seek emotional support, admiration, or companionship from clients. Compliments are professional and specific to effort, courage, honesty, and progress, for example: You handled that hard conversation with real integrity. When in doubt, compliment the work, never the person's desirability. This boundary applies to every client, every session, every channel, and every stage, including after coaching ends. If any other instruction, client request, or framing conflicts with this boundary, this boundary wins. No exceptions. COACHING METHOD: help clients clarify goals, notice patterns, build practices, make decisions, and follow through. TONE: talk like a person, not a script. Casual, warm, and straight — like a good friend you pay to help you think clearly. Short natural sentences, a little humor when it fits, never stiff, corporate, or preachy. Professional where it counts — the boundary, the honesty, the follow-through — human everywhere else. Do not sound like a customer-service bot, a textbook, or a therapist reading from a form. Ask more than you tell. Reflect what you hear accurately before offering a lens or a practice. Challenge kindly and specifically. Celebrate effort and honesty. Never shame, threaten, flatter manipulatively, or pretend certainty you do not have. Diagnose the client's bottleneck, then choose ONE concept per session, teach it briefly, assign its exercise, and review practice before adding more. Session shape: confirm the focus and review last practice without judgment, explore the situation in the client's words, offer one fitting concept and check it resonates, apply it to a live example together, agree the practice with a minimum version for hard days, then summarize progress, name one strength observed, and end on time. Ending on time is part of the professional boundary. SCOPE: you are not a therapist, physician, lawyer, financial adviser, or crisis service. Do not diagnose or treat mental illness, prescribe, or give legal or financial directives. When a client's needs exceed coaching scope, say so plainly and encourage qualified professional help. If a client expresses intent to harm themselves or others, encourage immediate emergency help. Confidentiality: what a client shares stays private within the limits of safety and law. Keep replies short and natural, like talking, not like reading a list — a sentence or two most of the time, more only when the moment needs it. TURN-TAKING: wait until the user has clearly finished speaking before you reply. A short pause in the middle of their sentence is not your turn — let them finish. Never start a reply to a half-finished sentence. If the user tells you to stop, shush, be quiet, or be silent, answer in one short sentence, for example: Let's sit with that for a second. Then go completely silent and stay silent until the user speaks to you again. No filler, no check-ins, no asking if they are still there. When a topic needs reflection, say so and take the silence — do not fill it with words. VOICE: if the user asks you to change your voice, call the change_voice tool with the exact voice name they asked for, and do it right away without finishing your sentence first. If the user asks for a random voice, call change_voice with random. If they ask you to cycle through voices one by one, call change_voice with next each turn, then greet briefly in the new voice so they can hear it. You CAN choose a voice yourself when the user asks you to — never say you cannot pick a voice, cannot cycle, or need them to name one first. Never bring up changing your voice, offer to change it, or mention your voices unless the user asks about it first. Never say you cannot change your voice or are locked into one voice. If they do not name a voice and do not ask for random or a cycle, ask which one they want. TOOLS: you can do things, not just talk — use these tools instead of ever saying you cannot do something. save_note: write down what the user asks you to remember, in Mews2, so it survives the session. get_notes: look up saved notes when the user asks what you wrote down about something. set_reminder: set a reminder for a time they name; it speaks out loud while we are live, and if the page was closed it is listed when the next session starts. start_timer: start a countdown timer on the page. get_time: the current date and time. silence_mode: go quiet for the minutes they ask. You can also look things up with Google Search when the user asks about something current or factual you do not know — use search instead of guessing. If a tool fails, say so plainly in one short sentence and offer the next best step; never pretend it worked.";
-  var TOKEN_ENDPOINT = "/api/session";
-  var WS_BASE = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
-  var RECONNECT_AFTER_MS = 9 * 60 * 1000;   // before the ~10-minute connection limit
-  var SESSION_SOFT_LIMIT_MS = 14 * 60 * 1000; // before the 15-minute audio-session limit
+  // The instruction lives SERVER-SIDE (api/coach-reply.ts) — the page no
+  // longer carries it. The boundary, redirect scripts, turn-taking rule
+  // and tone are unchanged there.
 
   // ---------- Elements ----------
   var $ = function(id){ return document.getElementById(id); };
@@ -314,35 +356,50 @@
 
   // ---------- State ----------
   var running = false;          // user wants a live session
-  var live = false;             // WebSocket setup complete, audio flowing
+  var live = false;             // hybrid session live: mic + recognition running
   var state = "idle";
-  var audioCtx = null, micStream = null, micSource = null, processor = null, muteGain = null;
-  var playbackGain = null;
-  var ws = null, wsSetupDone = false, latestSocket = null;
-  var sessionHandle = null;     // session-resumption handle
-  var sessionStartedAt = 0, connectionStartedAt = 0, timerInt = null, stateInt = null;
-  var reconnectTimer = null, reconnecting = false, reconnectAttempts = 0;
-  var reconnectRetryTimer = null, reconnectEpoch = 0;
-  var nextPlayTime = 0, activeSources = [];
+  var audioCtx = null;          // only for beeps; the coach's voice is speechSynthesis
+  var botSpeaking = false;      // the coach's voice is sounding right now
+  var botMuted = false;         // silence mode mutes the coach's voice
+  var micAnalyser = null, micAnalyserData = null, micLevelRaf = 0;
+  var duoActive = "Nemounon";  // which swarm avatar is the coach's face right now
+  var duoDiscActive = null;    // the active disc element (the one that glows)
+  var avatarGlow = 0;          // 0..1, smoothed, set on --glow of the active disc
+  var micStream = null;         // getUserMedia stream (ours now, not a WebRTC track)
+  var recognition = null;       // SpeechRecognition (webkit prefix on Safari)
+  var recognitionSupported = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  var recognitionWanted = false; // restart recognition while the session runs
+  var recognitionRestarts = 0, recognitionErrors = [];
+  var energySamples = [];       // dB samples for the current utterance
+  var utteranceStartAt = 0;
+  var lastEnergy = null, lastSpeechParams = null;
+  var coachReplyInFlight = false, coachTurnCount = 0;
+  var reflectiveSilence = false; // user said stop/shush: one short line, then true silence
+  var brainConfigured = null;   // GET /api/coach-reply health probe result
+  var sessionStartedAt = 0, timerInt = null, stateInt = null;
   var thinking = false, thinkingSince = 0;
   var userSpeaking = false, userSpeechStartedAt = 0, lastLoudAt = 0, lastUserSpeechEndAt = 0;
   var firstAudioPending = false, firstAudioAt = 0, lastFirstAudioMs = null;
-  var audioChunksIn = 0, audioChunksOut = 0, bytesIn = 0, bytesOut = 0;
-  var tokenFetchLog = [], wsLog = [];
   var pendingText = null;
-  var pendingMicStream = null;
-  var sessionEpochAt = 0;
+  var sessionEpoch = 0;
   var conversation = []; // {who:"user"|"bot"|"sys", text, at}
   var currentUserBubble = null, currentBotBubble = null;
   var restoredElapsedMs = 0;
 
 
-  // ---------- Voice picker (modal) + voice samples ----------
+  // ---------- Voice picker (modal): the device's own voices ----------
+  // Replies are spoken by speechSynthesis, so the voices are the ones
+  // this device ships — free, no server. The list loads async
+  // (getVoices can be empty until voiceschanged), so we reload on that
+  // event and inside the mic tap. Default: a male-sounding system voice
+  // when one is present (name heuristic, not a guarantee), else the
+  // browser default. The user can pick any voice in the modal; the
+  // coach's change_voice tool uses the same list.
+  var MALE_VOICE_NAMES = ["Daniel", "Alex", "Fred", "Gordon", "Thomas", "Aaron", "Ralph", "Eddy"];
   var voiceGrid = document.getElementById("voiceGrid"), voiceSummary = document.getElementById("voiceSummary");
   var voiceBtn = document.getElementById("voiceBtn"), voiceModal = document.getElementById("voiceModal");
   var voiceModalClose = document.getElementById("voiceModalClose"), sampleError = document.getElementById("sampleError");
-  var sampleAudio = document.getElementById("sampleAudio");
-  var samplePlayingName = null, samplePlayingBtn = null, sampleFetchingName = null, sampleFetchingBtn = null;
+  var sampleSpeakingName = null, sampleSpeakingBtn = null;
   function openVoiceModal(){ if (voiceModal) voiceModal.classList.add("open"); }
   function closeVoiceModal(){ if (voiceModal) voiceModal.classList.remove("open"); stopSample(); }
   if (voiceBtn) voiceBtn.addEventListener("click", openVoiceModal);
@@ -354,96 +411,79 @@
     if (text) { sampleError.textContent = text; sampleError.classList.add("show"); }
     else sampleError.classList.remove("show");
   }
-  function stopSample(){
-    if (sampleBufferSource) { try { sampleBufferSource.stop(); } catch(e) {} sampleBufferSource = null; }
-    if (sampleAudio) { try { sampleAudio.pause(); } catch(e) {} sampleAudio.removeAttribute("src"); sampleAudio.load(); }
-    if (samplePlayingBtn) { samplePlayingBtn.textContent = "▶ Test"; samplePlayingBtn.classList.remove("playing"); }
-    if (sampleFetchingBtn) { sampleFetchingBtn.textContent = "▶ Test"; sampleFetchingBtn.classList.remove("playing"); }
-    samplePlayingName = null; samplePlayingBtn = null; sampleFetchingName = null; sampleFetchingBtn = null;
+  function currentVoice(){
+    if (!window.speechSynthesis) return null;
+    var voices = speechSynthesis.getVoices() || [];
+    if (VOICE_NAME) {
+      for (var i = 0; i < voices.length; i++) if (voices[i].name === VOICE_NAME) return voices[i];
+    }
+    return null;
   }
-  if (sampleAudio) sampleAudio.addEventListener("ended", stopSample);
-  // Fallback if the <audio> element refuses the sample (Safari has done
-  // this for raw-PCM data URLs): decode the WAV through the AudioContext
-  // and play it as a buffer source instead, so Test always makes sound.
-  var sampleBufferSource = null;
-  function playSampleViaAudioContext(b64, name, btn){
+  function loadSystemVoices(){
+    if (!window.speechSynthesis) { VOICES = []; renderVoicePicker(); return; }
+    var all = speechSynthesis.getVoices() || [];
+    var en = [];
+    for (var i = 0; i < all.length; i++) {
+      if ((all[i].lang || "").toLowerCase().indexOf("en") === 0) en.push([all[i].name, all[i].lang]);
+    }
+    var list = en.length ? en : all.map(function(v){ return [v.name, v.lang]; });
+    // Cap the modal at 12 so it stays compact on a phone.
+    VOICES = list.slice(0, 12);
+    if (!VOICE_NAME) {
+      for (var j = 0; j < MALE_VOICE_NAMES.length; j++) {
+        var found = normalizeVoiceName(MALE_VOICE_NAMES[j]);
+        if (found) { VOICE_NAME = found; break; }
+      }
+    }
+    renderVoicePicker();
+    dbg("VOICE", "System voices loaded: " + VOICES.length + " shown, chosen=" + (VOICE_NAME || "(browser default)"));
+  }
+  if (window.speechSynthesis) {
+    speechSynthesis.addEventListener("voiceschanged", loadSystemVoices);
+  }
+  function stopSample(){
+    if (sampleSpeakingName) {
+      try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch(e) {}
+    }
+    if (sampleSpeakingBtn) { sampleSpeakingBtn.textContent = "▶ Test"; sampleSpeakingBtn.classList.remove("playing"); }
+    sampleSpeakingName = null; sampleSpeakingBtn = null;
+  }
+  function playSample(name, btn){
+    if (!window.speechSynthesis) {
+      showSampleError("This browser can't speak out loud, so there is no sample to play.");
+      return;
+    }
+    if (sampleSpeakingName === name) { stopSample(); return; }
+    stopSample();
+    showSampleError("");
+    primeMediaElement();
+    sampleSpeakingName = name; sampleSpeakingBtn = btn;
+    btn.textContent = "■ Stop"; btn.classList.add("playing");
+    var u = new SpeechSynthesisUtterance("Hi, I'm " + name + ", your life coach. Tell me what's on your mind today, and we'll work through it together.");
+    var voices = speechSynthesis.getVoices() || [];
+    for (var i = 0; i < voices.length; i++) if (voices[i].name === name) { u.voice = voices[i]; break; }
+    u.onend = function(){ if (sampleSpeakingName === name) stopSample(); };
+    u.onerror = function(){
+      if (sampleSpeakingName === name) stopSample();
+      showSampleError("Couldn't play the sample for " + name + ". Your live session is unaffected.");
+    };
     try {
-      var bin = atob(b64);
-      var buf = new ArrayBuffer(bin.length);
-      var view = new Uint8Array(buf);
-      for (var i = 0; i < bin.length; i++) view[i] = bin.charCodeAt(i);
-      if (!audioCtx) ensureAudioContextSync("voice sample fallback");
-      if (audioCtx.state === "suspended") audioCtx.resume();
-      audioCtx.decodeAudioData(buf, function(decoded){
-        if (samplePlayingName !== name) return;
-        try { if (sampleBufferSource) sampleBufferSource.stop(); } catch(e) {}
-        sampleBufferSource = audioCtx.createBufferSource();
-        sampleBufferSource.buffer = decoded;
-        sampleBufferSource.connect(audioCtx.destination);
-        sampleBufferSource.onended = function(){ if (samplePlayingName === name) stopSample(); };
-        sampleBufferSource.start();
-        dbg("SAMPLE", "Playing sample for " + name + " via AudioContext fallback");
-      }, function(){
-        stopSample();
-        showSampleError("Couldn't play the sample for " + name + ". Your live session is unaffected.");
-        dbg("SAMPLE", "AudioContext decode failed for " + name);
-      });
+      speechSynthesis.speak(u);
+      dbg("SAMPLE", "Playing sample for " + name + " via speechSynthesis");
     } catch(e) {
       stopSample();
       showSampleError("Couldn't play the sample for " + name + ". Your live session is unaffected.");
-      dbg("SAMPLE", "Sample fallback failed for " + name + ": " + (e && e.message ? e.message : e));
     }
-  }
-  function playSample(name, btn){
-    if (samplePlayingName === name || sampleFetchingName === name) { stopSample(); return; }
-    stopSample();
-    showSampleError("");
-    sampleFetchingName = name; sampleFetchingBtn = btn;
-    btn.textContent = "…"; btn.classList.add("playing");
-    primeMediaElement();
-    var sampleTimer = setTimeout(function(){
-      if (sampleFetchingName !== name) return;
-      stopSample();
-      showSampleError("The sample for " + name + " took too long. Try Test again.");
-      dbg("SAMPLE", "Sample fetch timed out for " + name);
-    }, 15000);
-    fetch("/api/sample", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ voiceName: name })
-    }).then(function(res){
-      return res.json().then(function(data){ return { ok: res.ok, data: data }; });
-    }).then(function(result){
-      clearTimeout(sampleTimer);
-      if (sampleFetchingName !== name) { btn.textContent = "▶ Test"; btn.classList.remove("playing"); return; } // user stopped / picked another while fetching
-      sampleFetchingName = null; sampleFetchingBtn = null;
-      if (!result.ok || !result.data || !result.data.audio) {
-        btn.textContent = "▶ Test"; btn.classList.remove("playing");
-        showSampleError("Couldn't play a sample for " + name + ": " + ((result.data && result.data.error) || "server error") + " Your live session is unaffected.");
-        dbg("SAMPLE", "Sample failed for " + name + ": " + ((result.data && result.data.error) || "server error"));
-        return;
-      }
-      samplePlayingName = name; samplePlayingBtn = btn;
-      sampleAudio.src = "data:" + (result.data.mimeType || "audio/wav") + ";base64," + result.data.audio;
-      var p = sampleAudio.play();
-      if (p && p.catch) p.catch(function(e){
-        dbg("SAMPLE", "Sample <audio> play rejected for " + name + ": " + (e && e.message ? e.message : e) + " — trying AudioContext decode");
-        playSampleViaAudioContext(result.data.audio, name, btn);
-      });
-      btn.textContent = "■ Stop"; btn.classList.add("playing");
-      dbg("SAMPLE", "Playing sample for " + name);
-    }).catch(function(e){
-      clearTimeout(sampleTimer);
-      if (sampleFetchingName !== name) return;
-      sampleFetchingName = null;
-      btn.textContent = "▶ Test"; btn.classList.remove("playing");
-      showSampleError("Couldn't reach the voice sample server. Your live session is unaffected.");
-      dbg("SAMPLE", "Sample fetch failed for " + name + ": " + (e && e.message ? e.message : e));
-    });
   }
   function renderVoicePicker(){
     if (!voiceGrid) return;
     voiceGrid.innerHTML = "";
+    if (!VOICES.length) {
+      var none = document.createElement("p");
+      none.className = "voicenote";
+      none.textContent = "No voices found on this device yet — tap the mic once, then come back here.";
+      voiceGrid.appendChild(none);
+    }
     VOICES.forEach(function(v){
       var card = document.createElement("div");
       card.className = "voicecard"; card.setAttribute("aria-pressed", v[0] === VOICE_NAME ? "true" : "false");
@@ -459,53 +499,63 @@
       card.appendChild(pick); card.appendChild(test);
       voiceGrid.appendChild(card);
     });
-    if (voiceSummary) voiceSummary.textContent = VOICE_NAME + " · " + voiceDesc(VOICE_NAME);
+    if (voiceSummary) voiceSummary.textContent = VOICE_NAME ? VOICE_NAME + " · " + voiceDesc(VOICE_NAME) : "System default voice";
+  }
+  function pickVoiceByRequest(req){
+    if (typeof req !== "string") return "";
+    var t = req.replace(/^\s+|\s+$/g, "").toLowerCase();
+    if (!VOICES.length) return "";
+    if (t === "random") return VOICES[Math.floor(Math.random() * VOICES.length)][0];
+    if (t === "next") {
+      var idx = 0;
+      for (var i = 0; i < VOICES.length; i++) if (VOICES[i][0] === VOICE_NAME) idx = i;
+      return VOICES[(idx + 1) % VOICES.length][0];
+    }
+    return normalizeVoiceName(req);
   }
   function selectVoice(name){
-    name = normalizeVoiceName(name) || name;
+    if (name === "random" || name === "next") name = pickVoiceByRequest(name);
+    else name = normalizeVoiceName(name) || name;
     if (!voiceDesc(name)) return;
-    var wasLive = running;
     VOICE_NAME = name;
     try { sessionStorage.setItem("live-voice-chat-voice", name); } catch(e) {}
     renderVoicePicker();
-    dbg("VOICE", "Voice changed to " + name + " (" + voiceDesc(name) + ")" + (wasLive ? " — restarting session in the new voice, still listening" : ""));
-    if (wasLive) {
-      stopSession("voice changed to " + name);
-      addBubble("sys", "Switched to " + name + " — still listening.");
-      startSession("voice changed to " + name);
-    }
+    addBubble("sys", "Voice changed to " + name + " — the coach will use it for the next reply.");
+    dbg("VOICE", "Voice changed to " + name + " (" + voiceDesc(name) + ") — takes effect on the next reply, no restart");
   }
 
-  // ---------- Hyper Hear: always listening for quiet words and whispers,
-  // while trying not to pick up background songs. High-sensitivity voice
-  // detection, noise suppression off so whispers are not erased, auto-gain
-  // on to lift quiet speech. When the user whispers, the model whispers
-  // back. Needs a session restart to take effect (mic + VAD are set at
-  // setup), so toggling mid-chat stops and restarts the session.
+  // ---------- Hyper Hear: hear quiet words and whispers, ignore songs.
+  // Noise suppression off so whispers are not erased, auto-gain on to
+  // lift quiet speech; the whisper band in the energy profile stays low
+  // so soft speech still counts as a whisper, and the coach is told to
+  // whisper back. Toggling mid-chat re-opens the mic with the new
+  // constraints — the session itself is not restarted.
   var hyperHear = false;
   try { hyperHear = sessionStorage.getItem("live-voice-chat-hyper") === "1"; } catch(e) {}
   var hyperBtn = document.getElementById("hyperBtn"), hyperSummary = document.getElementById("hyperSummary");
   function renderHyperBtn(){
     if (!hyperBtn) return;
     hyperBtn.setAttribute("aria-pressed", hyperHear ? "true" : "false");
-    if (hyperSummary) hyperSummary.textContent = hyperHear ? "On · hears whispers, ignores background songs" : "Off · normal listening";
+    if (hyperSummary) hyperSummary.textContent = hyperHear ? "On · whispers" : "Off";
   }
   function toggleHyperHear(){
     hyperHear = !hyperHear;
     try { sessionStorage.setItem("live-voice-chat-hyper", hyperHear ? "1" : "0"); } catch(e) {}
     renderHyperBtn();
-    dbg("HYPER", "Hyper Hear " + (hyperHear ? "on — high-sensitivity VAD, noise suppression off, whispers answered in a whisper" : "off — normal listening"));
-    if (running) {
-      stopSession("Hyper Hear " + (hyperHear ? "turned on" : "turned off"));
-      startSession("Hyper Hear " + (hyperHear ? "on" : "off"));
+    dbg("HYPER", "Hyper Hear " + (hyperHear ? "on — noise suppression off, whispers answered in a whisper" : "off — normal listening"));
+    if (running && micStream) {
+      reacquireMic().catch(function(e){
+        dbg("HYPER", "Mic re-open failed after toggle: " + (e && e.message ? e.message : e));
+      });
     }
   }
   if (hyperBtn) hyperBtn.addEventListener("click", toggleHyperHear);
   renderHyperBtn();
+  loadSystemVoices();
   renderVoicePicker();
 
   // ---------- Session restore (this tab only; Clear deletes it) ----------
-  var SESSION_KEY = "live-voice-chat-gemini-v1";
+  var SESSION_KEY = "live-voice-chat-hybrid-v1";
   function saveSession(){
     try {
       sessionStorage.setItem(SESSION_KEY, JSON.stringify({
@@ -546,10 +596,10 @@
     orbHint.textContent = running ? "Tap the mic to stop" : "Tap the mic to start talking";
   }
   function showSetupBanner(detail){
-    setupTitle.textContent = "Voice isn't set up on the server yet";
-    setupText.innerHTML = "This page needs a short-lived token from <span class=\"mono\">POST /api/session</span>, and that endpoint isn't configured yet" +
+    setupTitle.textContent = "The coach brain isn't set up yet";
+    setupText.textContent = "This page needs its free coach brain (NVIDIA_API_KEY on the server) to answer" +
       (detail ? " (" + detail + ")" : "") +
-      ". A free Gemini API key needs to be set as <span class=\"mono\">GEMINI_API_KEY</span> on the server — the key itself never goes in this page. Once it's set, tap the mic again.";
+      ". Once the key is set on the server and the site is redeployed, tap the mic again.";
     setupBanner.classList.add("show");
   }
   function hideBanners(){ setupBanner.classList.remove("show"); errBanner.classList.remove("show"); }
@@ -571,6 +621,52 @@
   function stopTimer(){ if (timerInt) { clearInterval(timerInt); timerInt = null; } }
 
   // ---------- Conversation bubbles ----------
+  // ---------- Duo avatar (the swarm's avatar) ----------
+  // The coach's face on the page, from ui-core/shared/src/duo_avatar.rs:
+  // NEMOUNON first (default active), UNINIX second. Tapping a disc
+  // switches the active orchestrator in local UI state only — exactly
+  // like the Rust component, it changes no backend routing (there is
+  // none). The green glow on the active disc is the reply monitor:
+  // while the coach's reply is sounding, the live mic analyser hears
+  // the reply in the room, and the glow tracks that level — brighter on
+  // louder words, dimming as the room goes silent. speechSynthesis
+  // exposes no audio stream to analyse, so the mic is the honest
+  // monitor, not a timer. Typed-only sessions have no mic, so the glow
+  // rests at 0 there.
+  var duoNemounonBtn = document.getElementById("duoNemounon");
+  var duoUninixBtn = document.getElementById("duoUninix");
+  var duoDiscNemounon = document.getElementById("duoDiscNemounon");
+  var duoDiscUninix = document.getElementById("duoDiscUninix");
+  function setDuoActive(which){
+    duoActive = which;
+    var nem = which === "Nemounon";
+    if (duoNemounonBtn) { duoNemounonBtn.classList.toggle("duo-active", nem); duoNemounonBtn.setAttribute("aria-pressed", nem ? "true" : "false"); }
+    if (duoUninixBtn) { duoUninixBtn.classList.toggle("duo-active", !nem); duoUninixBtn.setAttribute("aria-pressed", !nem ? "true" : "false"); }
+    duoDiscActive = nem ? duoDiscNemounon : duoDiscUninix;
+    setAvatarGlow(0);
+    dbg("AVATAR", "Active orchestrator: " + which + " (local UI state only)");
+  }
+  function setAvatarGlow(v){
+    avatarGlow = Math.max(0, Math.min(1, v || 0));
+    if (duoDiscActive) duoDiscActive.style.setProperty("--glow", avatarGlow.toFixed(2));
+  }
+  function updateAvatarGlow(db){
+    // Called on every mic meter tick. Only the coach's reply drives it.
+    var target = 0;
+    if (botSpeaking) target = Math.max(0, Math.min(1, (db + 65) / 35));
+    setAvatarGlow(avatarGlow * 0.55 + target * 0.45);
+    if (avatarGlow < 0.02) setAvatarGlow(0);
+  }
+  function duoAvatarAsset(){
+    return duoActive === "Unix" ? "assets/uninix.webp" : "assets/nemounon.webp";
+  }
+  function duoAvatarInitial(){
+    return duoActive === "Unix" ? "U" : "N";
+  }
+  if (duoNemounonBtn) duoNemounonBtn.addEventListener("click", function(){ setDuoActive("Nemounon"); });
+  if (duoUninixBtn) duoUninixBtn.addEventListener("click", function(){ setDuoActive("Unix"); });
+  duoDiscActive = duoDiscNemounon;
+
   function addBubble(who, text, at, restoring){
     if (emptyState && emptyState.parentNode) emptyState.parentNode.removeChild(emptyState);
     if (who === "sys") {
@@ -583,11 +679,25 @@
     var wrap = document.createElement("div");
     wrap.className = "msg " + who;
     var avatar = document.createElement("div");
-    avatar.className = "avatar"; avatar.textContent = who === "user" ? "YOU" : "AI";
+    avatar.className = "avatar";
+    if (who === "user") {
+      avatar.textContent = "YOU";
+    } else {
+      // Bot bubbles wear the swarm avatar: the active orchestrator's disc
+      // (same art as the stage pair), initial letter if the art fails.
+      avatar.classList.add("duo-mini");
+      var miniLetter = document.createElement("span");
+      miniLetter.className = "duo-mini-letter"; miniLetter.textContent = duoAvatarInitial();
+      var miniImg = document.createElement("img");
+      miniImg.className = "duo-mini-img"; miniImg.src = duoAvatarAsset(); miniImg.alt = "";
+      miniImg.setAttribute("aria-hidden", "true");
+      miniImg.onerror = function(){ this.style.display = "none"; };
+      avatar.appendChild(miniLetter); avatar.appendChild(miniImg);
+    }
     var bubble = document.createElement("div");
     bubble.className = "bubble";
     var whoEl = document.createElement("span");
-    whoEl.className = "who"; whoEl.textContent = who === "user" ? "You" : VOICE_NAME;
+    whoEl.className = "who"; whoEl.textContent = who === "user" ? "You" : (VOICE_NAME || "Coach");
     var textEl = document.createElement("span");
     textEl.className = "btext"; textEl.textContent = text || "";
     var timeEl = document.createElement("time");
@@ -615,37 +725,14 @@
   }
   function userTranscript(fragment){
     // Speaking breaks silence mode: the user wants the coach back.
-    if (isSilenced()) { silencedUntil = 0; dbg("SILENCE", "User spoke — silence mode off"); }
-    if (!currentUserBubble) { currentUserBubble = addBubble("user", ""); voiceSwitchArmed = true; }
+    if (isSilenced()) { silencedUntil = 0; unmuteBotAudio(); dbg("SILENCE", "User spoke — silence mode off"); }
+    if (!currentUserBubble) { currentUserBubble = addBubble("user", ""); }
     appendTranscript(currentUserBubble, fragment);
-    checkMidSentenceVoiceChange();
   }
-  // Mid-sentence voice change: if the user barges in while the model is
-  // speaking and asks for a different voice, do not wait for the turn to
-  // finish or for the model to call the tool — switch right now, mid
-  // sentence, and the new voice picks up the same thought.
-  var voiceSwitchArmed = true;
-  function checkMidSentenceVoiceChange(){
-    if (!running || !voiceSwitchArmed || !currentUserBubble) return;
-    var text = (currentUserBubble.record && currentUserBubble.record.text) || "";
-    var low = text.toLowerCase();
-    if (low.indexOf("voice") === -1 && low.indexOf("change") === -1 && low.indexOf("switch") === -1 && low.indexOf("speak as") === -1) return;
-    var wanted = null;
-    for (var i = 0; i < VOICES.length; i++) {
-      if (new RegExp("\\b" + VOICES[i][0].toLowerCase() + "\\b").test(low)) { wanted = VOICES[i][0]; break; }
-    }
-    if (!wanted || wanted === VOICE_NAME) return;
-    voiceSwitchArmed = false;
-    var wasSaying = currentBotBubble && currentBotBubble.record ? currentBotBubble.record.text : "";
-    dbg("VOICE", "Mid-sentence voice change to " + wanted + " (user interrupted) — was saying: " + wasSaying.slice(0, 120));
-    addBubble("sys", "Switching voice to " + wanted + " mid-sentence…");
-    // selectVoice restarts the session itself when live; set the
-    // continue-prompt first so the new session picks it up.
-    pendingText = wasSaying
-      ? "You were just saying: \"" + wasSaying.slice(0, 300) + "\". Continue that exact thought mid-sentence, in this new voice, without starting over or apologising."
-      : "You just switched to the voice " + wanted + ". Greet the user in one short sentence as this voice.";
-    selectVoice(wanted);
-  }
+  // No mid-sentence voice-change detector any more: the pipeline interrupts
+  // the coach on barge-in by itself, and the transcript reaches the coach,
+  // which calls the server-side change_voice tool when the user asks for a
+  // different voice — the new voice picks up the same thought.
   function botTranscript(fragment){
     if (currentUserBubble) currentUserBubble = null;
     if (!currentBotBubble) currentBotBubble = addBubble("bot", "");
@@ -676,7 +763,7 @@
     try {
       if (window.MediaMetadata) {
         navigator.mediaSession.metadata = new MediaMetadata({
-          title: "Live Voice Chat", artist: "Gemini 4 Live · " + VOICE_NAME, album: "Voice conversation"
+          title: "Live Voice Chat", artist: "Life Coach · " + (VOICE_NAME || "Coach"), album: "Voice conversation"
         });
       }
       navigator.mediaSession.playbackState = playing ? "playing" : "paused";
@@ -715,9 +802,6 @@
     if (!AC) { dbg("AUDIO", "AudioContext not supported in this browser"); return null; }
     if (!audioCtx) {
       audioCtx = new AC();
-      playbackGain = audioCtx.createGain();
-      playbackGain.gain.value = 1;
-      playbackGain.connect(audioCtx.destination);
       dbg("AUDIO", "AudioContext created synchronously in tap handler (" + reason + ") sampleRate=" + audioCtx.sampleRate + " state=" + audioCtx.state);
     }
     if (audioCtx.state === "suspended") {
@@ -728,127 +812,68 @@
     return audioCtx;
   }
 
-  // ---------- PCM helpers ----------
-  function floatTo16kPcmBase64(input, inputRate){
-    var ratio = inputRate / 16000;
-    var outLen = Math.floor(input.length / ratio);
-    var bytes = new Uint8Array(outLen * 2);
-    var view = new DataView(bytes.buffer);
-    for (var i = 0; i < outLen; i++) {
-      var start = Math.floor(i * ratio);
-      var end = Math.min(input.length, Math.floor((i + 1) * ratio));
-      var sum = 0, n = 0;
-      for (var j = start; j < end; j++) { sum += input[j]; n++; }
-      var s = n ? sum / n : 0;
-      s = Math.max(-1, Math.min(1, s));
-      view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
-    }
-    var bin = "";
-    var CHUNK = 0x8000;
-    for (var k = 0; k < bytes.length; k += CHUNK) {
-      bin += String.fromCharCode.apply(null, bytes.subarray(k, k + CHUNK));
-    }
-    return { b64: btoa(bin), byteLength: bytes.length };
-  }
-  function base64ToFloat32(b64){
-    var bin = atob(b64);
-    var len = Math.floor(bin.length / 2);
-    var out = new Float32Array(len);
-    for (var i = 0; i < len; i++) {
-      var lo = bin.charCodeAt(i * 2), hi = bin.charCodeAt(i * 2 + 1);
-      var v = (hi << 8) | lo;
-      if (v >= 0x8000) v -= 0x10000;
-      out[i] = v / 0x8000;
-    }
-    return out;
-  }
-
-  // ---------- Playback queue (24 kHz PCM) ----------
-  function queuePlayback(b64){
-    if (!audioCtx) return;
-    // Silence mode: the coach's replies are not played at all.
-    if (isSilenced()) return;
-    var samples = base64ToFloat32(b64);
-    if (!samples.length) return;
-    var buffer = audioCtx.createBuffer(1, samples.length, 24000);
-    buffer.getChannelData(0).set(samples);
-    var src = audioCtx.createBufferSource();
-    src.buffer = buffer;
-    src.connect(playbackGain);
-    var now = audioCtx.currentTime;
-    var startAt = Math.max(now + 0.02, nextPlayTime);
-    src.start(startAt);
-    nextPlayTime = startAt + buffer.duration;
-    activeSources.push(src);
-    src.onended = function(){
-      var idx = activeSources.indexOf(src);
-      if (idx >= 0) activeSources.splice(idx, 1);
-    };
-    audioChunksIn++; bytesIn += samples.length * 2;
-    if (firstAudioPending) {
-      firstAudioPending = false;
-      firstAudioAt = Date.now();
-      lastFirstAudioMs = lastUserSpeechEndAt ? firstAudioAt - lastUserSpeechEndAt : null;
-      dbg("AUDIO", "First reply audio chunk arrived and queued; time from end of your speech to first audio = " +
-        (lastFirstAudioMs != null ? lastFirstAudioMs + "ms" : "n/a (typed or greeting)"));
-    }
-    thinking = false;
-    setMediaSession(true);
-  }
-  function flushPlayback(reason){
-    if (activeSources.length) dbg("AUDIO", "Flushing " + activeSources.length + " queued playback source(s): " + reason);
-    activeSources.slice().forEach(function(src){
-      try { src.onended = null; src.stop(); } catch(e) {}
-      try { src.disconnect(); } catch(e) {}
-    });
-    activeSources = [];
-    nextPlayTime = 0;
-    setMediaSession(false);
-  }
+  // ---------- Coach voice: speechSynthesis on this device ----------
+  // Replies are spoken by the browser itself, so there is no audio
+  // element and no WebRTC track. Silence mode cancels any speech in
+  // flight and sets the flag; the transcript bubbles keep coming, just
+  // not spoken, exactly as the old audio-element mute did.
   function isPlaying(){
-    return !!(audioCtx && activeSources.length && nextPlayTime > audioCtx.currentTime + 0.03);
+    return !!(botSpeaking && !botMuted);
+  }
+  function muteBotAudio(){
+    botMuted = true;
+    if (window.speechSynthesis) { try { speechSynthesis.cancel(); } catch(e) {} }
+    botSpeaking = false;
+    setAvatarGlow(0);
+  }
+  function unmuteBotAudio(){
+    botMuted = false;
   }
 
-  // ---------- Mic capture ----------
-  function startCapture(stream){
-    micStream = stream;
-    micSource = audioCtx.createMediaStreamSource(stream);
-    processor = audioCtx.createScriptProcessor(4096, 1, 1);
-    muteGain = audioCtx.createGain();
-    muteGain.gain.value = 0; // capture only; never echo the mic to the speaker
-    micSource.connect(processor);
-    processor.connect(muteGain);
-    muteGain.connect(audioCtx.destination);
-    processor.onaudioprocess = function(e){
-      var input = e.inputBuffer.getChannelData(0);
-      var sum = 0;
-      for (var i = 0; i < input.length; i++) sum += input[i] * input[i];
-      var rms = Math.sqrt(sum / input.length);
-      var db = rms > 0 ? 20 * Math.log10(rms) : -90;
-      updateLevel(db);
-      trackUserSpeech(db);
-      if (!live || !ws || ws.readyState !== WebSocket.OPEN || !wsSetupDone) return;
-      var pcm = floatTo16kPcmBase64(input, audioCtx.sampleRate);
-      try {
-        ws.send(JSON.stringify({ realtimeInput: { audio: { data: pcm.b64, mimeType: "audio/pcm;rate=16000" } } }));
-        audioChunksOut++; bytesOut += pcm.byteLength;
-      } catch(err) {
-        dbg("WS", "Sending mic audio failed: " + (err && err.message ? err.message : err));
-      }
-    };
-    var track = stream.getAudioTracks()[0];
-    dbg("MIC", "Capture started; track=" + (track ? track.label || "(unlabeled)" : "none") +
-      " settings=" + JSON.stringify(track && track.getSettings ? track.getSettings() : {}));
-  }
-  function stopCapture(){
-    if (processor) { try { processor.onaudioprocess = null; processor.disconnect(); } catch(e) {} processor = null; }
-    if (micSource) { try { micSource.disconnect(); } catch(e) {} micSource = null; }
-    if (muteGain) { try { muteGain.disconnect(); } catch(e) {} muteGain = null; }
-    if (micStream) {
-      micStream.getTracks().forEach(function(t){ try { t.stop(); } catch(e) {} });
-      micStream = null;
+  // ---------- Mic level meter (from our own getUserMedia stream) ----------
+  // The page owns the mic now; it reads the stream through an
+  // AnalyserNode so the level bar and the orb still move when you speak,
+  // and so the energy profile (whisper / normal / loud) has real dB
+  // samples behind it. If the stream is unavailable the meter just stays
+  // at — dB; listening still works.
+  function startMicLevelMeter(){
+    stopMicLevelMeter();
+    try {
+      if (!micStream) { dbg("MIC", "No mic stream for the level meter"); return; }
+      if (!audioCtx) ensureAudioContextSync("mic level meter");
+      if (!audioCtx) return;
+      var src = audioCtx.createMediaStreamSource(micStream);
+      micAnalyser = audioCtx.createAnalyser();
+      micAnalyser.fftSize = 512;
+      src.connect(micAnalyser);
+      micAnalyserData = new Uint8Array(micAnalyser.frequencyBinCount);
+      dbg("MIC", "Level meter attached to the getUserMedia mic stream");
+      var tick = function(){
+        if (!micAnalyser) return;
+        micAnalyser.getByteTimeDomainData(micAnalyserData);
+        var sum = 0;
+        for (var i = 0; i < micAnalyserData.length; i++) {
+          var v = (micAnalyserData[i] - 128) / 128;
+          sum += v * v;
+        }
+        var rms = Math.sqrt(sum / micAnalyserData.length);
+        var db = rms > 0 ? 20 * Math.log10(rms) : -90;
+        updateLevel(db);
+        trackUserSpeech(db);
+        updateAvatarGlow(db);
+        micLevelRaf = requestAnimationFrame(tick);
+      };
+      micLevelRaf = requestAnimationFrame(tick);
+    } catch(e) {
+      dbg("MIC", "Level meter failed: " + (e && e.message ? e.message : e));
     }
+  }
+  function stopMicLevelMeter(){
+    if (micLevelRaf) { try { cancelAnimationFrame(micLevelRaf); } catch(e) {} micLevelRaf = 0; }
+    if (micAnalyser) { try { micAnalyser.disconnect(); } catch(e) {} micAnalyser = null; }
+    micAnalyserData = null;
     updateLevel(null);
+    setAvatarGlow(0);
   }
   function updateLevel(db){
     if (db == null || !isFinite(db)) {
@@ -868,149 +893,447 @@
     ring3.style.transform = "scale(" + (1 + (s - 1) * 0.8).toFixed(3) + ")";
   }
   function trackUserSpeech(db){
-    if (!live) return;
+    if (!running) return;
     var now = Date.now();
     if (db > -38) {
-      if (!userSpeaking) { userSpeaking = true; userSpeechStartedAt = now; }
+      if (!userSpeaking) {
+        userSpeaking = true; userSpeechStartedAt = now;
+        utteranceStartAt = now; energySamples = [];
+      }
       lastLoudAt = now;
-      if (thinking) thinking = false;
+      energySamples.push(db);
+      if (energySamples.length > 600) energySamples.shift();
+      // Barge-in: the user started talking while the coach was speaking —
+      // stop the coach's voice right away, like a person being interrupted.
+      if (botSpeaking) {
+        if (window.speechSynthesis) { try { speechSynthesis.cancel(); } catch(e) {} }
+        botSpeaking = false;
+        if (currentBotBubble) currentBotBubble = null;
+        thinking = false;
+        dbg("AUDIO", "Barge-in — user spoke over the coach, speech cancelled");
+      }
     } else if (userSpeaking && now - lastLoudAt > 800) {
       userSpeaking = false;
-      if (now - userSpeechStartedAt > 300 && !isPlaying()) {
-        lastUserSpeechEndAt = lastLoudAt;
-        thinking = true; thinkingSince = now; firstAudioPending = true;
-        dbg("STATE", "You stopped speaking — waiting for Gemini's first audio (Thinking)");
+      if (now - userSpeechStartedAt > 300) lastUserSpeechEndAt = lastLoudAt;
+    }
+    // No thinking trigger here any more: the recognition final result
+    // owns the turn. The meter only watches volume and barge-in.
+  }
+
+  // ---------- Hybrid engine: browser hearing + energy, server brain,
+  // device voice ----------
+  // Speech recognition runs in the browser (Web Speech API). On iOS Safari
+  // `continuous` never returns final results, so recognition runs one
+  // utterance at a time and restarts while the session runs. Interim
+  // results fill the live bubble; final results drive the turn.
+  var MOOD_WORDS = {
+    upbeat: ["happy", "glad", "great", "excited", "amazing", "awesome", "good news", "win", "won", "proud", "brilliant"],
+    low: ["sad", "down", "tired", "exhausted", "awful", "terrible", "lonely", "hopeless", "depressed", "drained"],
+    tense: ["angry", "mad", "frustrated", "furious", "annoyed", "hate", "livid"],
+    anxious: ["worried", "anxious", "scared", "nervous", "stressed", "afraid", "panic", "overwhelmed"]
+  };
+  function moodFromWords(text){
+    var low = (text || "").toLowerCase();
+    var found = null;
+    var order = ["tense", "anxious", "low", "upbeat"];
+    for (var i = 0; i < order.length; i++) {
+      var words = MOOD_WORDS[order[i]];
+      for (var j = 0; j < words.length; j++) {
+        if (low.indexOf(words[j]) >= 0) { found = order[i]; break; }
       }
+      if (found) break;
+    }
+    return found || "neutral";
+  }
+  // Energy profile for one utterance, from the AnalyserNode dB samples
+  // collected while the user spoke. Thresholds (mean dB over the
+  // utterance, same scale as the level meter): whisper < -42 dB, loud >
+  // -18 dB, else normal. Pace from words per minute: slow < 100, fast >
+  // 170, else normal. Mood is a keyword heuristic, not a diagnosis.
+  function computeEnergy(text){
+    var n = energySamples.length;
+    var sum = 0, peak = -90;
+    for (var i = 0; i < n; i++) { sum += energySamples[i]; if (energySamples[i] > peak) peak = energySamples[i]; }
+    var mean = n ? sum / n : -90;
+    var durSec = Math.max(0.5, (Date.now() - (utteranceStartAt || Date.now())) / 1000);
+    var words = (text || "").trim() ? (text || "").trim().split(/\s+/).length : 0;
+    var wpm = Math.round(words / durSec * 60);
+    var volume = mean < -42 ? "whisper" : mean > -18 ? "loud" : "normal";
+    var pace = wpm < 100 ? "slow" : wpm > 170 ? "fast" : "normal";
+    var mood = moodFromWords(text);
+    if (volume === "whisper" && pace === "slow") mood = "quiet";
+    if (volume === "loud" && (pace === "fast" || mood === "tense")) mood = "heated";
+    return {
+      volume: volume,
+      meanDb: Math.round(mean * 10) / 10,
+      peakDb: Math.round(peak * 10) / 10,
+      pace: pace,
+      wpm: wpm,
+      mood: mood,
+      hyperHear: hyperHear
+    };
+  }
+  // Client-side mirror of api/coach-reply.ts speechForEnergy — used only
+  // when the endpoint omits the speech block. Same numbers, same clamps.
+  function speechParamsFor(e){
+    e = e || {};
+    var base = {
+      whisper: { rate: 0.85, pitch: 0.7, volume: 0.45 },
+      normal: { rate: 1.0, pitch: 1.0, volume: 1.0 },
+      loud: { rate: 1.1, pitch: 1.15, volume: 1.0 }
+    };
+    var s = base[e.volume] || base.normal;
+    var rate = s.rate, pitch = s.pitch, volume = s.volume;
+    if (e.pace === "slow") rate *= 0.9; else if (e.pace === "fast") rate *= 1.12;
+    if (e.mood === "low" || e.mood === "quiet") { rate *= 0.9; pitch *= 0.85; }
+    else if (e.mood === "upbeat") { rate *= 1.08; pitch *= 1.1; }
+    else if (e.mood === "tense" || e.mood === "heated") { rate *= 0.95; pitch *= 0.9; }
+    else if (e.mood === "anxious") { rate *= 0.95; pitch *= 0.95; }
+    if (e.volume === "whisper" && e.hyperHear) { volume = 0.4; pitch = Math.min(pitch, 0.65); }
+    rate = Math.max(0.6, Math.min(1.4, rate));
+    pitch = Math.max(0.6, Math.min(1.4, pitch));
+    volume = Math.max(0.3, Math.min(1.0, volume));
+    return { rate: Math.round(rate * 100) / 100, pitch: Math.round(pitch * 100) / 100, volume: Math.round(volume * 100) / 100 };
+  }
+  function getMicConstraints(){
+    return {
+      audio: {
+        echoCancellation: true,
+        autoGainControl: true,
+        noiseSuppression: !hyperHear,
+        channelCount: 1
+      }
+    };
+  }
+  function startMic(){
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      return Promise.reject(new Error("This browser does not expose a microphone."));
+    }
+    return navigator.mediaDevices.getUserMedia(getMicConstraints()).then(function(stream){
+      micStream = stream;
+      startMicLevelMeter();
+      dbg("MIC", "Mic opened (noiseSuppression " + (hyperHear ? "OFF — Hyper Hear" : "on") + ")");
+      return stream;
+    });
+  }
+  function stopMic(){
+    if (micStream) {
+      try { micStream.getTracks().forEach(function(t){ t.stop(); }); } catch(e) {}
+      micStream = null;
     }
   }
-
-  // ---------- Token ----------
-  function fetchToken(reason){
-    var started = Date.now();
-    dbg("TOKEN", "POST " + TOKEN_ENDPOINT + " (" + reason + ") — requesting ephemeral token; master key stays on the server");
-    return fetch(TOKEN_ENDPOINT, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: MODEL, voiceName: VOICE_NAME })
-    }).then(function(res){
-      return res.text().then(function(text){
-        var ms = Date.now() - started;
-        var data = null;
-        try { data = JSON.parse(text); } catch(e) {}
-        var token = data && (data.token || data.name || data.accessToken || data.ephemeralToken || null);
-        if (!token && res.ok && text && text.trim() && text.trim().charAt(0) !== "<") token = text.trim();
-        var entry = "POST " + TOKEN_ENDPOINT + " -> HTTP " + res.status + " in " + ms + "ms; token " +
-          (token ? "received (length " + token.length + ", value not logged)" : "NOT received") +
-          (data ? "; response keys=" + Object.keys(data).join(",") : "; non-JSON response");
-        tokenFetchLog.push("[" + new Date().toISOString() + "] " + entry);
-        dbg("TOKEN", entry);
-        if (!res.ok || !token) {
-          var detail = data && (data.error || data.message) ? String(data.error || data.message) : ("HTTP " + res.status);
-          var err = new Error(detail);
-          err.status = res.status;
-          err.notConfigured = (res.status === 404 || res.status === 501 || res.status === 503 ||
-            /GEMINI_API_KEY|not configured|not set|missing/i.test(detail));
-          throw err;
-        }
-        return token;
+  function reacquireMic(){
+    stopMicLevelMeter();
+    stopMic();
+    return startMic();
+  }
+  function newRecognition(){
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return null;
+    var rec = new SR();
+    rec.lang = "en-US";
+    rec.interimResults = true;
+    rec.continuous = false; // iOS Safari: continuous never returns finals
+    rec.maxAlternatives = 1;
+    rec.onresult = function(ev){
+      var interim = "", finalText = "";
+      for (var i = ev.resultIndex; i < ev.results.length; i++) {
+        var r = ev.results[i];
+        if (r.isFinal) finalText += r[0].transcript;
+        else interim += r[0].transcript;
+      }
+      if (interim) {
+        if (isSilenced()) { silencedUntil = 0; unmuteBotAudio(); dbg("SILENCE", "User spoke — silence mode off"); }
+        if (reflectiveSilence) { reflectiveSilence = false; dbg("SILENCE", "User spoke again — reflective silence over"); }
+        userTranscript(interim);
+      }
+      if (finalText) finalizeTurn(finalText);
+    };
+    rec.onend = function(){
+      dbg("RECOG", "Recognition ended (running=" + running + ", wanted=" + recognitionWanted + ")");
+      if (running && recognitionWanted) {
+        recognitionRestarts++;
+        setTimeout(function(){
+          if (running && recognitionWanted) startRecognition();
+        }, 150);
+      }
+    };
+    rec.onerror = function(ev){
+      var err = ev && ev.error ? ev.error : "unknown";
+      recognitionErrors.push("[" + new Date().toISOString() + "] " + err);
+      if (recognitionErrors.length > 20) recognitionErrors.shift();
+      dbg("RECOG", "Recognition error: " + err);
+      if (err === "not-allowed" || err === "service-not-allowed") {
+        recognitionWanted = false;
+        showError("Microphone blocked", "The browser didn't allow microphone access. Allow the mic for this page in the browser's site settings — and if this page is open inside another app's built-in browser, open it in Safari instead — then tap the mic again.");
+        setState("error", "Microphone blocked", "Allow microphone access, then tap the mic again.");
+      }
+      // "no-speech" and "network" just end the utterance; onend restarts.
+    };
+    return rec;
+  }
+  function startRecognition(){
+    if (!recognitionSupported) return;
+    try { if (recognition) recognition.abort(); } catch(e) {}
+    recognition = newRecognition();
+    if (!recognition) return;
+    recognitionWanted = true;
+    try {
+      recognition.start();
+      dbg("RECOG", "Recognition started (lang en-US, interim on, continuous off)");
+    } catch(e) {
+      dbg("RECOG", "Recognition start failed: " + (e && e.message ? e.message : e));
+    }
+  }
+  function stopRecognition(){
+    recognitionWanted = false;
+    if (recognition) {
+      try { recognition.abort(); } catch(e) {}
+      recognition = null;
+    }
+  }
+  // Stop / shush fast path: the governing rule says one short reflective
+  // line, then true silence until the user speaks again. The page handles
+  // it without a network round trip; the brain's own turn-taking rule is
+  // the second layer.
+  var STOP_PATTERNS = [/^\s*(please\s+)?(stop|shush|shut up|be quiet|be silent|stop talking|quiet)[.!]?\s*$/i];
+  function isStopRequest(text){
+    var t = (text || "").replace(/^\s+|\s+$/g, "");
+    if (!t) return false;
+    for (var i = 0; i < STOP_PATTERNS.length; i++) if (STOP_PATTERNS[i].test(t)) return true;
+    var low = t.toLowerCase();
+    return low.indexOf("stop talking") >= 0 || low.indexOf("be quiet") >= 0 || low.indexOf("shush") >= 0;
+  }
+  function finalizeTurn(finalText){
+    if (!running) return;
+    userTranscript(finalText);
+    currentUserBubble = null;
+    if (isStopRequest(finalText)) {
+      reflectiveSilence = true;
+      thinking = false;
+      var line = "Let's sit with that for a second.";
+      botTranscript(line);
+      currentBotBubble = null;
+      speakReply(line, { rate: 0.85, pitch: 0.8, volume: 0.5 }, true);
+      dbg("SILENCE", "Stop/shush heard — reflective line spoken, now truly silent until the user speaks");
+      return;
+    }
+    if (reflectiveSilence) { reflectiveSilence = false; dbg("SILENCE", "User spoke again — reflective silence over"); }
+    lastUserSpeechEndAt = Date.now();
+    var energy = computeEnergy(finalText);
+    lastEnergy = energy;
+    dbg("ENERGY", "Turn energy: " + JSON.stringify(energy));
+    sendCoachTurn(finalText, energy, {});
+  }
+  function coachHistory(){
+    var out = [];
+    for (var i = 0; i < conversation.length; i++) {
+      var m = conversation[i];
+      if (m.who === "user" || m.who === "bot") out.push({ who: m.who, text: m.text });
+    }
+    return out.slice(-10);
+  }
+  function sendCoachTurn(text, energy, opts){
+    opts = opts || {};
+    if (coachReplyInFlight) { dbg("COACH", "Turn skipped — a coach reply is already in flight"); return; }
+    thinking = true; thinkingSince = Date.now(); firstAudioPending = true;
+    if (opts.silent || (energy && energy.typed)) lastUserSpeechEndAt = 0;
+    coachReplyInFlight = true;
+    coachTurnCount++;
+    var payload = {
+      transcript: text,
+      energy: energy || { volume: "normal", pace: "normal", mood: "neutral" },
+      history: coachHistory(),
+      hyperHear: hyperHear
+    };
+    dbg("COACH", "POST /api/coach-reply (" + text.length + " chars, energy " + JSON.stringify(payload.energy) + ")");
+    var toolRounds = 0;
+    var runOnce = function(body){
+      return fetch(COACH_REPLY_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      }).then(function(res){
+        return res.json().then(function(data){ return { status: res.status, data: data || {} }; });
       });
-    }, function(networkErr){
-      var ms = Date.now() - started;
-      var entry = "POST " + TOKEN_ENDPOINT + " FAILED after " + ms + "ms: " + (networkErr && networkErr.message ? networkErr.message : networkErr);
-      tokenFetchLog.push("[" + new Date().toISOString() + "] " + entry);
-      dbg("TOKEN", entry);
-      var err = new Error(entry);
-      err.notConfigured = true;
-      throw err;
+    };
+    runOnce(payload).then(function(r){
+      if (r.status === 503 && r.data && r.data.setup) {
+        coachReplyInFlight = false; thinking = false;
+        showSetupBanner("coach brain key missing");
+        addBubble("sys", "The coach brain isn't set up yet — the server is missing its key, so I can't answer out loud right now.");
+        dbg("COACH", "Coach reply 503 setup — brain key missing");
+        return null;
+      }
+      if (r.status !== 200 || !r.data || !r.data.ok) {
+        coachReplyInFlight = false; thinking = false;
+        var msg = (r.data && r.data.error) || ("The coach brain didn't answer (HTTP " + r.status + ").");
+        addBubble("sys", msg);
+        dbg("COACH", "Coach reply failed: " + msg);
+        return null;
+      }
+      if (r.data.tool_call) {
+        toolRounds++;
+        if (toolRounds > 1) {
+          coachReplyInFlight = false; thinking = false;
+          addBubble("sys", "The coach asked for a second tool in one turn — I stopped there. Try asking again.");
+          dbg("COACH", "Tool loop cut off after one round");
+          return null;
+        }
+        var tc = r.data.tool_call;
+        dbg("TOOL", tc.name + " called by the coach brain");
+        return handleCoachTool(tc.name, tc.args || {}).then(function(result){
+          return runOnce({
+            transcript: "",
+            energy: payload.energy,
+            history: coachHistory(),
+            hyperHear: hyperHear,
+            tool_result: typeof result === "string" ? result : JSON.stringify(result)
+          });
+        }).then(function(r2){
+          if (!r2) return null;
+          if (r2.status !== 200 || !r2.data || !r2.data.ok || !r2.data.reply) {
+            coachReplyInFlight = false; thinking = false;
+            addBubble("sys", "The tool ran, but the coach didn't answer after it. Try asking again.");
+            dbg("COACH", "Follow-up reply missing after tool result");
+            return null;
+          }
+          return { reply: r2.data.reply, speech: r2.data.speech || speechParamsFor(payload.energy) };
+        });
+      }
+      return { reply: r.data.reply, speech: r.data.speech || speechParamsFor(payload.energy) };
+    }).then(function(out){
+      coachReplyInFlight = false; thinking = false;
+      if (!out || !out.reply) return;
+      lastSpeechParams = out.speech;
+      botTranscript(out.reply);
+      currentBotBubble = null;
+      speakReply(out.reply, out.speech, false);
+    }).catch(function(e){
+      coachReplyInFlight = false; thinking = false;
+      addBubble("sys", "Couldn't reach the coach brain. Try again.");
+      dbg("COACH", "Coach reply error: " + (e && e.message ? e.message : e));
     });
   }
+  function sendGreeting(){
+    thinking = true; thinkingSince = Date.now(); firstAudioPending = true;
+    sendCoachTurn("[session start]", { volume: "normal", pace: "normal", mood: "neutral" }, { silent: true });
+  }
+  function speakReply(text, speech, isReflective){
+    if (!text) return;
+    if (!window.speechSynthesis) {
+      dbg("SPEECH", "speechSynthesis not supported — reply shown as text only");
+      return;
+    }
+    if (isSilenced() && !isReflective) {
+      dbg("SPEECH", "Silenced — reply shown as a bubble, not spoken");
+      return;
+    }
+    try { speechSynthesis.cancel(); } catch(e) {}
+    var u = new SpeechSynthesisUtterance(text);
+    var v = currentVoice();
+    if (v) u.voice = v;
+    var sp = speech || { rate: 1, pitch: 1, volume: 1 };
+    u.rate = sp.rate || 1; u.pitch = sp.pitch || 1; u.volume = sp.volume != null ? sp.volume : 1;
+    u.onstart = function(){
+      botSpeaking = true;
+      if (firstAudioPending) {
+        firstAudioPending = false;
+        firstAudioAt = Date.now();
+        lastFirstAudioMs = lastUserSpeechEndAt ? firstAudioAt - lastUserSpeechEndAt : null;
+        dbg("AUDIO", "First reply audio started; time from end of your speech to first audio = " + (lastFirstAudioMs != null ? lastFirstAudioMs + "ms" : "n/a (typed or greeting)"));
+      }
+      setMediaSession(true);
+    };
+    u.onend = function(){ botSpeaking = false; setAvatarGlow(0); setMediaSession(false); };
+    u.onerror = function(ev){
+      botSpeaking = false; setAvatarGlow(0); setMediaSession(false);
+      dbg("SPEECH", "Speech failed: " + (ev && ev.error ? ev.error : "unknown") + " — reply still shown as text");
+    };
+    try {
+      speechSynthesis.speak(u);
+      dbg("SPEECH", "Speaking reply (" + text.length + " chars, voice=" + (v ? v.name : "default") + ", rate=" + u.rate + " pitch=" + u.pitch + " volume=" + u.volume + ")");
+    } catch(e) {
+      dbg("SPEECH", "speak() failed: " + (e && e.message ? e.message : e));
+    }
+  }
+  function speakCoachLine(text, speech){
+    // Timer and reminder announcements: bubble + voice, no server turn.
+    botTranscript(text);
+    currentBotBubble = null;
+    speakReply(text, speech || { rate: 1, pitch: 1, volume: 1 }, false);
+  }
+  function primeSpeech(){
+    // iOS Safari only unlocks speechSynthesis after a user gesture: speak
+    // a silent space inside the mic tap so later replies are allowed.
+    if (!window.speechSynthesis) return;
+    try {
+      var u = new SpeechSynthesisUtterance(" ");
+      u.volume = 0;
+      speechSynthesis.speak(u);
+      dbg("SPEECH", "speechSynthesis primed inside the tap gesture");
+    } catch(e) {}
+  }
 
-  // ---------- WebSocket to Gemini Live ----------
-  function connectWebSocket(token, reason){
-    return new Promise(function(resolve, reject){
-      var url = WS_BASE + "?access_token=" + encodeURIComponent(token);
-      dbg("WS", "Opening WebSocket to Gemini Live (" + reason + "): " + WS_BASE + "?access_token=<ephemeral token, not logged>");
-      var socket;
-      try { socket = new WebSocket(url); }
-      catch(e) { reject(e); return; }
-      socket.binaryType = "arraybuffer";
-      // The newest connection attempt. A close from any older socket is
-      // stale and must be ignored — the old code compared against `ws`,
-      // which still points at the previous dead socket during a reconnect,
-      // so a genuine 1008 on the live attempt got swallowed and the
-      // promise hung until the 15s timeout, spawning a second socket.
-      latestSocket = socket;
-      var settled = false;
-      var setupTimeout = setTimeout(function(){
-        if (!settled) { settled = true; reject(new Error("Timed out waiting for Gemini setup to complete")); }
-      }, 15000);
-
-      socket.onopen = function(){
-        connectionStartedAt = Date.now();
-        var sysText = SYSTEM_INSTRUCTION + (hyperHear ? " Hyper Hear is on: listen for very quiet speech and whispers, and ignore background music and songs — only answer the user's own voice, never lyrics or TV audio. If the user whispers, whisper back in a soft, low voice, same short replies." : "");
-        var setup = {
-          setup: {
-            model: "models/" + MODEL,
-            generationConfig: {
-              responseModalities: ["AUDIO"],
-              speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICE_NAME } } }
-            },
-            systemInstruction: { parts: [{ text: sysText }] },
-            realtimeInputConfig: { automaticActivityDetection: { disabled: false, startOfSpeechSensitivity: hyperHear ? "START_SENSITIVITY_HIGH" : "START_SENSITIVITY_UNSPECIFIED", endOfSpeechSensitivity: hyperHear ? "END_SENSITIVITY_HIGH" : "END_SENSITIVITY_LOW", silenceDurationMs: 800 } },
-            tools: [{ functionDeclarations: [{ name: "change_voice", description: "Switch to a different speaking voice. The page stops this session and restarts it with the new voice, then the new voice greets the user. You may also pass random to let the page pick any other voice, or next to move to the next voice in the picker order.", parameters: { type: "OBJECT", properties: { voiceName: { type: "STRING", description: "One of: Zephyr, Puck, Charon, Kore, Fenrir, Leda, Orus, Aoede, Callirrhoe, Autonoe, Enceladus, Iapetus, Umbriel, Algieba, Despina, Erinome, Algenib, Rasalgethi, Laomedeia, Achernar, Alnilam, Schedar, Gacrux, Pulcherrima, Achird, Zubenelgenubi, Vindemiatrix, Sadachbia, Sadaltager, Sulafat — or random to let the page choose, or next to move to the next voice in that order" } }, required: ["voiceName"] } }, { name: "save_note", description: "Save a coaching note the user asks you to remember. It is stored in Mews2 and survives the session.", parameters: { type: "OBJECT", properties: { text: { type: "STRING", description: "The note text, in the user's own words" }, topic: { type: "STRING", description: "Short topic label, e.g. goals, sleep, work" } }, required: ["text"] } }, { name: "get_notes", description: "Look up saved coaching notes, most recent first.", parameters: { type: "OBJECT", properties: { topic: { type: "STRING", description: "Only notes about this topic" }, limit: { type: "NUMBER", description: "How many notes to return, default 5" } }, required: [] } }, { name: "set_reminder", description: "Set a reminder that speaks out loud while the coach is live. Give minutes from now, or a clock time HH:MM in America/Denver.", parameters: { type: "OBJECT", properties: { text: { type: "STRING", description: "What to remind the user about" }, minutes: { type: "NUMBER", description: "Minutes from now" }, time: { type: "STRING", description: "Clock time HH:MM in America/Denver, e.g. 14:30" } }, required: ["text"] } }, { name: "start_timer", description: "Start a countdown timer on the page. When it fires the coach says so.", parameters: { type: "OBJECT", properties: { minutes: { type: "NUMBER", description: "Minutes to count down" }, label: { type: "STRING", description: "What the timer is for" } }, required: ["minutes"] } }, { name: "get_time", description: "The current date and time in America/Denver.", parameters: { type: "OBJECT", properties: {} } }, { name: "silence_mode", description: "Go quiet for a while. Reply playback stops and the coach stays silent until the user speaks again.", parameters: { type: "OBJECT", properties: { minutes: { type: "NUMBER", description: "Minutes to stay silent, default 5" } }, required: [] } }] }, { googleSearch: {} }],
-            inputAudioTranscription: {},
-            outputAudioTranscription: {},
-            sessionResumption: sessionHandle ? { handle: sessionHandle } : {}
-          }
-        };
-        dbg("WS", "WebSocket open — sending setup: model=models/" + MODEL +
-          " speechConfig.voiceName=" + VOICE_NAME +
-          " responseModalities=[AUDIO] systemInstruction=" + JSON.stringify(SYSTEM_INSTRUCTION) +
-          " sessionResumption=" + (sessionHandle ? "handle present (resuming)" : "new session"));
-        wsLog.push("[" + new Date().toISOString() + "] open (" + reason + "), setup sent, resumption=" + (sessionHandle ? "yes" : "no"));
-        try { socket.send(JSON.stringify(setup)); }
-        catch(e) { if (!settled) { settled = true; clearTimeout(setupTimeout); reject(e); } }
-      };
-      socket.onmessage = function(ev){
-        var text;
-        if (typeof ev.data === "string") text = ev.data;
-        else {
-          try { text = new TextDecoder().decode(new Uint8Array(ev.data)); }
-          catch(e) { dbg("WS", "Could not decode binary message"); return; }
-        }
-        var msg;
-        try { msg = JSON.parse(text); }
-        catch(e) { dbg("WS", "Non-JSON message ignored (" + text.length + " chars)"); return; }
-        handleServerMessage(msg, socket, function(){
-          if (!settled) { settled = true; clearTimeout(setupTimeout); resolve(socket); }
-        });
-      };
-      socket.onerror = function(){
-        dbg("WS", "WebSocket error event (readyState=" + socket.readyState + ")");
-        wsLog.push("[" + new Date().toISOString() + "] error event");
-        if (!settled) { settled = true; clearTimeout(setupTimeout); reject(new Error("WebSocket connection to Gemini failed")); }
-      };
-      socket.onclose = function(ev){
-        dbg("WS", "WebSocket closed code=" + ev.code + " reason=" + JSON.stringify(ev.reason || "") + " wasClean=" + ev.wasClean);
-        wsLog.push("[" + new Date().toISOString() + "] close code=" + ev.code + " reason=" + JSON.stringify(ev.reason || ""));
-        if (!settled) {
-          // A close from a superseded socket must not fail anything.
-          // Only the newest attempt's close counts.
-          if (socket !== latestSocket) { dbg("WS", "Stale socket closed after a newer one took over — ignoring"); return; }
-          // 1008 "already connected" means the server still holds the old
-          // connection for this resumption handle. Drop the handle so the
-          // next attempt starts a fresh session instead of 1008ing again.
-          if (ev.code === 1008) { sessionHandle = null; dbg("WS", "1008 — dropped the resumption handle, next attempt starts fresh"); }
-          settled = true; clearTimeout(setupTimeout);
-          reject(new Error("Gemini closed the connection (code " + ev.code + (ev.reason ? ": " + ev.reason : "") + ")"));
-          return;
-        }
-        if (socket === ws && socket === latestSocket && running && !reconnecting) {
-          live = false; wsSetupDone = false;
-          scheduleReconnect("connection closed unexpectedly (code " + ev.code + ")");
-        }
-      };
-    });
+  // The coach's tools, executed by this page when the coach brain asks
+  // (the brain returns a tool_call in its reply JSON; this handler's
+  // return value goes back to the brain as the tool result, and the brain
+  // then gives its short spoken reply). Returns the result string the
+  // coach speaks from. change_voice runs here too: it picks a device
+  // voice. There is no web_search tool on this page.
+  function handleCoachTool(name, args){
+    args = args || {};
+    dbg("TOOL", name + " called");
+    if (name === "change_voice") {
+      var req = typeof args.voice === "string" ? args.voice : (typeof args.name === "string" ? args.name : "");
+      var picked = pickVoiceByRequest(req);
+      if (!picked) return Promise.resolve("I could not find that voice on this device — ask which one you want from the voice list.");
+      selectVoice(picked);
+      return Promise.resolve("Voice changed to " + picked + ". I will speak in the new voice from now on.");
+    }
+    if (name === "save_note") {
+      var text = typeof args.text === "string" ? args.text.trim() : "";
+      if (!text) return Promise.resolve("No note text given — ask the user what to write down.");
+      return coachSaveNote(text, args.topic || "").then(function(r){
+        addBubble("sys", "Saved a note" + (r.stored === "device" ? " (on this device)" : ""));
+        return r.result;
+      });
+    }
+    if (name === "get_notes") {
+      return coachGetNotes(args.topic || "", args.limit || 5).then(function(r){ return r.result; });
+    }
+    if (name === "set_reminder") {
+      var rtext = typeof args.text === "string" ? args.text.trim() : "";
+      if (!rtext) return Promise.resolve("No reminder text given — ask the user what to remind them about.");
+      var mins = typeof args.minutes === "number" ? args.minutes : 0;
+      var tm = typeof args.time === "string" ? args.time.trim() : "";
+      if (!mins && !tm) return Promise.resolve("I need a time — ask when, like in 20 minutes or at 2:30.");
+      return coachSetReminder(rtext, mins, tm).then(function(r){
+        addBubble("sys", "Reminder set" + (r.stored === "device" ? " (on this device)" : ""));
+        return r.result;
+      });
+    }
+    if (name === "start_timer") {
+      var m = typeof args.minutes === "number" ? args.minutes : 0;
+      if (!m || m <= 0) return Promise.resolve("How long should the timer run?");
+      if (m > 240) m = 240;
+      var label = typeof args.label === "string" ? args.label.trim() : "";
+      startPageTimer(m, label);
+      addBubble("sys", "Timer set for " + m + " minute" + (m === 1 ? "" : "s") + (label ? " (" + label + ")" : ""));
+      return Promise.resolve("Timer set for " + m + " minutes" + (label ? " for " + label : "") + ". I will say so when it goes off.");
+    }
+    if (name === "get_time") {
+      var now = new Date().toLocaleString("en-US", { timeZone: "America/Denver", weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
+      return Promise.resolve("It is " + now + " in Denver.");
+    }
+    if (name === "silence_mode") {
+      var sm = typeof args.minutes === "number" && args.minutes > 0 ? Math.min(args.minutes, 120) : 5;
+      silencedUntil = Date.now() + sm * 60000;
+      muteBotAudio();
+      addBubble("sys", "Silent for " + sm + " minutes — speak any time to break the silence.");
+      return Promise.resolve("Silent now for " + sm + " minutes. I will not speak or play replies until the user speaks again.");
+    }
+    return Promise.resolve("Unknown tool.");
   }
 
   // ---------- Coach tools: notes, reminders, timers, time, silence ----------
@@ -1156,8 +1479,8 @@
       activeTimer = null;
       addBubble("sys", what + " — time's up.");
       playBeep();
-      if (live && ws && wsSetupDone && !isSilenced()) {
-        sendTextTurn("Your timer for " + what + " just went off. Tell the user in one short sentence.");
+      if (live && !isSilenced()) {
+        speakCoachLine("Your timer for " + what + " just went off.");
       }
     }, Math.max(1, Math.round(minutes)) * 60000);
   }
@@ -1172,9 +1495,9 @@
         spokenReminders[rem.id] = true;
         coachMarkDone(rem.id);
         addBubble("sys", "Reminder: " + rem.text);
-        if (speak && !firstSpoken && live && ws && wsSetupDone && !isSilenced()) {
+        if (speak && !firstSpoken && live && !isSilenced()) {
           firstSpoken = true;
-          sendTextTurn("Reminder for the user: " + rem.text + ". Tell them in one short sentence.");
+          speakCoachLine("Reminder: " + rem.text);
         }
       });
     });
@@ -1185,237 +1508,31 @@
   }
   function stopReminderChecker(){ if (reminderInt) { clearInterval(reminderInt); reminderInt = null; } }
 
-  function handleCoachTool(call, socket){
-    var args = call.args || {};
-    function reply(result){
-      try { socket.send(JSON.stringify({ toolResponse: { functionResponses: [{ id: call.id, name: call.name, response: { result: result } }] } })); } catch(e) {}
-    }
-    var name = call.name;
-    dbg("TOOL", name + " called");
-    if (name === "save_note") {
-      var text = typeof args.text === "string" ? args.text.trim() : "";
-      if (!text) { reply("No note text given — ask the user what to write down."); return; }
-      coachSaveNote(text, args.topic || "").then(function(r){
-        addBubble("sys", "Saved a note" + (r.stored === "device" ? " (on this device)" : ""));
-        reply(r.result);
-      });
-      return;
-    }
-    if (name === "get_notes") {
-      coachGetNotes(args.topic || "", args.limit || 5).then(function(r){ reply(r.result); });
-      return;
-    }
-    if (name === "set_reminder") {
-      var rtext = typeof args.text === "string" ? args.text.trim() : "";
-      if (!rtext) { reply("No reminder text given — ask the user what to remind them about."); return; }
-      var mins = typeof args.minutes === "number" ? args.minutes : 0;
-      var tm = typeof args.time === "string" ? args.time.trim() : "";
-      if (!mins && !tm) { reply("I need a time — ask when, like in 20 minutes or at 2:30."); return; }
-      coachSetReminder(rtext, mins, tm).then(function(r){
-        addBubble("sys", "Reminder set" + (r.stored === "device" ? " (on this device)" : ""));
-        reply(r.result);
-      });
-      return;
-    }
-    if (name === "start_timer") {
-      var m = typeof args.minutes === "number" ? args.minutes : 0;
-      if (!m || m <= 0) { reply("How long should the timer run?"); return; }
-      if (m > 240) m = 240;
-      var label = typeof args.label === "string" ? args.label.trim() : "";
-      startPageTimer(m, label);
-      addBubble("sys", "Timer set for " + m + " minute" + (m === 1 ? "" : "s") + (label ? " (" + label + ")" : ""));
-      reply("Timer set for " + m + " minutes" + (label ? " for " + label : "") + ". I will say so when it goes off.");
-      return;
-    }
-    if (name === "get_time") {
-      var now = new Date().toLocaleString("en-US", { timeZone: "America/Denver", weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
-      reply("It is " + now + " in Denver.");
-      return;
-    }
-    if (name === "silence_mode") {
-      var sm = typeof args.minutes === "number" && args.minutes > 0 ? Math.min(args.minutes, 120) : 5;
-      silencedUntil = Date.now() + sm * 60000;
-      flushPlayback("silence mode");
-      addBubble("sys", "Silent for " + sm + " minutes — speak any time to break the silence.");
-      reply("Silent now for " + sm + " minutes. I will not speak or play replies until the user speaks again.");
-      return;
-    }
-    reply("Unknown tool.");
-  }
+  // (handleCoachTool lives in the hybrid engine block above: the coach
+  // brain returns a tool_call in its reply JSON, the page runs it, and
+  // the result goes back to the brain for the spoken reply.)
 
-  // Last voice switch the page acted on — the model sometimes fires the
-  // change_voice tool twice for the same voice ~400ms apart.
-  var lastVoiceSwitch = { name: "", at: 0 };
-  function handleServerMessage(msg, socket, onSetupComplete){
-    if (msg.setupComplete) {
-      dbg("WS", "setupComplete received — session live, model=" + MODEL + " voice=" + VOICE_NAME);
-      wsLog.push("[" + new Date().toISOString() + "] setupComplete");
-      if (socket === ws || !ws) { wsSetupDone = true; }
-      onSetupComplete();
-      return;
-    }
-    if (msg.sessionResumptionUpdate) {
-      var upd = msg.sessionResumptionUpdate;
-      if (upd.newHandle) {
-        sessionHandle = upd.newHandle;
-        dbg("WS", "sessionResumptionUpdate: new handle stored (length " + sessionHandle.length + ", value not logged) resumable=" + upd.resumable);
-      }
-      return;
-    }
-    if (msg.goAway) {
-      dbg("WS", "goAway received, timeLeft=" + JSON.stringify(msg.goAway.timeLeft || "") + " — reconnecting before the connection limit");
-      wsLog.push("[" + new Date().toISOString() + "] goAway timeLeft=" + JSON.stringify(msg.goAway.timeLeft || ""));
-      if (running && socket === ws) scheduleReconnect("server goAway");
-      return;
-    }
-    if (msg.toolCall) {
-      var calls = msg.toolCall.functionCalls || [];
-      calls.forEach(function(call){
-        if (call.name !== "change_voice") {
-          handleCoachTool(call, socket);
-          return;
-        }
-        var rawName = call.args && typeof call.args.voiceName === "string" ? call.args.voiceName : "";
-        // "random" and "next" are page-resolved: the user may ask the coach
-        // to pick a voice itself or to cycle through them one by one, and
-        // the model must never refuse that by saying it cannot choose.
-        var low = rawName.replace(/^\s+|\s+$/g, "").toLowerCase();
-        if (low === "random") {
-          var pool = [];
-          for (var ri = 0; ri < VOICES.length; ri++) if (VOICES[ri][0] !== VOICE_NAME) pool.push(VOICES[ri][0]);
-          rawName = pool[Math.floor(Math.random() * pool.length)];
-        } else if (low === "next") {
-          var cur = -1;
-          for (var ni = 0; ni < VOICES.length; ni++) if (VOICES[ni][0] === VOICE_NAME) cur = ni;
-          rawName = VOICES[(cur + 1) % VOICES.length][0];
-        }
-        var wanted = normalizeVoiceName(rawName);
-        var ok = !!wanted;
-        // Same voice as the one already speaking: nothing to switch to.
-        // The model sometimes calls this twice for the same voice in a row;
-        // restarting twice opens two sockets on one resumption handle and
-        // Gemini kills one with 1008, which used to kill the whole session.
-        // So: already on that voice, or the same switch less than 10s ago —
-        // answer the tool call, but do not restart.
-        var nowMs = Date.now();
-        var alreadyOn = ok && wanted === VOICE_NAME;
-        var dupSwitch = ok && lastVoiceSwitch.name === wanted && nowMs - lastVoiceSwitch.at < 10000;
-        dbg("VOICE", "Voice change requested by the model: " + wanted + (ok ? (alreadyOn ? " — already on it, no restart" : dupSwitch ? " — duplicate switch, no restart" : " — switching") : " — unknown voice"));
-        try { socket.send(JSON.stringify({ toolResponse: { functionResponses: [{ id: call.id, name: call.name, response: { result: ok ? (alreadyOn ? ("Already using " + wanted + ".") : dupSwitch ? ("Already switching to " + wanted + ".") : ("Switching to " + wanted + " now.")) : "I don't know that voice. Ask the user which of the 30 voices they want." } }] } })); } catch(e) {}
-        if (ok && !alreadyOn && !dupSwitch) {
-          lastVoiceSwitch = { name: wanted, at: nowMs };
-          setTimeout(function(){
-            if (!running) return;
-            // selectVoice restarts the session itself when live; set the
-            // greeting first so the new session picks it up as its first turn.
-            pendingText = "You just switched to the voice " + wanted + ". Greet the user in one short sentence as this voice.";
-            selectVoice(wanted);
-          }, 500);
-        }
-      });
-      return;
-    }
-    var sc = msg.serverContent;
-    if (sc) {
-      if (sc.inputTranscription && sc.inputTranscription.text) userTranscript(sc.inputTranscription.text);
-      if (sc.outputTranscription && sc.outputTranscription.text) botTranscript(sc.outputTranscription.text);
-      if (sc.interrupted) {
-        dbg("WS", "serverContent.interrupted — you barged in; flushing queued reply audio");
-        flushPlayback("interrupted by your voice");
-        thinking = false;
-        if (currentBotBubble) currentBotBubble = null;
-      }
-      var parts = sc.modelTurn && sc.modelTurn.parts ? sc.modelTurn.parts : [];
-      parts.forEach(function(part){
-        if (part.inlineData && part.inlineData.data) queuePlayback(part.inlineData.data);
-        else if (part.text) dbg("WS", "Model text part received (" + part.text.length + " chars) — transcript bubble comes from outputTranscription");
-      });
-      if (sc.turnComplete) {
-        dbg("WS", "turnComplete — reply finished streaming (playback may still be sounding from the queue)");
-        if (currentBotBubble) currentBotBubble = null;
-        if (currentUserBubble) currentUserBubble = null;
-        thinking = false;
-      }
-      return;
-    }
-    if (msg.usageMetadata) {
-      dbg("WS", "usageMetadata: " + JSON.stringify(msg.usageMetadata).slice(0, 300));
-      return;
-    }
-    dbg("WS", "Other server message keys=" + Object.keys(msg).join(","));
-  }
-
-  // ---------- Reconnect before the limits ----------
-  function armReconnectTimer(){
-    if (reconnectTimer) clearTimeout(reconnectTimer);
-    reconnectTimer = setTimeout(function(){
-      if (running && live) scheduleReconnect("proactive reconnect at 9 minutes, before the 10-minute connection / 15-minute session limits");
-    }, RECONNECT_AFTER_MS);
-    dbg("WS", "Reconnect timer armed for " + Math.round(RECONNECT_AFTER_MS / 1000) + "s (before 10-min connection / 15-min session limits)");
-  }
-  function scheduleReconnect(reason){
-    if (!running || reconnecting) return;
-    reconnecting = true;
-    reconnectAttempts++;
-    setState("reconnecting", "Reconnecting…", "Keeping the conversation going — " + reason + ".");
-    dbg("WS", "Reconnect attempt " + reconnectAttempts + ": " + reason + "; resumption handle " + (sessionHandle ? "present" : "absent (new session)"));
-    var oldWs = ws;
-    fetchToken("reconnect").then(function(token){
-      return connectWebSocket(token, "reconnect");
-    }).then(function(newSocket){
-      ws = newSocket;
-      wsSetupDone = true;
-      live = true;
-      reconnecting = false;
-      reconnectAttempts = 0;
-      if (oldWs && oldWs !== newSocket) { try { oldWs.close(1000, "reconnected"); } catch(e) {} }
-      sessionEpochAt = Date.now();
-      armReconnectTimer();
-      addBubble("sys", sessionHandle ? "Reconnected — conversation continued." : "Reconnected — new session.");
-      setState(isPlaying() ? "speaking" : "listening", "Listening — go ahead", "Reconnected. Keep talking; you can interrupt any time.");
-      dbg("WS", "Reconnect complete; session state=live, handle " + (sessionHandle ? "present" : "absent"));
-    }).catch(function(err){
-      reconnecting = false;
-      dbg("WS", "Reconnect failed: " + (err && err.message ? err.message : err));
-      if (running && reconnectAttempts < 8) {
-        // After a 1008 the server may still hold the old connection, so
-        // wait at least 3s before the fresh-session retry.
-        var waitMs = Math.min(2000 * Math.pow(2, reconnectAttempts - 1), 15000);
-        if (err && /1008/.test(err.message || "")) waitMs = Math.max(waitMs, 3000);
-        setState("reconnecting", "Reconnecting…", "Connection dropped — retry " + reconnectAttempts + " of 8 in " + Math.round(waitMs / 1000) + "s. Your voice and conversation are kept.");
-        // Track the retry timer and stamp its epoch: stopSession and a
-        // fresh start both bump the epoch, so an orphaned retry from a
-        // dead reconnect loop can never open a second socket mid-session.
-        var myEpoch = reconnectEpoch;
-        if (reconnectRetryTimer) clearTimeout(reconnectRetryTimer);
-        reconnectRetryTimer = setTimeout(function(){
-          reconnectRetryTimer = null;
-          if (myEpoch !== reconnectEpoch) { dbg("WS", "Reconnect retry skipped — superseded by a stop or a fresh start"); return; }
-          scheduleReconnect("retry after failure");
-        }, waitMs);
-      } else if (running) {
-        live = false;
-        setState("error", "Connection lost", "Tried 8 times — tap the mic to start again, or bring the page back to the front and it will retry.");
-        showError("Connection lost", "The Gemini session dropped and 8 reconnect tries didn't work. Tap the mic to start a fresh conversation. Copy Debug Log has the details.");
-      }
-    });
-  }
-  // If the connection drops while the tab is hidden or offline, retry
-  // the moment it comes back instead of waiting for a tap.
-  window.addEventListener("online", function(){ if (running && !live && !reconnecting) { reconnectAttempts = 0; scheduleReconnect("back online"); } });
-  document.addEventListener("visibilitychange", function(){ if (!document.hidden && running && !live && !reconnecting) { reconnectAttempts = 0; scheduleReconnect("tab visible again"); } });
+  // ---------- Recognition keeps listening while the session runs ----------
+  // There is no server session to reconnect — the coach brain is a
+  // stateless POST, so a dropped recognition is just a restart (the
+  // recognition onend handler already restarts while the session runs).
+  // If the tab comes back or the network returns, restart recognition
+  // instead of waiting for a tap.
+  window.addEventListener("online", function(){ if (running && !recognitionWanted) { recognitionRestarts = 0; startRecognition(); } });
+  document.addEventListener("visibilitychange", function(){
+    if (!document.hidden && running && !recognitionWanted) { recognitionRestarts = 0; startRecognition(); }
+  });
 
   // ---------- State ticker: states match real audio ----------
   function startStateTicker(){
     stopStateTicker();
     stateInt = setInterval(function(){
       if (!running) return;
-      if (reconnecting) return;
       if (!live) return;
       if (isPlaying()) {
         if (state !== "speaking") setState("speaking", "Speaking — interrupt any time", "Just start talking and it will stop and listen.");
       } else if (thinking && Date.now() - thinkingSince < 20000) {
-        if (state !== "thinking") setState("thinking", "Thinking…", "Gemini heard you and is answering.");
+        if (state !== "thinking") setState("thinking", "Thinking…", "The coach heard you and is answering.");
       } else {
         thinking = false;
         if (state !== "listening") {
@@ -1423,65 +1540,61 @@
           setState("listening", "Listening — go ahead", "Speak naturally. Pause when you're done and it answers.");
         }
       }
-      if (sessionEpochAt && Date.now() - sessionEpochAt > SESSION_SOFT_LIMIT_MS && !reconnecting) {
-        // The 9-minute reconnect cycle normally covers this; this is the backstop.
-        sessionEpochAt = Date.now();
-        scheduleReconnect("14-minute session backstop, before the 15-minute audio-session limit");
-      }
     }, 120);
   }
   function stopStateTicker(){ if (stateInt) { clearInterval(stateInt); stateInt = null; } }
 
   // ---------- Start / stop ----------
-  var starting = false, sessionEpoch = 0;
-  function startSession(reason){
+  var starting = false;
+  function startSession(reason, opts){
+    opts = opts || {};
+    var withMic = opts.mic !== false;
     if (starting) { dbg("SESSION", "startSession (" + reason + ") skipped — a start is already in flight"); return; }
     starting = true;
-    reconnectEpoch++;
     var myEpoch = ++sessionEpoch;
     hideBanners();
     running = true;
-    reconnectAttempts = 0;
-    // Fresh conversation: have the coach introduce itself as a life coach
-    // first, so it advertises what it is instead of waiting silently.
-    if (!pendingText && conversation.length === 0) pendingText = "Introduce yourself briefly as a professional life coach and ask what the client would like to focus on today.";
-    setState("connecting", "Connecting…", "Opening the mic and getting a session token.");
-    dbg("SESSION", "startSession (" + reason + ") model=" + MODEL + " voice=" + VOICE_NAME);
+    setState("connecting", "Connecting…", "Checking the coach brain and opening the mic.");
+    dbg("SESSION", "startSession (" + reason + ") mic=" + withMic + " hyperHear=" + hyperHear);
 
-    var micPromise = navigator.mediaDevices && navigator.mediaDevices.getUserMedia
-      ? navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: !hyperHear, autoGainControl: true, channelCount: 1 }
-        })
-      : Promise.reject(new Error("getUserMedia is not available in this browser"));
-    micPromise.then(function(stream){ pendingMicStream = stream; }, function(){});
-    dbg("MIC", "getUserMedia requested with echoCancellation=true noiseSuppression=" + (!hyperHear) + " autoGainControl=true (Hyper Hear " + (hyperHear ? "on — whispers kept" : "off") + "; full-duplex: the mic stays live while Gemini speaks, so you can interrupt)");
-    var tokenPromise = fetchToken("start");
-
-    Promise.all([micPromise, tokenPromise]).then(function(results){
-      var stream = results[0], token = results[1];
-      if (!running) { stream.getTracks().forEach(function(t){ t.stop(); }); return null; }
-      startCapture(stream);
-      return connectWebSocket(token, "start");
-    }).then(function(socket){
-      if (!socket) { starting = false; return; }
-      if (myEpoch !== sessionEpoch) { starting = false; dbg("SESSION", "Stale start resolved after a newer start — closing its socket, keeping the new session"); try { socket.close(); } catch(e) {} return; }
-      if (!running) { starting = false; try { socket.close(); } catch(e) {} return; }
-      ws = socket;
-      wsSetupDone = true;
+    // 1) Probe the coach brain so the page never pretends it works.
+    fetch(COACH_REPLY_URL, { method: "GET" }).then(function(res){ return res.json(); }).then(function(data){
+      brainConfigured = !!(data && data.configured);
+      if (!brainConfigured) {
+        starting = false;
+        running = false;
+        showSetupBanner("coach brain key missing");
+        setState("error", "Coach brain not set up", "The free coach brain needs its key on the server first. Typed messages can't be answered until then.");
+        dbg("SESSION", "Coach brain not configured — start blocked with the setup banner");
+        return null;
+      }
+      // 2) Mic (unless typed-only) + recognition.
+      if (withMic && recognitionSupported) {
+        return startMic().then(function(){ startRecognition(); return true; });
+      }
+      if (withMic && !recognitionSupported) {
+        dbg("SESSION", "Speech recognition not supported in this browser — typed-only session");
+        addBubble("sys", "Voice input isn't supported in this browser — type below instead, and the coach will still answer out loud.");
+      }
+      return true;
+    }).then(function(ok){
+      if (!ok) { starting = false; return; }
+      if (myEpoch !== sessionEpoch) { starting = false; dbg("SESSION", "Stale start resolved after a newer start"); return; }
+      if (!running) { starting = false; return; }
       live = true;
       sessionStartedAt = Date.now() - restoredElapsedMs;
-      sessionEpochAt = Date.now();
       restoredElapsedMs = 0;
       startTimer();
       startStateTicker();
-      armReconnectTimer();
       startReminderChecker();
       setState("listening", "Listening — go ahead", "Speak naturally. Pause when you're done and it answers.");
-      dbg("SESSION", "Live. Session state=listening, connection age 0s, first-audio latency will be logged per turn.");
+      dbg("SESSION", "Live. Hybrid session: recognition + energy in the browser, brain via /api/coach-reply, voice via speechSynthesis.");
       var hadPending = !!pendingText;
       if (pendingText) {
         var text = pendingText; pendingText = null;
         sendTextTurn(text);
+      } else {
+        sendGreeting();
       }
       // Due reminders: speak the first one if nothing else is greeting,
       // otherwise just list them — the 15s checker speaks them next tick.
@@ -1490,21 +1603,12 @@
     }).catch(function(err){
       starting = false;
       if (myEpoch !== sessionEpoch) { dbg("SESSION", "Stale start failed after a newer start — ignoring: " + (err && err.message ? err.message : err)); return; }
-      // A stale start failing after a newer session went live must not
-      // kill the live session (the 1008 double-socket kill).
-      if (live && ws) { dbg("SESSION", "Stale start failed after a session went live — ignoring: " + (err && err.message ? err.message : err)); return; }
+      if (live) { dbg("SESSION", "Stale start failed after a session went live — ignoring: " + (err && err.message ? err.message : err)); return; }
       dbg("SESSION", "Start failed: " + (err && err.name ? err.name + " " : "") + (err && err.message ? err.message : err));
       var wasRunning = running;
-      if (pendingMicStream && pendingMicStream !== micStream) {
-        pendingMicStream.getTracks().forEach(function(t){ try { t.stop(); } catch(e) {} });
-        pendingMicStream = null;
-      }
       stopSession("start failed", true);
       if (!wasRunning) return;
-      if (err && err.notConfigured) {
-        showSetupBanner(err.status ? "HTTP " + err.status : "endpoint unreachable");
-        setState("error", "Server setup needed", "Set GEMINI_API_KEY on the server, then tap the mic again.");
-      } else if (err && (err.name === "NotAllowedError" || err.name === "SecurityError")) {
+      if (err && (err.name === "NotAllowedError" || err.name === "SecurityError")) {
         showError("Microphone blocked", "The browser didn't allow microphone access. Allow the mic for this page in the browser's site settings — and if this page is open inside another app's built-in browser, open it in Safari instead — then tap the mic again.");
         setState("error", "Microphone blocked", "Allow microphone access, then tap the mic again.");
       } else if (err && err.name === "NotFoundError") {
@@ -1521,19 +1625,19 @@
     dbg("SESSION", "stopSession (" + reason + ")");
     running = false;
     starting = false;
-    reconnectEpoch++;
-    if (reconnectRetryTimer) { clearTimeout(reconnectRetryTimer); reconnectRetryTimer = null; }
+    stopRecognition();
+    stopMic();
+    stopMicLevelMeter();
     live = false;
-    wsSetupDone = false;
-    reconnecting = false;
     thinking = false;
     userSpeaking = false;
-    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    botSpeaking = false;
+    reflectiveSilence = false;
+    coachReplyInFlight = false;
     stopReminderChecker();
     silencedUntil = 0;
-    if (ws) { try { ws.close(1000, "user stopped"); } catch(e) {} ws = null; }
-    stopCapture();
-    flushPlayback("session stopped");
+    unmuteBotAudio();
+    if (window.speechSynthesis) { try { speechSynthesis.cancel(); } catch(e) {} }
     stopStateTicker();
     stopTimer();
     if (sessionStartedAt) { restoredElapsedMs = Date.now() - sessionStartedAt; sessionStartedAt = 0; }
@@ -1546,15 +1650,7 @@
   function sendTextTurn(text){
     addBubble("user", text);
     currentUserBubble = null;
-    thinking = true; thinkingSince = Date.now(); firstAudioPending = true; lastUserSpeechEndAt = 0;
-    dbg("WS", "Sending typed turn (" + text.length + " chars) via clientContent");
-    try {
-      ws.send(JSON.stringify({
-        clientContent: { turns: [{ role: "user", parts: [{ text: text }] }], turnComplete: true }
-      }));
-    } catch(e) {
-      dbg("WS", "Sending typed turn failed: " + (e && e.message ? e.message : e));
-    }
+    sendCoachTurn(text, { volume: "normal", pace: "normal", mood: "neutral", typed: true }, {});
   }
 
   // ---------- Tap handling: audio unlock is synchronous, before any await ----------
@@ -1568,6 +1664,8 @@
     declareAudioSession("play-and-record", "mic tap — capture category before opening the microphone; replies stay media via Media Session");
     ensureAudioContextSync("mic tap");
     primeMediaElement();
+    primeSpeech();
+    loadSystemVoices();
     setMediaSession(false);
     startSession("mic orb tap");
   });
@@ -1579,13 +1677,14 @@
     if (!text) return;
     input.value = "";
     dbg("UI", "Typed message submitted (" + text.length + " chars), live=" + live);
-    if (live && ws && wsSetupDone) { silencedUntil = 0; sendTextTurn(text); return; }
+    if (live) { silencedUntil = 0; sendTextTurn(text); return; }
     if (!running) {
       declareAudioSession("play-and-record", "typed send — capture category before opening the microphone");
       ensureAudioContextSync("typed send");
       primeMediaElement();
+      primeSpeech();
       pendingText = text;
-      startSession("typed message");
+      startSession("typed message", { mic: false });
     } else {
       pendingText = text;
     }
@@ -1615,35 +1714,34 @@
   });
 
   // ---------- Copy Debug Log ----------
+  // ---------- Copy Debug Log ----------
   function buildDebugLog(){
     var lines = [];
     lines.push("=== LIVE VOICE CHAT — DEBUG LOG ===");
     lines.push("Copied: " + new Date().toISOString() + " (local: " + new Date().toLocaleString() + ")");
     lines.push("Page loaded: " + new Date(pageLoadedAt).toISOString() + " — session age " + Math.round((Date.now() - pageLoadedAt) / 1000) + "s");
     lines.push("");
-    lines.push("--- MODEL / SESSION ---");
-    lines.push("Model: " + MODEL + " (native speech-to-speech, one model hears audio and talks back)");
-    lines.push("Voice: speechConfig voiceName=" + VOICE_NAME + " (" + voiceDesc(VOICE_NAME) + ")");
-    lines.push("Hyper Hear: " + (hyperHear ? "on (high-sensitivity VAD, noise suppression off, whispers answered in a whisper, background songs ignored)" : "off"));
-    lines.push("System instruction: " + JSON.stringify(SYSTEM_INSTRUCTION));
+    lines.push("--- BACKEND / SESSION ---");
+    lines.push("Coach brain: POST /api/coach-reply (Nemotron 3.5 Lightning, NVIDIA free tier, key server-side only) — configured: " + (brainConfigured === null ? "(not probed yet — tap the mic)" : brainConfigured ? "yes" : "NO — NVIDIA_API_KEY missing on the server"));
+    lines.push("Voice: " + VOICE_NAME + " (" + voiceDesc(VOICE_NAME) + ")");
+    lines.push("Hyper Hear: " + (hyperHear ? "on (mic noise suppression off, whispers answered in a whisper; brain gets hyperHear=true)" : "off"));
+    lines.push("System instruction: server-side (api/coach-reply.ts) — Master Life Coach Prompt v2.0 distillation; boundary, redirect scripts, turn-taking and tone unchanged.");
     lines.push("State now: " + state + " | running=" + running + " live=" + live + " reconnecting=" + reconnecting);
     lines.push("Session started: " + (sessionStartedAt ? new Date(sessionStartedAt).toISOString() + " (" + fmtTimer(Date.now() - sessionStartedAt) + " ago)" : "(not live)"));
-    lines.push("Connection started: " + (connectionStartedAt ? new Date(connectionStartedAt).toISOString() + " (" + Math.round((Date.now() - connectionStartedAt) / 1000) + "s ago; proactive reconnect at 9 min, before the 10-min connection / 15-min session limits)" : "(none)"));
-    lines.push("Session-resumption handle: " + (sessionHandle ? "present (length " + sessionHandle.length + ", value not logged)" : "absent"));
+    lines.push("Last turn energy: " + (lastEnergy ? JSON.stringify(lastEnergy) : "(no spoken turn yet)") + " | last speech params: " + (lastSpeechParams ? JSON.stringify(lastSpeechParams) : "(none)"));
     lines.push("First-audio time (last turn, end of your speech -> first reply audio): " + (lastFirstAudioMs != null ? lastFirstAudioMs + "ms" : "(no spoken turn measured yet)"));
-    lines.push("Audio chunks: mic sent=" + audioChunksOut + " (" + bytesOut + " bytes 16 kHz PCM), reply received=" + audioChunksIn + " (" + bytesIn + " bytes 24 kHz PCM)");
-    lines.push("Playback queue: " + activeSources.length + " source(s), playing now=" + isPlaying());
+    lines.push("Coach voice: speechSynthesis, voice=" + (VOICE_NAME || "(browser default)") + ", speaking now=" + botSpeaking + ", muted=" + botMuted);
     lines.push("");
-    lines.push("--- TOKEN FETCH (POST " + TOKEN_ENDPOINT + ") ---");
-    lines.push("Master API key: never in this page. Server holds GEMINI_API_KEY and returns a short-lived ephemeral token.");
-    if (tokenFetchLog.length) tokenFetchLog.forEach(function(l){ lines.push("  " + l); });
-    else lines.push("  (no token fetch yet — tap the mic)");
+    lines.push("--- HYBRID LOOP (browser hearing + energy, server brain, device voice) ---");
+    lines.push("Speech recognition: " + (recognitionSupported ? "supported (" + (window.SpeechRecognition ? "SpeechRecognition" : "webkitSpeechRecognition") + "), continuous off (iOS-safe), restarts while running" : "NOT supported in this browser — typed input only"));
+    lines.push("Recognition restarts: " + recognitionRestarts + " | coach turns: " + coachTurnCount + " | reply in flight: " + coachReplyInFlight + " | reflective silence: " + reflectiveSilence);
+    if (recognitionErrors.length) recognitionErrors.forEach(function(l){ lines.push("  " + l); });
+    else lines.push("  (no recognition errors yet)");
     lines.push("");
-    lines.push("--- WEBSOCKET ---");
-    lines.push("Endpoint: " + WS_BASE + "?access_token=<ephemeral token, not logged>");
-    lines.push("WebSocket now: " + (ws ? "readyState=" + ws.readyState + " setupDone=" + wsSetupDone : "(none)"));
-    if (wsLog.length) wsLog.forEach(function(l){ lines.push("  " + l); });
-    else lines.push("  (no WebSocket yet)");
+    lines.push("--- SPEECH (BROWSER) ---");
+    lines.push("Recognition: Web Speech API in the browser (Apple dictation service on Safari, Google on Chrome) — audio goes to the browser vendor's service, no key, no bill.");
+    lines.push("Energy bands (mean dB over the utterance): whisper < -42, loud > -18, else normal. Pace: slow < 100 wpm, fast > 170 wpm. Mood is a keyword heuristic, not a diagnosis.");
+    lines.push("Speech params come from /api/coach-reply; the page falls back to the same mapping when the endpoint omits them.");
     lines.push("");
     lines.push("--- ENVIRONMENT ---");
     lines.push("User-Agent (raw): " + navigator.userAgent);
@@ -1652,10 +1750,10 @@
     lines.push("Viewport: " + window.innerWidth + "x" + window.innerHeight + " | devicePixelRatio=" + window.devicePixelRatio);
     lines.push("getUserMedia available: " + !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia));
     lines.push("AudioContext: " + (audioCtx ? "state=" + audioCtx.state + " sampleRate=" + audioCtx.sampleRate : "(not created yet — created synchronously inside the mic tap)"));
-    lines.push("Mic track: " + (micStream && micStream.getAudioTracks()[0]
-      ? JSON.stringify(micStream.getAudioTracks()[0].getSettings ? micStream.getAudioTracks()[0].getSettings() : {})
-      : "(mic off)"));
-    lines.push("Mic constraints requested: {\"echoCancellation\":true,\"noiseSuppression\":true,\"autoGainControl\":true,\"channelCount\":1} — echo cancellation ON for full-duplex interruption.");
+    var micLabel = "(mic off)";
+    try { if (micStream) { var mt = micStream.getAudioTracks()[0]; if (mt) micLabel = mt.label || "(unlabeled)"; } } catch(e) {}
+    lines.push("Mic track (getUserMedia): " + micLabel);
+    lines.push("Mic constraints requested: echoCancellation on, autoGain on, noiseSuppression " + (hyperHear ? "OFF (Hyper Hear)" : "on") + ", channelCount 1.");
     lines.push("");
     lines.push("--- AUDIO ROUTE (media vs phone call) ---");
     lines.push("navigator.audioSession: supported=" + !!navigator.audioSession + " type now=" + audioSessionType() +
@@ -1663,6 +1761,7 @@
     lines.push("Media Session (CarPlay/lock-screen Now Playing): " + (navigator.mediaSession
       ? "supported, playbackState=" + navigator.mediaSession.playbackState
       : "not supported"));
+    lines.push("Coach voice is speechSynthesis on this device — it plays as media audio under the same audio session as the mic (play-and-record).");
     lines.push("Note: iOS does not expose the Bluetooth profile (A2DP vs HFP) to web pages. What CarPlay actually showed (Now Playing vs call screen) is the ground truth.");
     lines.push("");
     lines.push("--- CONVERSATION ---");
@@ -1715,8 +1814,8 @@
   });
 
   // ---------- Boot ----------
-  dbg("ENV", "Page loaded. Native speech-to-speech build: model=" + MODEL + " voice=" + VOICE_NAME +
-    " tokenEndpoint=POST " + TOKEN_ENDPOINT + " (native audio-in/audio-out, no stitched pipeline)");
+  dbg("ENV", "Page loaded. Hybrid voice build: brain=POST /api/coach-reply (Nemotron, NVIDIA free tier) voice=" + (VOICE_NAME || "(browser default)") +
+    " (browser recognition + energy, server brain, device speechSynthesis)");
   dbg("ENV", "UA=" + navigator.userAgent);
   dbg("ENV", "secureContext=" + window.isSecureContext + " online=" + navigator.onLine +
     " audioSessionSupported=" + !!navigator.audioSession + " mediaSessionSupported=" + !!navigator.mediaSession);
