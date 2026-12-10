@@ -91,6 +91,45 @@ var CLIP_SERVICE_URL =
   process.env.CLIP_SERVICE_URL || "https://sqxmm-2606-54c1-1-230--11-1f6.run.pinggy-free.link/clip";
 var MAX_TEXT = 600; // the clip service's cap (HTTP 413 above it)
 
+// Live tunnel pointer (Dec 10, 2026: the hardcoded upstream above
+// died with its Pinggy SSH session during Freddy's 6:45 PM session
+// and the proxy 502'd every turn until a redeploy re-pointed it).
+// The repo carries ui/app/clip-tunnel.json with the current tunnel
+// URL; the proxy reads it at RUNTIME from raw.githubusercontent.com,
+// so a tunnel roll is picked up in seconds with no redeploy. The
+// hardcoded CLIP_SERVICE_URL stays as the fallback when the pointer
+// cannot be fetched. raw.githubusercontent.com caches for 5 minutes,
+// so every fetch carries a cache-buster minute stamp. Cached 30s in
+// memory (warm invocations share it); a cold fetch that fails just
+// uses the fallback.
+var CLIP_TUNNEL_POINTER = "https://raw.githubusercontent.com/Squ1zM0/Mews2/main/ui/app/clip-tunnel.json";
+var pointerCache = { url: "", at: 0 };
+async function pointerClipUrl() {
+  var now = Date.now();
+  if (pointerCache.url && now - pointerCache.at < 30000) return pointerCache.url;
+  if (!pointerCache.url && now - pointerCache.at < 10000) return pointerCache.url;
+  pointerCache.at = now;
+  try {
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () {
+      ctrl.abort();
+    }, 5000);
+    var r = await fetch(CLIP_TUNNEL_POINTER + "?cb=" + Math.floor(now / 60000), {
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    if (!r.ok) return pointerCache.url;
+    var data = await r.json();
+    if (data && typeof data.clip === "string" && data.clip.indexOf("https://") === 0) {
+      pointerCache.url = data.clip;
+    }
+  } catch (e) {}
+  return pointerCache.url;
+}
+async function effectiveUpstream() {
+  return (await pointerClipUrl()) || CLIP_SERVICE_URL;
+}
+
 // Voice allow-list (Dec 10, 2026: the brain fused voice names onto id
 // suffixes — "aria_v2:MAI_01", "myrtle_v2:MAI_01" — and an invalid id
 // forwarded here fails the render, so this proxy never forwards one).
@@ -148,12 +187,17 @@ var FETCH_TIMEOUT_MS = 9000; // under the 10s default serverless limit
 export default async function handler(req, res) {
   // Health probe: the page does not call this, but a GET says plainly
   // whether the proxy is up and where it forwards to. No secret is ever
-  // returned.
+  // returned. `upstream` is the effective target (pointer when the
+  // pointer was read, else the hardcoded fallback); `pointer` says
+  // which one it is.
   if (req.method === "GET") {
+    var up = await effectiveUpstream();
     return json(res, 200, {
       ok: true,
       service: "clip-proxy",
-      upstream: CLIP_SERVICE_URL,
+      upstream: up,
+      pointer: up !== CLIP_SERVICE_URL,
+      fallback: CLIP_SERVICE_URL,
     });
   }
   if (req.method !== "POST") {
@@ -204,7 +248,7 @@ export default async function handler(req, res) {
 
   var r;
   try {
-    r = await fetch(CLIP_SERVICE_URL, {
+    r = await fetch(await effectiveUpstream(), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
