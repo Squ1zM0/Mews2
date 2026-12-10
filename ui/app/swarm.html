@@ -989,6 +989,17 @@
   // Open on live: the view starts scrolled to the newest message.
   function scrollToLive(){ log.scrollTop = log.scrollHeight; }
   scrollToLive();
+
+  // Pin AFTER the log's final height is known. In short form the
+  // synopsis rows are added by a MutationObserver microtask right
+  // after renderEntries, which grows every article; a pin taken
+  // before that lands thousands of pixels above the bottom on
+  // first load (every other article already has its synopsis).
+  // Build them first, then pin.
+  function pinLive(){
+    if (log.classList.contains("shortform")) buildSynopses();
+    scrollToLive();
+  }
   window.addEventListener("load", function(){ enhanceStatic(); scrollToLive(); });
 
   // ---------- Typing indicator (unchanged behaviour) ----------
@@ -1043,7 +1054,7 @@
       lastSha = data.sha;
       lastCount = data.entries.length;
       setLiveMode(data.entries.length);
-      scrollToLive();
+      pinLive();
       return;
     }
     if (data.sha === lastSha) { setLiveMode(data.entries.length); return; }
@@ -1059,7 +1070,7 @@
     lastSha = data.sha;
     lastCount = data.entries.length;
     setLiveMode(data.entries.length);
-    scrollToLive();
+    pinLive();
   }
   function feedFailed(){
     if (!liveOn) setSnapshotMode();
