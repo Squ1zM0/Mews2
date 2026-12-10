@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://mews2-eight.vercel.app/sitemap.xml
