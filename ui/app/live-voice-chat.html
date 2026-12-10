@@ -66,8 +66,8 @@
      only, exactly like the Rust component. The active disc carries the
      green reply glow: --glow (0..1) is driven by the live mic analyser
      while the coach's reply is sounding (the reply as heard in the room —
-     speechSynthesis exposes no audio stream to analyse, so the mic is
-     the monitor). At rest --glow is 0 and the glow is invisible. */
+     the clip element has its own analyser; the mic is the monitor for
+     the room). At rest --glow is 0 and the glow is invisible. */
   .duo-avatars{display:flex;justify-content:center;gap:16px;margin:2px 0 14px}
   .duo-avatar{display:flex;flex-direction:column;align-items:center;gap:6px;background:none;border:0;padding:0;cursor:pointer}
   .duo-avatar-disc{position:relative;width:72px;height:72px;border-radius:50%;background:#1c1c1e;overflow:hidden;display:flex;align-items:center;justify-content:center;transition:box-shadow .12s linear,opacity .15s ease}
@@ -377,11 +377,11 @@
        media audio (Now Playing), never as a phone call. -->
   <audio id="mediaPrime" playsinline preload="auto" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none" aria-hidden="true"></audio>
   <!-- Replies play as Nemo/Unix pool-voice clips through an <audio> element
-       (created in script); speechSynthesis is only the fallback. -->
+       (created in script). Clips only — no device voice, ever. -->
 
   <details class="about">
     <summary>How it works</summary>
-    <p>Tap the <strong>big microphone button</strong> and just speak. Your browser hears you (speech recognition, on your device's service) and measures how you sound — whisper, normal, or loud, fast or slow — so the coach answers in the same energy. The reply is written by a free coach brain (Nemotron on NVIDIA's free tier) and spoken in the voice the conversation calls for — one of Nemo's five female voices or Unix's seven male voices — free, played back as a voice clip. If the clip can't load, your device's own voice reads it instead, and the page says so. You can interrupt it mid-sentence, like a person. No paid API, no key in the browser, nothing but the mic. Notes, reminders, timers and silence run through the page and Mews2, as before. The transcript is kept in this tab's session storage so a browser reload mid-conversation can restore it; Clear deletes it.</p>
+    <p>Tap the <strong>big microphone button</strong> and just speak. Your browser hears you (speech recognition, on your device's service) and measures how you sound — whisper, normal, or loud, fast or slow — so the coach answers in the same energy. The reply is written by a free coach brain (Nemotron on NVIDIA's free tier) and spoken in the voice the conversation calls for — one of Nemo's five female voices or Unix's seven male voices — free, played back as a voice clip. If the clip can't load, the reply stays silent and is shown as text instead, and the page says so — there is no device-voice fallback. You can interrupt it mid-sentence, like a person. No paid API, no key in the browser, nothing but the mic. Notes, reminders, timers and silence run through the page and Mews2, as before. The transcript is kept in this tab's session storage so a browser reload mid-conversation can restore it; Clear deletes it.</p>
   </details>
 </div>
 
@@ -400,8 +400,10 @@
   // page fetches the reply text as a
   // voice clip from the clip-render service and plays it back through
   // an <audio> element, revealing the reply text word by word as it
-  // speaks. speechSynthesis on this device is only the fallback when
-  // the clip service can't be reached in time. No dead voice service,
+  // speaks. If the clip service can't be reached in time the reply
+  // stays silent and is shown as text — there is NO device-voice
+  // fallback, ever (Freddy, Dec 9, 2026: if his voice doesn't work,
+  // it doesn't work). No dead voice service,
   // no ephemeral token, no master key anywhere near this page. The
   // coach brain is NOT live yet until NVIDIA_API_KEY is set on the
   // server — the page probes /api/coach-reply on start and says so
@@ -421,8 +423,11 @@
   // localtunnel URL as fallback. Tried in order; the first one that
   // answers wins. Nemo's parallel clip service (local only, port 8787,
   // POST /render) has no public URL yet; it becomes the alternate here
-  // if this tunnel dies and Nemo's gets a public URL.
-  var CLIP_ENDPOINTS = ["/api/clip", "https://curly-knives-win.loca.lt/clip"];
+  // if this tunnel dies and Nemo's gets a public URL. Dec 9, 2026:
+  // the tunnel subdomain is cold-chipmunk-11 — curly-knives-win was
+  // taken after a VM restart, so a future restart rolls a new random
+  // name and BOTH this list and api/clip.ts must be updated to match.
+  var CLIP_ENDPOINTS = ["/api/clip", "https://cold-chipmunk-11.loca.lt/clip"];
   var CLIP_TIMEOUT_MS = 45000; // one render runs ~12s and the service renders one at a time, so a queued render can take ~36s — a slow clip must not stall the flow
   var CLIP_RETRY_DELAY_MS = 1500; // one retry after a fast clip failure (see fetchClipBlob): long enough for a tunnel blip to clear, short enough that a dead endpoint still falls back quickly
   var CLIP_MAX_CHARS = 580; // clip service caps a request at 600 chars (HTTP 413 above it) — replies longer than this are split into sequential clips under the cap (see splitReplyIntoChunks)
@@ -910,8 +915,8 @@
   // coach preference. Cobalt ("default") is in NEITHER pool: it was the
   // old single-coach default, not one of Nemo's or Unix's voices, and it
   // never speaks here. Only these 12 clip-service voices are ever
-  // offered or spoken; no system voice, no device speechSynthesis
-  // voice, no Gemini voice is in the pool or the menu.
+  // offered or spoken; no system voice, no device voice,
+  // no Gemini voice is in the pool or the menu.
   // [voice id, display name, description]
   var FEMALE_VOICES = [
     ["avocado_v2:MAI_01", "Aria", "Warm, Friendly"],
@@ -1075,10 +1080,10 @@
   // so the menu lists all twelve pool voices, grouped under their
   // coach — Nemo's five female voices, Unix's seven male voices. Only
   // these twelve are ever listed: no system voice, no device
-  // speechSynthesis voice, no Gemini voice, and Cobalt ("default") is
-  // in neither pool and is never listed. speechSynthesis stays only as
-  // the silent last-resort fallback when no clip answers, and then it
-  // just uses the browser default voice. The user picks a preferred
+  // voice, no Gemini voice, and Cobalt ("default") is
+  // in neither pool and is never listed. There is NO device-voice
+  // fallback: if no clip answers, the reply stays silent and is shown
+  // as text (Freddy, Dec 9, 2026). The user picks a preferred
   // voice in the modal (or a preferred coach by tapping a header
   // avatar); the brain's change_voice tool switches the same
   // preference. Each entry's Test plays a short sample clip rendered
@@ -1102,14 +1107,6 @@
     if (!sampleError) return;
     if (text) { sampleError.textContent = text; sampleError.classList.add("show"); }
     else sampleError.classList.remove("show");
-  }
-  function currentVoice(){
-    // The fallback (speakWithSynthesis) always uses the browser's
-    // default device voice: the twelve pool voices are clip-service
-    // voices, not device voices, so no device voice is
-    // ever picked by name. The fallback is the failure path only — a
-    // clip that could not load — never a coach voice choice.
-    return null;
   }
   function loadAgents(){
     // The list is static — twelve pool voices, no device voices, no
@@ -1415,9 +1412,7 @@
   // glow on a disc is the reply monitor: while a coach's reply is
   // sounding, the glow tracks the reply audio on THAT coach's disc
   // (duoDiscSpeaking), not the preferred one — the clip analyser when a
-  // clip plays, the live mic analyser when the device-voice fallback
-  // reads it (speechSynthesis exposes no audio stream to analyse, so
-  // the mic is the honest monitor there, not a timer). Typed-only
+  // clip plays; the mic is the monitor for the room. Typed-only
   // sessions have no mic, so the glow rests at 0 there.
   var duoNemounonBtn = document.getElementById("duoNemounon");
   var duoUninixBtn = document.getElementById("duoUninix");
@@ -1632,9 +1627,9 @@
     return audioCtx;
   }
 
-  // ---------- Coach voices: Nemo/Unix clips, speechSynthesis fallback ----------
+  // ---------- Coach voices: Nemo/Unix clips only — no device-voice fallback ----------
   // Replies play as Nemo/Unix voice clips through one <audio> element
-  // (see speakReply). Silence mode stops any clip or speech in flight
+  // (see speakReply). Silence mode stops any clip in flight
   // and sets the flag; the transcript bubbles keep coming, just not
   // spoken, exactly as the old audio-element mute did.
   //
@@ -1657,7 +1652,7 @@
   var revealWords = [];           // words of the reply being revealed
   var revealFullText = "";
   var speakToken = 0;             // guards async clip fetches against stops
-  var clipFallbackNoted = false;  // sys note about the fallback, once per session
+  var clipFallbackNoted = false;  // sys note that the voice clip failed, once per session
 
   function ensureClipAudio(){
     if (clipAudio) return clipAudio;
@@ -1728,7 +1723,7 @@
     revealBubble = null; revealWords = []; revealFullText = "";
   }
   function stopCoachAudio(){
-    // Stops the coach's voice right now — clip or device voice. The
+    // Stops the coach's voice right now — the clip in flight. The
     // reply it cuts off keeps its text (filled in full where it was
     // still empty). Its done callback still runs, so the turn completes
     // and the queue keeps moving; the caller decides when to pump next.
@@ -1740,7 +1735,6 @@
       try { clipAudio.removeAttribute("src"); clipAudio.load(); } catch(e) {}
     }
     if (clipAudioUrl) { try { URL.revokeObjectURL(clipAudioUrl); } catch(e) {} clipAudioUrl = ""; }
-    if (window.speechSynthesis) { try { speechSynthesis.cancel(); } catch(e) {} }
     botSpeaking = false;
     setAvatarGlow(0);
     finishSpeakNow();
@@ -1844,10 +1838,10 @@
     // Long reply: split into clips under the service cap and play them
     // in order, prefetching the next chunk while the current one plays
     // so there is no silent render gap mid-reply. Any chunk that fails
-    // after the built-in retry falls back to the device voice for the
-    // remaining text — the turn never goes silent, and the honest
-    // fallback note still fires once per session (see
-    // speakWithSynthesis). Every chunk renders in the speaking turn's
+    // after the built-in retry ends the turn silently — the reply is
+    // shown as text and the honest failure note fires once per session
+    // (see failClipSilently). There is NO device-voice fallback, ever
+    // (Freddy, Dec 9, 2026). Every chunk renders in the speaking turn's
     // voice (voiceId), never another voice.
     var chunks = splitReplyIntoChunks(text);
     var totalLen = text.length;
@@ -1859,9 +1853,9 @@
       return fetchPromises[i];
     }
     function tokenDead(){ return myToken !== speakToken; }
-    function fallbackToDevice(){
-      dbg("CLIP", "Falling back to device voice for the rest of this reply (" + (text.length - offset) + " chars left)");
-      speakWithSynthesis(text.slice(offset), speech, bubbleObj, myToken, offset / totalLen);
+    function failRestSilently(){
+      dbg("CLIP", "Clip failed for the rest of this reply (" + (text.length - offset) + " chars left) — staying silent, no device voice");
+      failClipSilently(text, bubbleObj, myToken);
     }
     function playNext(){
       if (tokenDead()) { fillBubbleText(bubbleObj, text); return; }
@@ -1874,7 +1868,7 @@
       if (i + 1 < chunks.length) fetchChunk(i + 1, { tunnelOnly: true }); // prefetch while this one plays — tunnel only, never the proxy: a prefetch queues behind the chunk still rendering and would 504 in the proxy's 9s window (see fetchClipBlob)
       thisFetch.then(function(blob){
         if (tokenDead()) { fillBubbleText(bubbleObj, text); return; }
-        if (!blob) { fallbackToDevice(); return; }
+        if (!blob) { failRestSilently(); return; }
         var from = offset / totalLen;
         var to = (offset + chunks[i].length) / totalLen;
         clipAudioUrl = URL.createObjectURL(blob);
@@ -1882,7 +1876,7 @@
         playClipSource(clipAudioUrl, true, chunks[i], speech, bubbleObj, myToken, {
           revealFrom: from, revealTo: to, fullText: text,
           onClipEnd: function(){ offset += chunks[i].length; idx++; playNext(); },
-          onClipFail: function(){ fallbackToDevice(); }
+          onClipFail: function(){ failRestSilently(); }
         });
       });
     }
@@ -1912,16 +1906,17 @@
     // One retry: if a whole pass over the endpoints fails FAST (a
     // network blip or a tunnel hiccup — the fetch rejects well inside
     // the timeout), wait briefly and run the list once more before
-    // falling back, so one transient failure never silences the voice
+    // giving up, so one transient failure never silences the voice
     // for the whole turn. If the pass burned the full timeout the
     // render path is hung or the queue is backed up, so there is no
-    // retry — the reply falls back to the device voice right away
+    // retry — the reply stays silent right away
     // instead of making the user wait twice as long.
     // (Dec 9, 2026: the cloud browser's clip fetches never reached
     // the service at all — zero renders in the service log while the
     // tunnel and service were both up — so a retry alone cannot fix
     // a browser that cannot reach the tunnel; it covers transient
-    // failures, and the fallback keeps the turn audible.)
+    // failures, and if no clip answers the reply stays silent and is
+    // shown as text.)
     opts = opts || {};
     var pass = 0;
     clipAuthFailed = false; // reset per clip request (401 aborts the retry below)
@@ -2022,12 +2017,12 @@
     clipAudio.playbackRate = 1;
     wireClipAnalyser();
     clipAudio.src = src;
-    var fallbackToSpeech = function(reason){
-      clipEnded = true; // this clip call is resolved — the play-start watchdog must not fire a second fallback
+    var clipPlaybackFailed = function(reason){
+      clipEnded = true; // this clip call is resolved — the play-start watchdog must not fire a second failure
       if (myToken !== speakToken) { fillBubbleText(bubbleObj, fullText); return; }
-      dbg("CLIP", "Clip playback failed (" + reason + ") — falling back to device voice");
+      dbg("CLIP", "Clip playback failed (" + reason + ") — staying silent, no device voice");
       if (onClipFail) { onClipFail(reason); return; }
-      speakWithSynthesis(text, sp, bubbleObj, myToken);
+      failClipSilently(fullText, bubbleObj, myToken);
     };
     var clipStarted = false; // set by onplay; the play-start watchdog below reads it
     clipAudio.onplay = function(){
@@ -2089,99 +2084,41 @@
       finishSpeakNow();
     }
     clipAudio.onended = function(){ endClip(); };
-    clipAudio.onerror = function(){ fallbackToSpeech("audio error"); };
+    clipAudio.onerror = function(){ clipPlaybackFailed("audio error"); };
     var played = null;
-    try { played = clipAudio.play(); } catch(e) { fallbackToSpeech("play() threw"); return; }
-    if (played && played.catch) played.catch(function(){ fallbackToSpeech("play() rejected"); });
+    try { played = clipAudio.play(); } catch(e) { clipPlaybackFailed("play() threw"); return; }
+    if (played && played.catch) played.catch(function(){ clipPlaybackFailed("play() rejected"); });
     // Play-start watchdog: if onplay never fires, the turn would wait
-    // forever with speakingNow set and no audio. Fall back instead.
+    // forever with speakingNow set and no audio. End it silently instead.
     // (A stale timeout is a no-op: the clip already started or ended.)
     setTimeout(function(){
       if (clipStarted || clipEnded) return;
       if (myToken !== speakToken) return;
-      dbg("CLIP", "Clip watchdog — play() never started the clip in 10s, falling back to the device voice");
-      fallbackToSpeech("clip never started");
+      dbg("CLIP", "Clip watchdog — play() never started the clip in 10s, ending the turn silently");
+      clipPlaybackFailed("clip never started");
     }, 10000);
   }
-  function speakWithSynthesis(text, speech, bubbleObj, myToken, revealFrom){
-    // Fallback only: the device's own voice reads the reply, with the
-    // same progressive reveal paced by an estimated duration (about
-    // 150 words a minute at rate 1). The page says so once per session.
-    // revealFrom (0..1, default 0) is the chunked path's way of saying
-    // the first clips already played: the reveal continues from that
-    // fraction of the full reply instead of restarting at the top.
-    revealFrom = revealFrom || 0;
-    // The bubble's saved record holds the FULL reply text; the `text`
-    // argument here is the remaining slice on the chunked path. A
-    // superseded fallback must fill the bubble with the full reply,
-    // never just the tail.
-    var fullTextForFill = (bubbleObj && bubbleObj.record && bubbleObj.record.text) ? bubbleObj.record.text : text;
-    lastClipStatus = "fallback: device voice";
-    if (!window.speechSynthesis) {
-      finishReveal();
-      dbg("SPEECH", "speechSynthesis not supported — reply shown as text only");
-      finishSpeakNow();
-      return;
-    }
+  function failClipSilently(fullText, bubbleObj, myToken){
+    // Dec 9, 2026 (Freddy): NO device-voice fallback, ever. If no clip
+    // answers — fetch failed on every endpoint, or playback failed —
+    // the reply stays silent and is shown as text. The page says so
+    // plainly once per session, the turn finishes, and the page returns
+    // to Listening. A silent failure beats a robot voice: if his voice
+    // doesn't work, it doesn't work.
+    // fullText is the WHOLE reply, not a slice: on the chunked path the
+    // bubble's saved record already holds it, and a turn that ends
+    // silently must show the full reply, never just the tail.
+    if (myToken !== speakToken) { fillBubbleText(bubbleObj, fullText); return; }
+    lastClipStatus = "clip failed — silent (no device voice)";
     if (!clipFallbackNoted) {
       clipFallbackNoted = true;
-      addBubble("sys", agentName(speakingAgent || preferredAgent) + "'s voice clip didn't load, so this reply is in your device's voice.");
+      addBubble("sys", agentName(speakingAgent || preferredAgent) + "'s voice clip didn't load, so this reply is silent — the clip service couldn't be reached. The reply is shown as text.");
     }
-    var sp = speech || { rate: 1, pitch: 1, volume: 1 };
-    var u = new SpeechSynthesisUtterance(text);
-    var v = currentVoice();
-    if (v) u.voice = v;
-    u.rate = sp.rate || 1; u.pitch = sp.pitch || 1; u.volume = sp.volume != null ? sp.volume : 1;
-    var words = text.split(/\s+/).filter(function(w){ return !!w; }).length;
-    var estSecs = Math.max(1, words / (2.5 * (sp.rate || 1)));
-    var startedAt = Date.now();
-    revealTimer = setInterval(function(){
-      var frac = (Date.now() - startedAt) / 1000 / estSecs;
-      revealTo(revealFrom + frac * (1 - revealFrom));
-      // Safety net: if the end event is ever missed, do not stall the
-      // queue forever — finish once playback has run well past its
-      // estimated length. (The end event normally fires first.) The
-      // cleanup must match onend exactly: a missed end event used to
-      // leave botSpeaking true, so the page sat in "Speaking" forever
-      // with the bubble frozen (Dec 9, 2026: the reflective line after
-      // a Stop). Finish the turn here, show the full text, and return
-      // to Listening.
-      if (frac >= 1.5) {
-        fillBubbleText(bubbleObj, fullTextForFill);
-        finishReveal();
-        botSpeaking = false; setAvatarGlow(0); setMediaSession(false);
-        dbg("SPEECH", "Speech safety net — end event missed, finishing the turn so the page returns to Listening");
-        finishSpeakNow();
-      }
-    }, 100);
-    u.onstart = function(){
-      if (myToken !== speakToken) { fillBubbleText(bubbleObj, fullTextForFill); return; }
-      startedAt = Date.now(); // the reveal clock runs from real speech, not from the speak() call
-      botSpeaking = true;
-      noteFirstAudio();
-      setMediaSession(true);
-    };
-    u.onend = function(){
-      if (myToken !== speakToken) { fillBubbleText(bubbleObj, fullTextForFill); return; }
-      finishReveal();
-      botSpeaking = false; setAvatarGlow(0); setMediaSession(false);
-      finishSpeakNow();
-    };
-    u.onerror = function(ev){
-      if (myToken !== speakToken) { fillBubbleText(bubbleObj, fullTextForFill); return; }
-      finishReveal();
-      botSpeaking = false; setAvatarGlow(0); setMediaSession(false);
-      dbg("SPEECH", "Speech failed: " + (ev && ev.error ? ev.error : "unknown") + " — reply still shown as text");
-      finishSpeakNow();
-    };
-    try {
-      speechSynthesis.speak(u);
-      dbg("SPEECH", "Speaking reply via fallback (" + text.length + " chars, voice=" + (v ? v.name : "default") + ", rate=" + u.rate + " pitch=" + u.pitch + " volume=" + u.volume + ")");
-    } catch(e) {
-      finishReveal();
-      dbg("SPEECH", "speak() failed: " + (e && e.message ? e.message : e));
-      finishSpeakNow();
-    }
+    dbg("CLIP", "Voice clip failed — staying silent, no device voice (Freddy Dec 9)");
+    fillBubbleText(bubbleObj, fullText);
+    finishReveal();
+    botSpeaking = false; setAvatarGlow(0); setMediaSession(false);
+    finishSpeakNow();
   }
   function isPlaying(){
     return !!(botSpeaking && !botMuted);
@@ -2287,7 +2224,7 @@
   }
 
   // ---------- Hybrid engine: browser hearing + energy, server brain,
-  // device voice ----------
+  // voice clips ----------
   // Speech recognition runs in the browser (Web Speech API). On iOS Safari
   // `continuous` never returns final results, so recognition runs one
   // utterance at a time and restarts while the session runs. Interim
@@ -2755,14 +2692,15 @@
   function speakReflectiveLine(text, speech, agent){ stopCoachAudio(); speakReplyNow(text, speech, true, null, agent); }
 
   function speakReplyNow(text, speech, isReflective, onDone, agent, voice){
-    // The single place a reply is actually spoken (clip or fallback).
+    // The single place a reply is actually spoken (clips only — no
+    // device-voice fallback, ever).
     // Called only by the turn chain (one reply at a time, in order) or
     // directly for the reflective shush line. The bubble appears
     // immediately; while the clip renders it shows "…" so the wait is
     // visible, and the state stays on Thinking until audio starts — the
     // bubble never sits blank with no sign of life for 12s.
     // onDone is the turn chain's one-shot: it resolves when this reply
-    // finishes speaking (playClipSource / speakWithSynthesis end paths
+    // finishes speaking (playClipSource / failClipSilently end paths
     // call finishSpeakNow), so the next turn starts only after this
     // reply has been heard.
     // agent is the speaking coach ("nemo"|"unix") and voice is the voice
@@ -2797,13 +2735,13 @@
       // embedded clips are Aria (Nemo) and Ronan (Unix) recordings, so
       // they play only when the last speaking voice is that voice —
       // instant, no network round trip. Any other last voice fetches
-      // its own clip for the line instead, falling back to the device
-      // voice only if the clip cannot load.
+      // its own clip for the line instead; if the clip cannot load
+      // the line stays silent and is shown as text (no device voice).
       if (voiceId === "avocado_v2:MAI_01") { playClipSource(SHUSH_CLIP_NEMO, false, text, sp, bubbleObj, myToken); return; }
       if (voiceId === "avocado_v2:ronan") { playClipSource(SHUSH_CLIP_UNIX, false, text, sp, bubbleObj, myToken); return; }
       fetchClipBlob(text, voiceId).then(function(blob){
         if (myToken !== speakToken) { fillBubbleText(bubbleObj, text); return; }
-        if (!blob) { speakWithSynthesis(text, sp, bubbleObj, myToken); return; }
+        if (!blob) { failClipSilently(text, bubbleObj, myToken); return; }
         clipAudioUrl = URL.createObjectURL(blob);
         playClipSource(clipAudioUrl, true, text, sp, bubbleObj, myToken);
       });
@@ -2821,8 +2759,8 @@
       if (myToken !== speakToken) { fillBubbleText(bubbleObj, text); return; }
       if (!blob) {
         lastClipStatus = "clip failed on all endpoints";
-        dbg("CLIP", "Clip fetch failed on all endpoints — falling back to device voice");
-        speakWithSynthesis(text, sp, bubbleObj, myToken); return;
+        dbg("CLIP", "Clip fetch failed on all endpoints — staying silent, no device voice");
+        failClipSilently(text, bubbleObj, myToken); return;
       }
       clipAudioUrl = URL.createObjectURL(blob);
       playClipSource(clipAudioUrl, true, text, sp, bubbleObj, myToken);
@@ -2836,18 +2774,6 @@
     if (speakingNow) { addBubble("bot", text, undefined, false, preferredAgent, leanVoiceForAgent(preferredAgent)); currentBotBubble = null; return; }
     speakReplyNow(text, speech || { rate: 1, pitch: 1, volume: 1 }, false, null, preferredAgent, leanVoiceForAgent(preferredAgent));
   }
-  function primeSpeech(){
-    // iOS Safari only unlocks speechSynthesis after a user gesture: speak
-    // a silent space inside the mic tap so later replies are allowed.
-    if (!window.speechSynthesis) return;
-    try {
-      var u = new SpeechSynthesisUtterance(" ");
-      u.volume = 0;
-      speechSynthesis.speak(u);
-      dbg("SPEECH", "speechSynthesis primed inside the tap gesture");
-    } catch(e) {}
-  }
-
   // The coach's tools, executed by this page when the coach brain asks
   // (the brain returns a tool_call in its reply JSON; this handler's
   // return value goes back to the brain as the tool result, and the brain
@@ -3180,7 +3106,7 @@
       startStateTicker();
       startReminderChecker();
       setState("listening", "Listening — go ahead", "Speak naturally. Pause when you're done and it answers.");
-      dbg("SESSION", "Live. Hybrid session: recognition + energy in the browser, brain via /api/coach-reply, voice via Nemo/Unix pool-voice clips (speechSynthesis fallback).");
+      dbg("SESSION", "Live. Hybrid session: recognition + energy in the browser, brain via /api/coach-reply, voice via Nemo/Unix pool-voice clips (no device-voice fallback — a failed clip stays silent).");
       var hadPending = !!pendingText;
       if (pendingText) {
         var text = pendingText; pendingText = null;
@@ -3262,7 +3188,6 @@
     declareAudioSession("play-and-record", "mic tap — capture category before opening the microphone; replies stay media via Media Session");
     ensureAudioContextSync("mic tap");
     primeMediaElement();
-    primeSpeech();
     primeClipAudio();
     loadAgents();
     setMediaSession(false);
@@ -3281,7 +3206,6 @@
       declareAudioSession("play-and-record", "typed send — capture category before opening the microphone");
       ensureAudioContextSync("typed send");
       primeMediaElement();
-      primeSpeech();
       primeClipAudio();
       pendingText = text;
       startSession("typed message", { mic: false });
@@ -3363,7 +3287,7 @@
     lines.push("Session started: " + (sessionStartedAt ? new Date(sessionStartedAt).toISOString() + " (" + fmtTimer(Date.now() - sessionStartedAt) + " ago)" : "(not live)"));
     lines.push("Last turn energy: " + (lastEnergy ? JSON.stringify(lastEnergy) : "(no spoken turn yet)") + " | last speech params: " + (lastSpeechParams ? JSON.stringify(lastSpeechParams) : "(none)"));
     lines.push("First-audio time (last turn, end of your speech -> first reply audio): " + (lastFirstAudioMs != null ? lastFirstAudioMs + "ms" : "(no spoken turn measured yet)"));
-    lines.push("Coach voices: twelve pool voices as clips from " + CLIP_ENDPOINTS.join(", ") + " (45s timeout each), fallback speechSynthesis (browser default, not listed), speaking now=" + botSpeaking + ", speaking voice=" + (speakingVoice || "(none)") + ", speaking agent=" + (speakingAgent || "(none)") + ", muted=" + botMuted);
+    lines.push("Coach voices: twelve pool voices as clips from " + CLIP_ENDPOINTS.join(", ") + " (45s timeout each), no device-voice fallback — a failed clip stays silent, speaking now=" + botSpeaking + ", speaking voice=" + (speakingVoice || "(none)") + ", speaking agent=" + (speakingAgent || "(none)") + ", muted=" + botMuted);
     lines.push("");
     lines.push("--- HYBRID LOOP (browser hearing + energy, server brain, Nemo/Unix voice clips) ---");
     lines.push("Speech recognition: " + (recognitionSupported ? "supported (" + (window.SpeechRecognition ? "SpeechRecognition" : "webkitSpeechRecognition") + "), continuous off (iOS-safe), restarts while running" : "NOT supported in this browser — typed input only"));
@@ -3394,7 +3318,7 @@
     lines.push("Media Session (CarPlay/lock-screen Now Playing): " + (navigator.mediaSession
       ? "supported, playbackState=" + navigator.mediaSession.playbackState
       : "not supported"));
-    lines.push("Each coach speaks in the voice the brain named for the turn — one of the twelve pool voices — as clips from the clip service, played through an <audio> element as media audio under the same audio session as the mic (play-and-record). If a clip can't load in 45s, the reply falls back to speechSynthesis on this device and the page says so once per session.");
+    lines.push("Each coach speaks in the voice the brain named for the turn — one of the twelve pool voices — as clips from the clip service, played through an <audio> element as media audio under the same audio session as the mic (play-and-record). If a clip can't load in 45s, the reply stays silent and is shown as text, and the page says so once per session — there is no device-voice fallback.");
     lines.push("Note: iOS does not expose the Bluetooth profile (A2DP vs HFP) to web pages. What CarPlay actually showed (Now Playing vs call screen) is the ground truth.");
     lines.push("");
     lines.push("--- CONVERSATION ---");
