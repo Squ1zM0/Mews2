@@ -427,9 +427,11 @@
   // the tunnel moved from localtunnel to Pinggy (localtunnel.me
   // allocation is dead from this egress) — the URL is random per start
   // and expires after 60 minutes (Pinggy free tier), so a restart rolls
-  // a new name and BOTH this list and api/clip.ts must be updated to
-  // match. Two Pinggy hosts are listed: both serve the same tunnel.
-  var CLIP_ENDPOINTS = ["/api/clip", "https://sqxmm-2606-54c1-1-230--11-1f6.run.pinggy-free.link/clip", "https://wvevj-2606-54c1-1-230--11-1f6.free.pinggy.net/clip"];
+  // a new name. The live route is the pointer (clip-tunnel.json, read
+  // at runtime from three hosts — see refreshClipPointer); these two
+  // Pinggy hosts are the last-resort fallback when the pointer cannot
+  // be fetched, and must be updated to the current tunnel when it rolls.
+  var CLIP_ENDPOINTS = ["/api/clip", "https://raler-104-29-194-190.run.pinggy-free.link/clip", "https://partw-104-29-194-190.free.pinggy.net/clip"];
   var CLIP_TIMEOUT_MS = 45000; // one render runs ~12s and the service renders one at a time, so a queued render can take ~36s — a slow clip must not stall the flow
   var CLIP_RETRY_DELAY_MS = 1500; // one retry after a fast clip failure (see fetchClipBlob): long enough for a tunnel blip to clear, short enough that a dead endpoint still falls back quickly
   var CLIP_MAX_CHARS = 580; // clip service caps a request at 600 chars (HTTP 413 above it) — replies longer than this are split into sequential clips under the cap (see splitReplyIntoChunks)
@@ -443,8 +445,15 @@
   // current tunnel URL; the page and the proxy read it at RUNTIME from
   // cdn.jsdelivr.net, so a roll is picked up in seconds with no
   // redeploy (the updater purges jsDelivr right after pushing the new
-  // URL). The hardcoded CLIP_ENDPOINTS below stay as the fallback
-  // when the pointer cannot be fetched. raw.githubusercontent.com was
+  // URL). Dec 10, 2026: jsDelivr lagged 35+ min behind a push, so the
+  // page now fetches the pointer from THREE hosts in parallel —
+  // cdn.jsdelivr.net, raw.githubusercontent.com, and the GitHub
+  // contents API (best-effort base64 "content") — and takes the
+  // freshest by updated_at. The pointer also carries a "twin" URL and
+  // an "endpoints" array listing every live tunnel across providers;
+  // all three are tried, in file order, right after /api/clip (see
+  // endpointsForThisAttempt). The hardcoded CLIP_ENDPOINTS below stay
+  // as the fallback when the pointer cannot be fetched. raw.githubusercontent.com was
   // tried first and is NOT the host: its edge caches the file for 5
   // minutes and ignores query strings, so a cache-buster cannot force
   // fresh content (verified Dec 10, 2026: a pushed pointer took >65s
@@ -455,6 +464,8 @@
   // see install.sh).
   var CLIP_TUNNEL_POINTER = "https://cdn.jsdelivr.net/gh/Squ1zM0/Mews2@main/ui/app/clip-tunnel.json";
   var clipPointerUrl = "";       // live tunnel /clip URL from the pointer, "" until fetched
+  var clipPointerTwin = "";      // twin /clip URL from the pointer (the .net host), "" until fetched
+  var clipPointerEndpoints = []; // every live /clip URL from the pointer's endpoints[] list, in file order
   var clipPointerFetchedAt = 0;  // ms of the last pointer fetch attempt (success or fail)
   var clipPointerInFlight = null; // in-flight pointer fetch, so concurrent clips share one
   function refreshClipPointer(force){
@@ -466,15 +477,57 @@
     var ctrl = ("AbortController" in window) ? new AbortController() : null;
     var timer = null;
     if (ctrl) timer = setTimeout(function(){ ctrl.abort(); }, 5000);
-    clipPointerInFlight = fetch(CLIP_TUNNEL_POINTER + "?cb=" + Math.floor(now / 60000), { signal: ctrl ? ctrl.signal : undefined }).then(function(res){
+    var cacheBuster = "?cb=" + Math.floor(now / 60000);
+    var hosts = [
+      CLIP_TUNNEL_POINTER + cacheBuster,
+      "https://raw.githubusercontent.com/Squ1zM0/Mews2/main/ui/app/clip-tunnel.json" + cacheBuster,
+      "https://api.github.com/repos/Squ1zM0/Mews2/contents/ui/app/clip-tunnel.json"
+    ];
+    // One host's pointer, or null when it cannot be read. The GitHub
+    // contents API wraps the file as base64 in "content"; the other
+    // two hosts serve the JSON directly. A host that fails, answers
+    // non-JSON, or names no https clip contributes nothing — the
+    // freshest surviving host wins, so one dead host never blocks.
+    var fetchPointerHost = function(url){
+      return fetch(url, { signal: ctrl ? ctrl.signal : undefined }).then(function(res){
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      }).then(function(data){
+        if (data && typeof data.content === "string") {
+          if (typeof atob !== "function") return null;
+          try { data = JSON.parse(atob(data.content.split("\n").join(""))); } catch (e) { return null; }
+        }
+        if (!data || typeof data.clip !== "string" || data.clip.indexOf("https://") !== 0) return null;
+        var stamp = 0;
+        if (typeof data.updated_at === "string") {
+          var parsed = Date.parse(data.updated_at);
+          if (parsed > 0) stamp = parsed;
+        }
+        return { clip: data.clip, twin: data.twin, endpoints: data.endpoints, stamp: stamp };
+      }).catch(function(){ return null; });
+    };
+    clipPointerInFlight = Promise.all([fetchPointerHost(hosts[0]), fetchPointerHost(hosts[1]), fetchPointerHost(hosts[2])]).then(function(results){
       if (timer) clearTimeout(timer);
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      return res.json();
-    }).then(function(data){
       clipPointerInFlight = null;
-      if (data && typeof data.clip === "string" && data.clip.indexOf("https://") === 0) {
-        if (data.clip !== clipPointerUrl) dbg("CLIP", "Tunnel pointer: " + data.clip);
-        clipPointerUrl = data.clip;
+      var best = null;
+      var bestStamp = -1;
+      var i;
+      for (i = 0; i < results.length; i++) {
+        if (results[i] && results[i].stamp > bestStamp) { best = results[i]; bestStamp = results[i].stamp; }
+      }
+      if (best) {
+        if (best.clip !== clipPointerUrl) dbg("CLIP", "Tunnel pointer: " + best.clip);
+        clipPointerUrl = best.clip;
+        clipPointerTwin = (typeof best.twin === "string") ? best.twin : "";
+        clipPointerEndpoints = [];
+        if (best.endpoints && best.endpoints.length) {
+          for (i = 0; i < best.endpoints.length; i++) {
+            var ep = best.endpoints[i];
+            if (ep && typeof ep.url === "string" && ep.url.indexOf("https://") === 0) clipPointerEndpoints.push(ep.url);
+          }
+        }
+      } else {
+        dbg("CLIP", "Tunnel pointer fetch failed (all three hosts) — using hardcoded endpoints");
       }
       return clipPointerUrl;
     }).catch(function(e){
@@ -2088,15 +2141,24 @@
     var pass = 0;
     clipAuthFailed = false; // reset per clip request (401 aborts the retry below)
     function endpointsForThisAttempt(){
-      var list = CLIP_ENDPOINTS.slice();
-      // typeof guard: the clip-fail-gate extracts fetchClipBlob without
+      // [/api/clip, ...pointer endpoints (endpoints[], then clip, then
+      // twin), ...hardcoded CLIP_ENDPOINTS] deduplicated. The proxy
+      // stays first — it forwards to the same pointer server-side.
+      // typeof guards: the clip-fail-gate extracts fetchClipBlob without
       // the pointer vars, and a missing var must never break clip fetch.
-      if (typeof clipPointerUrl !== "undefined" && clipPointerUrl && list.indexOf(clipPointerUrl) < 0) {
-        // Live tunnel first among the direct endpoints (the proxy stays
-        // first — it forwards to the same pointer server-side).
-        var at = 0;
-        while (at < list.length && list[at].indexOf("/api/clip") === 0) at++;
-        list.splice(at, 0, clipPointerUrl);
+      var list = ["/api/clip"];
+      var i, u;
+      if (typeof clipPointerEndpoints !== "undefined" && clipPointerEndpoints) {
+        for (i = 0; i < clipPointerEndpoints.length; i++) {
+          u = clipPointerEndpoints[i];
+          if (u && list.indexOf(u) < 0) list.push(u);
+        }
+      }
+      if (typeof clipPointerUrl !== "undefined" && clipPointerUrl && list.indexOf(clipPointerUrl) < 0) list.push(clipPointerUrl);
+      if (typeof clipPointerTwin !== "undefined" && clipPointerTwin && list.indexOf(clipPointerTwin) < 0) list.push(clipPointerTwin);
+      for (i = 0; i < CLIP_ENDPOINTS.length; i++) {
+        u = CLIP_ENDPOINTS[i];
+        if (list.indexOf(u) < 0) list.push(u);
       }
       if (opts.tunnelOnly || Date.now() < proxySlowUntil) {
         list = list.filter(function(u){ return u.indexOf("/api/clip") !== 0; });
