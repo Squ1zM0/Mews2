@@ -12,7 +12,7 @@
 // tunnel URL as a fallback.
 //
 // The clip service lives on the Cobalt VM (127.0.0.1:8177) and is exposed
-// publicly at https://wnfjg-2606-54c1-1-230--417-18.run.pinggy-free.link/clip
+// publicly at https://sqxmm-2606-54c1-1-230--11-1f6.run.pinggy-free.link/clip
 // (Dec 10, 2026: the tunnel moved from localtunnel to Pinggy —
 // localtunnel.me allocation is dead from this egress, so the tunnel now
 // lives on a random Pinggy URL that rolls on restart — see the page's
@@ -88,7 +88,7 @@ async function verifyAuth(req) {
 }
 
 var CLIP_SERVICE_URL =
-  process.env.CLIP_SERVICE_URL || "https://wnfjg-2606-54c1-1-230--417-18.run.pinggy-free.link/clip";
+  process.env.CLIP_SERVICE_URL || "https://sqxmm-2606-54c1-1-230--11-1f6.run.pinggy-free.link/clip";
 var MAX_TEXT = 600; // the clip service's cap (HTTP 413 above it)
 
 // Voice allow-list (Dec 10, 2026: the brain fused voice names onto id
