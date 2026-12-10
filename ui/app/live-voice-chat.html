@@ -4703,6 +4703,35 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
     return t;
   }
+  // Parse a self-introduction ("I'm <Name>") in the first 300 chars of
+  // a turn's text. Mirrors claimedAgentInText() in api/coach-reply.ts:
+  // the words are the claim the client hears, so the claim wins over
+  // the turn's agent/voice fields — the bubble and the clip voice
+  // follow the named agent. Same guard as the server: the claimed name
+  // must be followed by introduction punctuation, by "and"/"here", or
+  // by end of text, so "I'm Miles ahead" is not a claim.
+  function claimedAgentInText(text){
+    if (typeof text !== "string" || !text) return null;
+    var head = text.slice(0, 300);
+    var pats = [
+      /\bI'?m\s+([A-Za-z]+)/gi,
+      /\bI\s+am\s+([A-Za-z]+)/gi,
+      /\bmy\s+name\s+is\s+([A-Za-z]+)/gi,
+      /\bthis\s+is\s+([A-Za-z]+)/gi
+    ];
+    for (var p = 0; p < pats.length; p++) {
+      var re = pats[p];
+      re.lastIndex = 0;
+      var m;
+      while ((m = re.exec(head)) !== null) {
+        var info = agentInfo(m[1]);
+        if (!info) continue;
+        var after = text.slice(m.index + m[0].length);
+        if (/^\s*(?:[,.!?:;—–-]|\band\b|\bhere\b)/i.test(after) || after.replace(/^\s+|\s+$/g, "") === "") return info;
+      }
+    }
+    return null;
+  }
   // Normalize a brain response into {turns:[{agent,voice,text}]}. The
   // endpoint returns turns, each naming its voice; an old {reply} shape
   // (or a model that ignored the turns format) becomes one turn by the
@@ -4722,14 +4751,16 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         if (!t || typeof t.text !== "string") continue;
         var clean = cleanTurnText(t.text);
         if (!clean) continue;
-        var tAgent = agentInfo(t.voice) ? agentInfo(t.voice).name : (agentInfo(t.agent) ? agentInfo(t.agent).name : preferredAgent);
-        turns.push({ agent: tAgent, voice: (typeof t.voice === "string" ? t.voice : ""), text: clean });
+        var claimed = claimedAgentInText(clean);
+        var tAgent = claimed ? claimed.name : (agentInfo(t.voice) ? agentInfo(t.voice).name : (agentInfo(t.agent) ? agentInfo(t.agent).name : preferredAgent));
+        var tVoice = claimed ? claimed.id : (typeof t.voice === "string" ? t.voice : "");
+        turns.push({ agent: tAgent, voice: tVoice, text: clean });
       }
       if (turns.length) return turns;
     }
     if (data && typeof data.reply === "string" && data.reply.trim()) {
       var rc = cleanTurnText(data.reply);
-      if (rc) return [{ agent: preferredAgent, voice: "", text: rc }];
+      if (rc) { var rcClaim = claimedAgentInText(rc); return [{ agent: rcClaim ? rcClaim.name : preferredAgent, voice: rcClaim ? rcClaim.id : "", text: rc }]; }
     }
     return [];
   }
