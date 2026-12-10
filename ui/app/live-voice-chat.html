@@ -435,6 +435,52 @@
   var CLIP_MAX_CHARS = 580; // clip service caps a request at 600 chars (HTTP 413 above it) — replies longer than this are split into sequential clips under the cap (see splitReplyIntoChunks)
   var PROXY_COOLDOWN_MS = 60000; // after the proxy 504s/502s, skip it for a minute: the 9s serverless window cannot serve a queued render, and a timed-out proxy attempt still burns a render slot on the service (see fetchClipBlob)
   var proxySlowUntil = 0; // timestamp until which /api/clip is skipped in favour of the tunnel
+  // Live tunnel pointer (Dec 10, 2026: Freddy's 6:45 PM session played
+  // zero clips because the page + proxy hardcoded a Pinggy URL whose
+  // SSH session had died — a tunnel roll needs a redeploy to re-point,
+  // and the deploy lands minutes after the roll, so Freddy talks into
+  // a dead chain). The repo carries ui/app/clip-tunnel.json with the
+  // current tunnel URL; the page and the proxy read it at RUNTIME from
+  // raw.githubusercontent.com, so a roll is picked up in seconds with
+  // no redeploy. The hardcoded CLIP_ENDPOINTS below stay as the
+  // fallback when the pointer cannot be fetched. raw.githubusercontent
+  // .com caches for 5 minutes, so every fetch carries a cache-buster
+  // minute stamp. Gists were tried first and are NOT the pointer: both
+  // GitHub tokens 403 on gist creation (no gist scope), and cloudflared
+  // trycloudflare is blocked from this egress (api.trycloudflare.com
+  // 403s this IP, Dec 9, 2026 — see install.sh).
+  var CLIP_TUNNEL_POINTER = "https://raw.githubusercontent.com/Squ1zM0/Mews2/main/ui/app/clip-tunnel.json";
+  var clipPointerUrl = "";       // live tunnel /clip URL from the pointer, "" until fetched
+  var clipPointerFetchedAt = 0;  // ms of the last pointer fetch attempt (success or fail)
+  var clipPointerInFlight = null; // in-flight pointer fetch, so concurrent clips share one
+  function refreshClipPointer(force){
+    var now = Date.now();
+    if (!force && clipPointerUrl && now - clipPointerFetchedAt < 60000) return Promise.resolve(clipPointerUrl);
+    if (!force && !clipPointerUrl && now - clipPointerFetchedAt < 15000) return Promise.resolve(clipPointerUrl);
+    if (clipPointerInFlight) return clipPointerInFlight;
+    clipPointerFetchedAt = now;
+    var ctrl = ("AbortController" in window) ? new AbortController() : null;
+    var timer = null;
+    if (ctrl) timer = setTimeout(function(){ ctrl.abort(); }, 5000);
+    clipPointerInFlight = fetch(CLIP_TUNNEL_POINTER + "?cb=" + Math.floor(now / 60000), { signal: ctrl ? ctrl.signal : undefined }).then(function(res){
+      if (timer) clearTimeout(timer);
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.json();
+    }).then(function(data){
+      clipPointerInFlight = null;
+      if (data && typeof data.clip === "string" && data.clip.indexOf("https://") === 0) {
+        if (data.clip !== clipPointerUrl) dbg("CLIP", "Tunnel pointer: " + data.clip);
+        clipPointerUrl = data.clip;
+      }
+      return clipPointerUrl;
+    }).catch(function(e){
+      if (timer) clearTimeout(timer);
+      clipPointerInFlight = null;
+      dbg("CLIP", "Tunnel pointer fetch failed (" + (e && e.message ? e.message : e) + ") — using hardcoded endpoints");
+      return clipPointerUrl;
+    });
+    return clipPointerInFlight;
+  }
 
   // ---------- Per-person auth: email + Passkey (Dec 9, 2026, Freddy) ----------
   // One profile, one memory per person. The coach is a sign-in gate:
@@ -2022,6 +2068,15 @@
     clipAuthFailed = false; // reset per clip request (401 aborts the retry below)
     function endpointsForThisAttempt(){
       var list = CLIP_ENDPOINTS.slice();
+      // typeof guard: the clip-fail-gate extracts fetchClipBlob without
+      // the pointer vars, and a missing var must never break clip fetch.
+      if (typeof clipPointerUrl !== "undefined" && clipPointerUrl && list.indexOf(clipPointerUrl) < 0) {
+        // Live tunnel first among the direct endpoints (the proxy stays
+        // first — it forwards to the same pointer server-side).
+        var at = 0;
+        while (at < list.length && list[at].indexOf("/api/clip") === 0) at++;
+        list.splice(at, 0, clipPointerUrl);
+      }
       if (opts.tunnelOnly || Date.now() < proxySlowUntil) {
         list = list.filter(function(u){ return u.indexOf("/api/clip") !== 0; });
       }
@@ -2086,8 +2141,13 @@
         if (blob) return blob;
         if (pass === 0 && !clipAuthFailed && (Date.now() - passStartedAt) < CLIP_TIMEOUT_MS) {
           pass = 1;
-          dbg("CLIP", "Clip fetch failed fast — retrying once after " + CLIP_RETRY_DELAY_MS + "ms");
-          return new Promise(function(resolve){ setTimeout(resolve, CLIP_RETRY_DELAY_MS); }).then(runPass);
+          dbg("CLIP", "Clip fetch failed fast — refreshing the tunnel pointer, retrying once after " + CLIP_RETRY_DELAY_MS + "ms");
+          // typeof guard: a harness extracting fetchClipBlob alone must
+          // not break on the pointer refresh.
+          var refresh = (typeof refreshClipPointer === "function") ? refreshClipPointer(true) : Promise.resolve();
+          return refresh.then(function(){
+            return new Promise(function(resolve){ setTimeout(resolve, CLIP_RETRY_DELAY_MS); });
+          }).then(runPass);
         }
         return null;
       });
@@ -2550,14 +2610,21 @@
   // page keeps listening: if the user resumes (interim results, or
   // another final), the new words merge into the same turn and the
   // window re-arms. The window scales with how much the user has been
-  // talking in this turn — 1.5s base, +250ms per second of speech,
-  // capped at 10s — so a five- or ten-second pause mid-thought after a
-  // long stretch of talking is tolerated, while a short turn answers
-  // promptly. The coach re-enters only when the user has actually
-  // finished, judged from the speech pattern, not from a timer.
+  // talking in this turn — 6s base, +500ms per second of speech,
+  // capped at 15s — so a five- or ten-second pause mid-thought after a
+  // long stretch of talking is tolerated, while a short turn still
+  // answers without a long dead wait. The coach re-enters only when
+  // the user has actually finished, judged from the speech pattern,
+  // not from a timer.
   // (Dec 9, 2026: Freddy — after a stop the agent listens and
   // dynamically understands when to come back in; the wait scales
-  // with the amount the user is actually talking.)
+  // with the amount the user is actually talking. Dec 9, 2026 6:44 PM,
+  // Freddy again: the coach kept interrupting him mid-reveal — the
+  // 6:45 PM debug log measured adaptive holds of only 1925–2508ms,
+  // so a pause between sentences or paragraphs fired the reply while
+  // he was still going. The old 1.5s base + 250ms/s, 10s cap was the
+  // interruption window; the floor is now 6s so a sentence pause or a
+  // thinking pause never ends the turn on its own.)
   var pendingTurnText = "";       // final transcripts held for the window, merged
   var pendingTurnAfterStop = false; // the held turn is the first after a stop
   var pendingTurnTimer = 0;       // the adaptive hold timer
@@ -2565,7 +2632,7 @@
   var turnSpeechTotalMs = 0;      // ms of user speech in this turn (see trackUserSpeech)
   var afterStopPending = false;   // set by requestStop, consumed by the next sent turn — interim results must not clear it (they clear reflectiveSilence, which is the silence flag, not the stop-over flag)
   function turnHoldMs(){
-    return Math.min(10000, 1500 + Math.round(turnSpeechTotalMs * 0.25));
+    return Math.min(15000, 6000 + Math.round(turnSpeechTotalMs * 0.5));
   }
   function armTurnHold(){
     if (pendingTurnTimer) clearTimeout(pendingTurnTimer);
@@ -3243,6 +3310,7 @@
     var myEpoch = ++sessionEpoch;
     hideBanners();
     running = true;
+    refreshClipPointer(false); // live tunnel URL first, so a roll since the last visit never strands the session on a dead hardcoded URL
     setState("connecting", "Connecting…", "Checking the coach brain and opening the mic.");
     dbg("SESSION", "startSession (" + reason + ") mic=" + withMic + " hyperHear=" + hyperHear);
 
