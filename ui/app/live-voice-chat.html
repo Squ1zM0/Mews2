@@ -116,6 +116,8 @@
   .banner.err{background:var(--danger-soft);border:1px solid var(--danger);color:var(--ink)}
   .banner strong{display:block;margin-bottom:2px}
   .banner p{margin:0}
+  .banner.sound{background:var(--warn-bg);border:1px solid var(--warn-line);color:var(--warn-ink)}
+  .banner.sound .soundbtn{display:block;width:100%;margin-top:10px;padding:12px 16px;min-height:48px;border:0;border-radius:10px;background:var(--accent);color:#fff;font-weight:700;font-size:16px}
 
   .controls-row{display:flex;gap:8px;margin-top:12px}
   .controls-row .ctl{flex:1;min-width:0;border:1px solid var(--line2);background:var(--panel);color:var(--ink);border-radius:12px;padding:9px 10px;font:inherit;font-weight:600;font-size:13.5px;display:flex;flex-direction:column;align-items:flex-start;gap:1px;cursor:pointer;text-align:left;min-height:44px;overflow-wrap:break-word}
@@ -316,6 +318,11 @@
   <div class="banner err" id="errBanner" role="alert">
     <strong id="errTitle">Something went wrong</strong>
     <p id="errText"></p>
+  </div>
+  <div class="banner warn sound" id="soundBanner" role="alert">
+    <strong>Tap to enable sound</strong>
+    <p>Your coach's voice is ready, but this browser needs one tap before it can play out loud. Tap the button and the reply will play.</p>
+    <button class="soundbtn" id="soundEnableBtn" type="button">Enable sound</button>
   </div>
 
   <section class="panel stage" aria-label="Voice controls">
@@ -1623,6 +1630,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   var logEl = $("log"), emptyState = $("emptyState");
   var setupBanner = $("setupBanner"), setupTitle = $("setupTitle"), setupText = $("setupText");
   var errBanner = $("errBanner"), errTitle = $("errTitle"), errText = $("errText");
+  var soundBanner = $("soundBanner");
   var copyDebugBtn = $("copyDebugBtn"), debugCopyStatus = $("debugCopyStatus");
   var mediaPrime = $("mediaPrime");
 
@@ -2238,7 +2246,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         mediaPrime.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
       }
       var p = mediaPrime.play();
-      if (p && p.catch) p.catch(function(e){
+      if (p && p.then) p.then(function(){ markAudioUnlocked("media prime"); }, function(e){
         dbg("AUDIO-ROUTE", "Media element prime rejected (" + (e && e.name ? e.name : e) + ") — will retry on next tap");
       });
       else dbg("AUDIO-ROUTE", "Media element primed inside user gesture; audioSessionType=" + audioSessionType());
@@ -2289,6 +2297,15 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   var revealFullText = "";
   var speakToken = 0;             // guards async clip fetches against stops
   var clipFallbackNoted = false;  // sys note that the voice clip failed, once per session
+  // AUDIO-LOCK (Dec 10, 2026): auto-listen starts with no user gesture,
+  // so iOS Safari rejects every <audio>.play() until one tap — the clip
+  // bytes arrive fine and the turn still dies silent. audioUnlocked is
+  // set only when a play has actually succeeded; pendingLockedClip holds
+  // the reply whose clip was rejected for the lock, replayed after the
+  // first tap instead of dropped.
+  var audioUnlocked = false;
+  var pendingLockedClip = null;   // { text, speech, agent, voice, bubbleObj, token }
+  var soundPromptShown = false;   // the "Tap to enable sound" banner is visible
 
   function ensureClipAudio(){
     if (clipAudio) return clipAudio;
@@ -2306,11 +2323,82 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     // allowed on iOS.
     try {
       ensureClipAudio();
-      if (!clipAudio.src) clipAudio.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+      if (!clipAudio.paused) return; // a clip is already sounding — audio is unlocked, nothing to prime
+      // A failed clip leaves a stale URL on the element (blob, or an
+      // embedded shush data URI): priming must never replay it — the
+      // gate caught the prime re-playing a queued reply's blob, then
+      // the retry playing it again. Reset to the silent WAV first.
+      var silentWav = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+      if (clipAudio.src !== silentWav) clipAudio.src = silentWav;
       var p = clipAudio.play();
-      if (p && p.catch) p.catch(function(){});
+      if (p && p.then) p.then(function(){ markAudioUnlocked("clip prime"); }, function(){});
       dbg("CLIP", "Clip audio primed inside the tap gesture");
     } catch(e) {}
+  }
+  // ---------- Audio unlock: one tap, then clips play (Dec 10, 2026) ----------
+  // Auto-listen starts with no gesture, so the first clip play is
+  // rejected on iOS until the user taps something. These are the only
+  // places the locked flag clears: a prime play resolving, or a clip
+  // actually sounding (onplaying). A tap anywhere runs the same primes
+  // synchronously inside the gesture.
+  function markAudioUnlocked(reason){
+    if (audioUnlocked) return;
+    audioUnlocked = true;
+    dbg("AUDIO-ROUTE", "Audio unlocked (" + reason + ") — clips can play");
+    hideSoundPrompt();
+    retryPendingLockedClip();
+  }
+  function showSoundPrompt(){
+    if (soundPromptShown || audioUnlocked) return;
+    soundPromptShown = true;
+    soundBanner.classList.add("show");
+    dbg("AUDIO-ROUTE", "Sound prompt shown — audio locked, tap to enable sound");
+  }
+  function hideSoundPrompt(){
+    if (!soundPromptShown) return;
+    soundPromptShown = false;
+    soundBanner.classList.remove("show");
+  }
+  function unlockAudioFromTap(reason){
+    try { declareAudioSession("play-and-record", reason); } catch(e) {}
+    try { ensureAudioContextSync(reason); } catch(e) {}
+    try { primeMediaElement(); } catch(e) {}
+    try { primeClipAudio(); } catch(e) {}
+  }
+  function queueLockedClip(item){
+    // Keep only the latest unheard reply — an older one is superseded.
+    pendingLockedClip = item;
+    // End this turn the way a silent failure would, but WITHOUT the
+    // "voice clip didn't load" note: the clip is not dead, it is waiting
+    // for one tap. The full text is already shown.
+    fillBubbleText(item.bubbleObj, item.text);
+    finishReveal();
+    botSpeaking = false; setAvatarGlow(0); setMediaSession(false);
+    finishSpeakNow();
+    showSoundPrompt();
+    dbg("CLIP", "Reply queued for audio unlock (" + item.text.length + " chars) — tap Enable sound to hear it");
+  }
+  function retryPendingLockedClip(){
+    var item = pendingLockedClip;
+    pendingLockedClip = null;
+    if (!item) return;
+    if (!running || !live) { dbg("CLIP", "Queued reply dropped — session not live"); return; }
+    if (item.token !== speakToken) { dbg("CLIP", "Queued reply dropped — a newer turn started"); return; }
+    if (speakingNow || botSpeaking) { dbg("CLIP", "Queued reply dropped — another clip is already playing"); return; }
+    // Replay the whole reply, not just the failed chunk: nothing was
+    // heard, so it starts from the top. Long replies re-split into
+    // chunks; short ones play the cached blob via playChunkNow.
+    var sp = item.speech || { rate: 1, pitch: 1, volume: 1 };
+    speakingNow = true;
+    speakingAgent = item.agent; speakingVoice = item.voice;
+    lastSpeakingAgent = item.agent; lastSpeakingVoice = item.voice;
+    activeSpeakKey = item.agent + "|" + item.voice + "|" + item.text;
+    setAgentDisc(item.agent, true);
+    startReveal(item.bubbleObj, item.text);
+    item.bubbleObj.textEl.textContent = "…";
+    dbg("CLIP", "Replaying queued reply after audio unlock (" + item.text.length + " chars)");
+    if (item.text.length > CLIP_MAX_CHARS) { playReplyChunks(item.text, sp, item.bubbleObj, item.token, item.voice); return; }
+    playChunkNow(item.text, item.voice, sp, item.bubbleObj, item.token, null);
   }
   function noteFirstAudio(){
     if (!firstAudioPending) return;
@@ -2528,9 +2616,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       return fetchPromises[i];
     }
     function tokenDead(){ return myToken !== speakToken; }
-    function failRestSilently(){
+    function failRestSilently(reason){
       dbg("CLIP", "Clip failed for the rest of this reply (" + (text.length - offset) + " chars left) — staying silent, no device voice");
-      failClipSilently(text, bubbleObj, myToken);
+      failClipSilently(text, bubbleObj, myToken, reason);
     }
     function playNext(){
       if (tokenDead()) { fillBubbleText(bubbleObj, text); return; }
@@ -2541,7 +2629,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       var chunkOpts = {
         revealFrom: from, revealTo: to, fullText: text,
         onClipEnd: function(){ offset += chunks[i].length; idx++; playNext(); },
-        onClipFail: function(){ failRestSilently(); }
+        onClipFail: function(r){ failRestSilently(r); }
       };
       if (typeof playChunkNow === "function") {
         // Streaming route when the device can play a stream (see
@@ -2995,7 +3083,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       dbg("CLIP", "Streamed clip failed (" + reason + ") — staying silent, no device voice");
       teardownStream();
       if (onClipFail) { onClipFail(reason); return; }
-      failClipSilently(fullText, bubbleObj, myToken);
+      failClipSilently(fullText, bubbleObj, myToken, reason);
     }
     function streamPlaybackFailedToBlob(reason){
       // The managed source cannot play on this device (Dec 10, 2026 —
@@ -3210,7 +3298,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       // 'playing' event commits it, so a failed play records nothing.
       // CarPlay/MediaSession: the 'playing' event is the same media
       // route either way — this only changes when the metric is taken.
-      clipAudio.onplaying = function(){ clipAudio.onplaying = null; noteFirstAudio(); };
+      clipAudio.onplaying = function(){ clipAudio.onplaying = null; if (typeof markAudioUnlocked === "function") markAudioUnlocked("clip playing"); noteFirstAudio(); };
       setMediaSession(true);
       lastClipStatus = "playing streamed clip in " + agentName(speakingAgent || preferredAgent);
       dbg("CLIP", "Playing streamed voice clip (" + agentName(speakingAgent || preferredAgent) + ", " + text.length + " chars, volume=" + clipAudio.volume + ")");
@@ -3418,9 +3506,21 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       // the next turn's bubble.
       if (myRevealTimer) { clearInterval(myRevealTimer); if (revealTimer === myRevealTimer) revealTimer = 0; myRevealTimer = 0; }
       if (myToken !== speakToken) { fillBubbleText(bubbleObj, fullText); return; }
+      // AUDIO-LOCK (Dec 10, 2026): the clip bytes are fine but the page
+      // has never had a user gesture, so iOS rejects every play(). Queue
+      // the reply and prompt for one tap instead of dropping it silently.
+      // typeof guards: the clip gates extract this function into a
+      // sandbox without the unlock state.
+      if (typeof audioUnlocked !== "undefined" && !audioUnlocked &&
+          (reason === "play() rejected" || reason === "play() threw" || reason === "audio error" || reason === "clip never started") &&
+          typeof queueLockedClip === "function") {
+        queueLockedClip({ text: fullText, speech: sp, agent: speakingAgent || preferredAgent, voice: speakingVoice, bubbleObj: bubbleObj, token: myToken });
+        dbg("CLIP", "Clip playback failed (" + reason + ") while audio locked — queued for the first tap");
+        return;
+      }
       dbg("CLIP", "Clip playback failed (" + reason + ") — staying silent, no device voice");
       if (onClipFail) { onClipFail(reason); return; }
-      failClipSilently(fullText, bubbleObj, myToken);
+      failClipSilently(fullText, bubbleObj, myToken, reason);
     };
     var clipStarted = false; // set by onplay; the play-start watchdog below reads it
     clipAudio.onplay = function(){
@@ -3436,7 +3536,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       // log showed "First reply audio" 3283ms for a clip that errored
       // instantly and stayed silent). Arm the measurement here; the
       // 'playing' event commits it, so a failed play records nothing.
-      clipAudio.onplaying = function(){ clipAudio.onplaying = null; noteFirstAudio(); };
+      clipAudio.onplaying = function(){ clipAudio.onplaying = null; if (typeof markAudioUnlocked === "function") markAudioUnlocked("clip playing"); noteFirstAudio(); };
       setMediaSession(true);
       lastClipStatus = "playing clip in " + agentName(speakingAgent || preferredAgent);
       dbg("CLIP", "Playing voice clip (" + agentName(speakingAgent || preferredAgent) + ", " + text.length + " chars, " + (clipAudio.duration ? clipAudio.duration.toFixed(1) + "s" : "?s") + ", volume=" + clipAudio.volume + ")");
@@ -3519,7 +3619,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       clipPlaybackFailed("clip never started");
     }, 10000);
   }
-  function failClipSilently(fullText, bubbleObj, myToken){
+  function failClipSilently(fullText, bubbleObj, myToken, reason){
     // Dec 9, 2026 (Freddy): NO device-voice fallback, ever. If no clip
     // answers — fetch failed on every endpoint, or playback failed —
     // the reply stays silent and is shown as text. The page says so
@@ -3530,6 +3630,19 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     // bubble's saved record already holds it, and a turn that ends
     // silently must show the full reply, never just the tail.
     if (myToken !== speakToken) { fillBubbleText(bubbleObj, fullText); return; }
+    // AUDIO-LOCK (Dec 10, 2026): a play failure while audio is still
+    // locked is not a dead clip — queue the reply for the first tap
+    // instead of ending it silently (see clipPlaybackFailed). Fetch
+    // failures carry no lock-like reason and keep the old silent end.
+    // typeof guards: the clip gates extract this function into a
+    // sandbox without the unlock state.
+    if (typeof audioUnlocked !== "undefined" && !audioUnlocked &&
+        (reason === "play() rejected" || reason === "play() threw" || reason === "audio error" || reason === "clip never started") &&
+        typeof queueLockedClip === "function") {
+      queueLockedClip({ text: fullText, speech: null, agent: speakingAgent || preferredAgent, voice: speakingVoice, bubbleObj: bubbleObj, token: myToken });
+      dbg("CLIP", "Voice clip failed (" + reason + ") while audio locked — queued for the first tap");
+      return;
+    }
     lastClipStatus = "clip failed — silent (no device voice)";
     if (!clipFallbackNoted) {
       clipFallbackNoted = true;
@@ -4703,35 +4816,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
     return t;
   }
-  // Parse a self-introduction ("I'm <Name>") in the first 300 chars of
-  // a turn's text. Mirrors claimedAgentInText() in api/coach-reply.ts:
-  // the words are the claim the client hears, so the claim wins over
-  // the turn's agent/voice fields — the bubble and the clip voice
-  // follow the named agent. Same guard as the server: the claimed name
-  // must be followed by introduction punctuation, by "and"/"here", or
-  // by end of text, so "I'm Miles ahead" is not a claim.
-  function claimedAgentInText(text){
-    if (typeof text !== "string" || !text) return null;
-    var head = text.slice(0, 300);
-    var pats = [
-      /\bI'?m\s+([A-Za-z]+)/gi,
-      /\bI\s+am\s+([A-Za-z]+)/gi,
-      /\bmy\s+name\s+is\s+([A-Za-z]+)/gi,
-      /\bthis\s+is\s+([A-Za-z]+)/gi
-    ];
-    for (var p = 0; p < pats.length; p++) {
-      var re = pats[p];
-      re.lastIndex = 0;
-      var m;
-      while ((m = re.exec(head)) !== null) {
-        var info = agentInfo(m[1]);
-        if (!info) continue;
-        var after = text.slice(m.index + m[0].length);
-        if (/^\s*(?:[,.!?:;—–-]|\band\b|\bhere\b)/i.test(after) || after.replace(/^\s+|\s+$/g, "") === "") return info;
-      }
-    }
-    return null;
-  }
   // Normalize a brain response into {turns:[{agent,voice,text}]}. The
   // endpoint returns turns, each naming its voice; an old {reply} shape
   // (or a model that ignored the turns format) becomes one turn by the
@@ -4751,16 +4835,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         if (!t || typeof t.text !== "string") continue;
         var clean = cleanTurnText(t.text);
         if (!clean) continue;
-        var claimed = claimedAgentInText(clean);
-        var tAgent = claimed ? claimed.name : (agentInfo(t.voice) ? agentInfo(t.voice).name : (agentInfo(t.agent) ? agentInfo(t.agent).name : preferredAgent));
-        var tVoice = claimed ? claimed.id : (typeof t.voice === "string" ? t.voice : "");
-        turns.push({ agent: tAgent, voice: tVoice, text: clean });
+        var tAgent = agentInfo(t.voice) ? agentInfo(t.voice).name : (agentInfo(t.agent) ? agentInfo(t.agent).name : preferredAgent);
+        turns.push({ agent: tAgent, voice: (typeof t.voice === "string" ? t.voice : ""), text: clean });
       }
       if (turns.length) return turns;
     }
     if (data && typeof data.reply === "string" && data.reply.trim()) {
       var rc = cleanTurnText(data.reply);
-      if (rc) { var rcClaim = claimedAgentInText(rc); return [{ agent: rcClaim ? rcClaim.name : preferredAgent, voice: rcClaim ? rcClaim.id : "", text: rc }]; }
+      if (rc) return [{ agent: preferredAgent, voice: "", text: rc }];
     }
     return [];
   }
@@ -5431,6 +5513,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       startReminderChecker();
       setState("listening", "Listening — go ahead", "Speak naturally. Pause when you're done and it answers.");
       dbg("SESSION", "Live. Hybrid session: recognition + energy in the browser, brain via /api/coach-reply, voice via twelve-agent voice clips (no device-voice fallback — a failed clip stays silent).");
+      // AUDIO-LOCK (Dec 10, 2026): auto-listen starts with no gesture,
+      // so iOS blocks clip playback until one tap. If audio is still
+      // locked a couple of seconds after going live, say so plainly
+      // instead of letting the first reply die silently.
+      setTimeout(function(){
+        if (running && live && !audioUnlocked) showSoundPrompt();
+      }, 2000);
       dbg("SPEC-LOG", "SPEC warm-up: corrected out Dec 10, 2026 — no warm-up delay, pre-warm thinks from the first words; session elapsed is logged on every SPEC-LOG line");
       var hadPending = !!pendingText;
       resumeMemory().then(function(resumed){
@@ -5501,6 +5590,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     turnChain = Promise.resolve(); // a dead session answers nothing: the old chain is orphaned, new turns start fresh
     stopReminderChecker();
     silencedUntil = 0;
+    pendingLockedClip = null; // a queued reply dies with the session — its token is dead anyway
+    hideSoundPrompt();
     unmuteBotAudio();
     stopCoachAudio();
     stopStateTicker();
@@ -5522,6 +5613,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (reflectiveSilence || afterStopPending) { reflectiveSilence = false; afterStopPending = false; afterStop = true; dbg("SILENCE", "User typed again — reflective silence over"); }
     sendCoachTurn(text, { volume: "normal", pace: "normal", mood: "neutral", typed: true }, afterStop ? { afterStop: true } : {});
   }
+
+  // "Tap to enable sound" button: the gesture iOS needs, and the queued
+  // reply plays the moment the primes resolve.
+  $("soundEnableBtn").addEventListener("click", function(){
+    dbg("UI", "Enable sound tapped");
+    unlockAudioFromTap("sound prompt button");
+  });
 
   // ---------- Tap handling: audio unlock is synchronous, before any await ----------
   orb.addEventListener("click", function(){
@@ -5548,9 +5646,16 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   // a session. Never fires after an intentional stop: autoListenBlocked
   // is only set by a failed auto-start, and any start clears it.
   function onFirstInteraction(ev){
-    if (running || starting || !autoListenBlocked) return;
     var t = ev && ev.target;
-    if (t && t.closest && t.closest("button, input, textarea, select, a, label")) return;
+    var onControl = !!(t && t.closest && t.closest("button, input, textarea, select, a, label"));
+    // AUDIO-LOCK (Dec 10, 2026): any tap/keypress anywhere unlocks
+    // audio, even when the session is already live — auto-listen starts
+    // with no gesture, so the first tap is what lets clips play.
+    // Controls run their own unlock (orb, composer, sound button); this
+    // covers taps on empty space.
+    if (!audioUnlocked && !onControl) unlockAudioFromTap("first interaction");
+    if (running || starting || !autoListenBlocked) return;
+    if (onControl) return;
     dbg("AUTO-LISTEN", "first interaction — retrying auto-start");
     try { declareAudioSession("play-and-record", "first interaction auto-listen"); } catch(e) {}
     try { ensureAudioContextSync("first interaction auto-listen"); } catch(e) {}
