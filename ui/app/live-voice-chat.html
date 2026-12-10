@@ -914,8 +914,14 @@
   // The email-link landing used to offer only a passkey, with no QR and
   // no way into an authenticator app. This adds the TOTP path beside it
   // using the Supabase MFA calls in the same supabase-js 2.116.0 client
-  // (auth.mfa.enroll / challenge / verify / listFactors — verified in
-  // the shipped auth-js bundle). Enroll returns totp.qr_code as a
+  // (auth.mfa.enroll / challenge / verify / listFactors).
+  // CAREFUL: auth-js takes camelCase params and maps them to the
+  // snake_case wire fields itself — enroll({ factorType: "totp" }),
+  // challenge({ factorId }), verify({ factorId, challengeId, code }).
+  // Passing snake_case keys (factor_type / factor_id / challenge_id)
+  // sends undefined, and GoTrue answers "factor_type needs to be totp,
+  // phone, or webauthn". That was the Dec 10 bug: the first build
+  // passed snake_case and the sheet showed that exact error.
   // data:image/svg+xml URI (rendered as an <img>, with a raw-SVG
   // fallback), totp.uri as the otpauth:// deep link that jumps straight
   // into the Authenticator app, and totp.secret for manual entry.
@@ -991,8 +997,8 @@
     }
     if (btn) { btn.disabled = true; btn.textContent = "Making your code…"; }
     return authClient.auth.mfa.enroll({
-      factor_type: "totp",
-      friendly_name: "Authenticator app",
+      factorType: "totp",
+      friendlyName: "Authenticator app",
       issuer: "Mews2"
     }).then(function(res){
       if (btn) { btn.disabled = false; btn.textContent = "Set up authenticator app"; }
@@ -1025,7 +1031,7 @@
       totpShowSetup(true);
       var codeEl = document.getElementById("authTotpCode");
       if (codeEl) codeEl.focus();
-      return authClient.auth.mfa.challenge({ factor_id: authTotpFactorId });
+      return authClient.auth.mfa.challenge({ factorId: authTotpFactorId });
     }).then(function(res){
       if (!res) return { error: "enroll failed" };
       if (res.error) return res; // enroll step already showed this error
@@ -1050,8 +1056,8 @@
     var btn = document.getElementById("authTotpVerifyBtn");
     if (btn) { btn.disabled = true; btn.textContent = "Checking…"; }
     return authClient.auth.mfa.verify({
-      factor_id: authTotpFactorId,
-      challenge_id: authTotpChallengeId,
+      factorId: authTotpFactorId,
+      challengeId: authTotpChallengeId,
       code: code
     }).then(function(res){
       if (btn) { btn.disabled = false; btn.textContent = "Verify code"; }
