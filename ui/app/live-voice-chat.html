@@ -210,6 +210,14 @@
   #authNotice{color:var(--accent)}
   .authbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
   .authwho{flex:1;min-width:120px;font-size:13.5px;color:var(--ink2)}
+  /* Authenticator (TOTP) enrollment, Dec 10 2026: the QR needs a white
+     box to scan, and the secret is shown for manual entry. */
+  .totp-qr{background:#fff;border-radius:12px;padding:10px;display:inline-block;margin:10px 0}
+  .totp-qr img{display:block;width:180px;height:180px}
+  .totp-qr svg{display:block;width:180px;height:180px}
+  .totp-secret{font-size:12.5px;color:var(--muted);word-break:break-all}
+  .totp-secret code{color:var(--ink);font-size:12.5px}
+  .totp-open{display:inline-flex;align-items:center;justify-content:center;min-height:50px}
 </style>
 </head>
 <body>
@@ -254,6 +262,26 @@
             <button class="smallbtn" id="authAddPasskeyBtn" type="button">Add a passkey</button>
             <button class="smallbtn" id="authSkipPasskeyBtn" type="button">Not now</button>
           </div>
+          <div class="auth-or" aria-hidden="true"><span></span>or<span></span></div>
+          <div id="authTotpBox">
+            <p class="voicenote">Or add an authenticator app: scan the code below, or open it straight in your app, then enter the 6-digit code it shows.</p>
+            <div class="authrow" id="authTotpStartRow">
+              <button class="smallbtn" id="authTotpBtn" type="button">Set up authenticator app</button>
+            </div>
+            <div id="authTotpSetup" hidden>
+              <div class="totp-qr" id="authTotpQr"></div>
+              <div class="authrow">
+                <a class="smallbtn totp-open" id="authTotpOpenLink" href="#">Open in Authenticator</a>
+              </div>
+              <p class="totp-secret" id="authTotpSecretLine">Secret (type it in by hand if the code won't scan): <code id="authTotpSecret"></code></p>
+              <form id="authTotpForm">
+                <label class="sr-only" for="authTotpCode">6-digit code from your authenticator app</label>
+                <input type="text" id="authTotpCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="000000">
+                <button class="smallbtn authwide" type="submit" id="authTotpVerifyBtn">Verify code</button>
+              </form>
+            </div>
+            <p class="voicenote" id="authTotpDone" hidden>Authenticator app added — your account has a second way to sign in.</p>
+          </div>
         </div>
         <p class="sample-err" id="authError" role="alert"></p>
         <p class="voicenote" id="authNotice" role="status"></p>
@@ -267,6 +295,7 @@
     <div class="authbar" id="authBar" hidden>
       <span class="authwho" id="authWho"></span>
       <button class="smallbtn" id="authBarPasskeyBtn" type="button">Add a passkey</button>
+      <button class="smallbtn" id="authBarTotpBtn" type="button">Add authenticator</button>
       <button class="smallbtn" id="authBarSignOutBtn" type="button">Sign out</button>
     </div>
   </div>
@@ -636,6 +665,7 @@
     authShowNotice("");
     stopConditionalPasskey();
     if (name === "email") startConditionalPasskey();
+    if (name === "passkey") refreshTotpState();
   }
 
   function showAuthGate(step){
@@ -880,6 +910,165 @@
     });
   }
 
+  // --- Authenticator app (TOTP) enrollment, Dec 10 2026, Freddy ---
+  // The email-link landing used to offer only a passkey, with no QR and
+  // no way into an authenticator app. This adds the TOTP path beside it
+  // using the Supabase MFA calls in the same supabase-js 2.116.0 client
+  // (auth.mfa.enroll / challenge / verify / listFactors — verified in
+  // the shipped auth-js bundle). Enroll returns totp.qr_code as a
+  // data:image/svg+xml URI (rendered as an <img>, with a raw-SVG
+  // fallback), totp.uri as the otpauth:// deep link that jumps straight
+  // into the Authenticator app, and totp.secret for manual entry.
+  // Enrollment is additive: passkey still works, email-code sign-in
+  // still works, and nothing here requires AAL2 to use the coach.
+  var authTotpFactorId = null;
+  var authTotpChallengeId = null;
+
+  function totpAvailable(){
+    return !!(authClient && authClient.auth && authClient.auth.mfa &&
+      typeof authClient.auth.mfa.enroll === "function" &&
+      typeof authClient.auth.mfa.challenge === "function" &&
+      typeof authClient.auth.mfa.verify === "function" &&
+      typeof authClient.auth.mfa.listFactors === "function");
+  }
+  function totpErrorText(err){
+    var msg = typeof err === "string" ? err : ((err && (err.message || err.msg || err.error_description)) || "");
+    var lower = String(msg).toLowerCase();
+    if (/mfa/i.test(lower) && /not enabled|disabled|not allowed|not supported/i.test(lower))
+      return "Authenticator sign-in isn't turned on for this project yet. Turn on TOTP under Authentication > MFA in the Supabase Dashboard, then try again.";
+    if (/invalid.*(code|otp|token)|verification failed|incorrect/i.test(lower))
+      return "That code is not right. Check your authenticator app and try again.";
+    if (/expired/i.test(lower))
+      return "That setup expired. Tap 'Set up authenticator app' again for a fresh code.";
+    return msg || "Authenticator setup failed. Try again.";
+  }
+  function totpShowSetup(show){
+    var s = document.getElementById("authTotpSetup");
+    var r = document.getElementById("authTotpStartRow");
+    var d = document.getElementById("authTotpDone");
+    if (s) s.hidden = !show;
+    if (r) r.hidden = show;
+    if (d) d.hidden = true;
+  }
+  function totpShowDone(){
+    var s = document.getElementById("authTotpSetup");
+    var r = document.getElementById("authTotpStartRow");
+    var d = document.getElementById("authTotpDone");
+    if (s) s.hidden = true;
+    if (r) r.hidden = true;
+    if (d) d.hidden = false;
+  }
+  // Best effort, silent on failure: if a verified TOTP factor already
+  // exists, show "added" instead of offering enrollment again.
+  function refreshTotpState(){
+    if (!totpAvailable()) return;
+    authClient.auth.mfa.listFactors().then(function(res){
+      if (res.error || !res.data) return;
+      var list = res.data.totp || [];
+      var verified = false;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && list[i].status === "verified") { verified = true; break; }
+      }
+      if (verified) {
+        totpShowDone();
+      } else {
+        // No verified factor: the offer stands, even if a previous
+        // abandoned setup hid the start row.
+        var s = document.getElementById("authTotpSetup");
+        var r = document.getElementById("authTotpStartRow");
+        var d = document.getElementById("authTotpDone");
+        if (s) s.hidden = true;
+        if (r) r.hidden = false;
+        if (d) d.hidden = true;
+      }
+    }).catch(function(){ /* no session yet, or list failed — offer stands */ });
+  }
+  function startTotpEnroll(){
+    var btn = document.getElementById("authTotpBtn");
+    if (!totpAvailable()) {
+      authShowError("This sign-in version doesn't support authenticator setup. Reload the page and try again.");
+      return Promise.resolve({ error: "totp unavailable" });
+    }
+    if (btn) { btn.disabled = true; btn.textContent = "Making your code…"; }
+    return authClient.auth.mfa.enroll({
+      factor_type: "totp",
+      friendly_name: "Authenticator app",
+      issuer: "Mews2"
+    }).then(function(res){
+      if (btn) { btn.disabled = false; btn.textContent = "Set up authenticator app"; }
+      if (res.error || !res.data || !res.data.totp) {
+        authShowError(totpErrorText(res.error));
+        return { error: (res.error && res.error.message) || "enroll failed" };
+      }
+      authTotpFactorId = res.data.id;
+      var totp = res.data.totp;
+      // QR: the client returns a data:image/svg+xml URI — render it as
+      // an image. If that fails to paint, fall back to the raw SVG.
+      var qrWrap = document.getElementById("authTotpQr");
+      if (qrWrap) {
+        qrWrap.innerHTML = "";
+        var img = document.createElement("img");
+        img.alt = "Scan this code with your authenticator app";
+        img.src = totp.qr_code || "";
+        img.onerror = function(){
+          try {
+            var raw = String(totp.qr_code || "").replace(/^data:image\/svg\+xml;utf-8,/, "");
+            qrWrap.innerHTML = decodeURIComponent(raw);
+          } catch (e) { /* leave the secret + deep link as the path in */ }
+        };
+        qrWrap.appendChild(img);
+      }
+      var link = document.getElementById("authTotpOpenLink");
+      if (link) link.href = totp.uri || "#";
+      var sec = document.getElementById("authTotpSecret");
+      if (sec) sec.textContent = totp.secret || "";
+      totpShowSetup(true);
+      var codeEl = document.getElementById("authTotpCode");
+      if (codeEl) codeEl.focus();
+      return authClient.auth.mfa.challenge({ factor_id: authTotpFactorId });
+    }).then(function(res){
+      if (!res) return { error: "enroll failed" };
+      if (res.error) return res; // enroll step already showed this error
+      if (!res.data || !res.data.id) {
+        authShowError(totpErrorText(res.error));
+        return { error: (res.error && res.error.message) || "challenge failed" };
+      }
+      authTotpChallengeId = res.data.id;
+      authShowNotice("Code ready — scan it or open it in your app, then enter the 6-digit code.");
+      return {};
+    }).catch(function(err){
+      if (btn) { btn.disabled = false; btn.textContent = "Set up authenticator app"; }
+      authShowError(totpErrorText(err));
+      return { error: (err && err.message) || "enroll failed" };
+    });
+  }
+  function verifyTotpCode(code){
+    if (!authTotpFactorId || !authTotpChallengeId) {
+      authShowError("Tap 'Set up authenticator app' first so there is a code to check.");
+      return Promise.resolve({ error: "no challenge" });
+    }
+    var btn = document.getElementById("authTotpVerifyBtn");
+    if (btn) { btn.disabled = true; btn.textContent = "Checking…"; }
+    return authClient.auth.mfa.verify({
+      factor_id: authTotpFactorId,
+      challenge_id: authTotpChallengeId,
+      code: code
+    }).then(function(res){
+      if (btn) { btn.disabled = false; btn.textContent = "Verify code"; }
+      if (res.error) { authShowError(totpErrorText(res.error)); return { error: res.error.message || "verify failed" }; }
+      authTotpFactorId = null;
+      authTotpChallengeId = null;
+      totpShowDone();
+      authShowNotice("Authenticator added — your account has a second way to sign in.");
+      setTimeout(hideAuthGate, 1200);
+      return {};
+    }).catch(function(err){
+      if (btn) { btn.disabled = false; btn.textContent = "Verify code"; }
+      authShowError(totpErrorText(err));
+      return { error: (err && err.message) || "verify failed" };
+    });
+  }
+
   // --- Boot: config -> SDK -> client -> session -> gate or coach ---
   function bootAuth(){
     // The email link lands here with the session in the URL (magic
@@ -1029,6 +1218,17 @@
     document.getElementById("authSkipPasskeyBtn").addEventListener("click", function(){
       hideAuthGate();
     });
+    // Authenticator (TOTP) enrollment on the same offer step.
+    document.getElementById("authTotpBtn").addEventListener("click", function(){
+      authShowError("");
+      startTotpEnroll();
+    });
+    document.getElementById("authTotpForm").addEventListener("submit", function(e){
+      e.preventDefault();
+      var code = (document.getElementById("authTotpCode").value || "").replace(/\D/g, "").slice(0, 6);
+      if (code.length !== 6) { authShowError("Enter the 6-digit code from your authenticator app."); return; }
+      verifyTotpCode(code);
+    });
     // Persistent auth bar (signed-in state).
     document.getElementById("authBarPasskeyBtn").addEventListener("click", function(){
       var btn = document.getElementById("authBarPasskeyBtn");
@@ -1038,6 +1238,11 @@
         if (r.error) { addBubble("sys", r.error); return; }
         addBubble("sys", "Passkey added to this device — next time it's just Face ID, no code.");
       });
+    });
+    document.getElementById("authBarTotpBtn").addEventListener("click", function(){
+      // Re-opens the offer step, which now carries the authenticator
+      // section beside the passkey button.
+      showAuthGate("passkey");
     });
     document.getElementById("authBarSignOutBtn").addEventListener("click", function(){
       // Sign out ends the session and clears this person's saved
