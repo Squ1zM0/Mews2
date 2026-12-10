@@ -119,10 +119,18 @@
   .banner p{margin:0}
 
   .controls-row{display:flex;gap:8px;margin-top:12px}
-  .controls-row .ctl{flex:1;min-width:0;border:1px solid var(--line2);background:var(--panel);color:var(--ink);border-radius:12px;padding:9px 10px;font:inherit;font-weight:600;font-size:13.5px;display:flex;flex-direction:column;align-items:flex-start;gap:1px;cursor:pointer;text-align:left;min-height:44px}
+  .controls-row .ctl{flex:1;min-width:0;border:1px solid var(--line2);background:var(--panel);color:var(--ink);border-radius:12px;padding:9px 10px;font:inherit;font-weight:600;font-size:13.5px;display:flex;flex-direction:column;align-items:flex-start;gap:1px;cursor:pointer;text-align:left;min-height:44px;overflow-wrap:break-word}
   .controls-row .ctl:hover{background:var(--panel2)}
   .controls-row .ctl .vdesc{font-weight:500;color:var(--muted);font-size:12px}
   .controls-row .ctl[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+  /* Phone: four-across squeezes each card to ~85px and clips long labels,
+     so the row becomes a 2x2 grid with room to breathe (Dec 10, 2026). */
+  @media (max-width:560px){
+    .controls-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    .controls-row .ctl{padding:11px 12px;min-height:56px;justify-content:center}
+    .controls-row .ctl>span:first-child{line-height:1.25}
+    .controls-row .ctl .vdesc{line-height:1.35}
+  }
   .about{margin-top:14px;color:var(--muted);font-size:13px}
   .about summary{cursor:pointer;font-weight:600;color:var(--ink2)}
   .about p{margin:8px 0 0}
