@@ -12,7 +12,10 @@
 // tunnel URL as a fallback.
 //
 // The clip service lives on the Cobalt VM (127.0.0.1:8177) and is exposed
-// publicly at https://curly-knives-win.loca.lt/clip. Vercel cannot reach
+// publicly at https://cold-chipmunk-11.loca.lt/clip (Dec 9, 2026: the
+// curly-knives-win subdomain was taken after a VM restart, so the
+// tunnel now lives on a fresh random name — see the page's
+// CLIP_ENDPOINTS, which must match). Vercel cannot reach
 // the VM's localhost, so the proxy forwards to the public tunnel URL
 // server-side, with the Bypass-Tunnel-Reminder header the tunnel
 // requires. Set CLIP_SERVICE_URL to point it somewhere else.
@@ -84,7 +87,7 @@ async function verifyAuth(req) {
 }
 
 var CLIP_SERVICE_URL =
-  process.env.CLIP_SERVICE_URL || "https://curly-knives-win.loca.lt/clip";
+  process.env.CLIP_SERVICE_URL || "https://cold-chipmunk-11.loca.lt/clip";
 var MAX_TEXT = 600; // the clip service's cap (HTTP 413 above it)
 var FETCH_TIMEOUT_MS = 9000; // under the 10s default serverless limit
 
