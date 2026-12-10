@@ -423,11 +423,13 @@
   // localtunnel URL as fallback. Tried in order; the first one that
   // answers wins. Nemo's parallel clip service (local only, port 8787,
   // POST /render) has no public URL yet; it becomes the alternate here
-  // if this tunnel dies and Nemo's gets a public URL. Dec 9, 2026:
-  // the tunnel subdomain is cold-chipmunk-11 — curly-knives-win was
-  // taken after a VM restart, so a future restart rolls a new random
-  // name and BOTH this list and api/clip.ts must be updated to match.
-  var CLIP_ENDPOINTS = ["/api/clip", "https://cold-chipmunk-11.loca.lt/clip"];
+  // if this tunnel dies and Nemo's gets a public URL. Dec 10, 2026:
+  // the tunnel moved from localtunnel to Pinggy (localtunnel.me
+  // allocation is dead from this egress) — the URL is random per start
+  // and expires after 60 minutes (Pinggy free tier), so a restart rolls
+  // a new name and BOTH this list and api/clip.ts must be updated to
+  // match. Two Pinggy hosts are listed: both serve the same tunnel.
+  var CLIP_ENDPOINTS = ["/api/clip", "https://wnfjg-2606-54c1-1-230--417-18.run.pinggy-free.link/clip", "https://wntbt-2606-54c1-1-230--417-18.free.pinggy.net/clip"];
   var CLIP_TIMEOUT_MS = 45000; // one render runs ~12s and the service renders one at a time, so a queued render can take ~36s — a slow clip must not stall the flow
   var CLIP_RETRY_DELAY_MS = 1500; // one retry after a fast clip failure (see fetchClipBlob): long enough for a tunnel blip to clear, short enough that a dead endpoint still falls back quickly
   var CLIP_MAX_CHARS = 580; // clip service caps a request at 600 chars (HTTP 413 above it) — replies longer than this are split into sequential clips under the cap (see splitReplyIntoChunks)
@@ -943,12 +945,43 @@
     var t = raw.replace(/^\s+|\s+$/g, "").toLowerCase();
     if (!t) return null;
     var pools = [{ agent: "nemo", list: FEMALE_VOICES }, { agent: "unix", list: MALE_VOICES }];
-    for (var p = 0; p < pools.length; p++) {
-      for (var i = 0; i < pools[p].list.length; i++) {
-        var v = pools[p].list[i];
+    var p, i, v;
+    // 1. Exact id or exact name — the only forms the brain should emit.
+    for (p = 0; p < pools.length; p++) {
+      for (i = 0; i < pools[p].list.length; i++) {
+        v = pools[p].list[i];
         if (t === v[0].toLowerCase() || t === v[1].toLowerCase()) return { id: v[0], name: v[1], agent: pools[p].agent, desc: v[2] };
       }
     }
+    // 2. Fused id — the brain's observed malformation (Dec 10, 2026:
+    // "aria_v2:MAI_01", "myrtle_v2:MAI_01", "helio_v2:MAI_01"): a voice
+    // NAME joined to a suffix. The name carries the intent — the brain
+    // reuses MAI_01 as a default suffix for every voice — so a leading
+    // known voice name wins over the suffix. ("myrtle_v2:MAI_01" is
+    // Myrtle, not Aria; mapping by suffix alone would send every fused
+    // id to Aria.) Mirrors voiceInfo() in api/coach-reply.ts.
+    var head = t.split(/[:\/]/)[0].replace(/_v\d+.*$/, "").split(/[^a-z]/)[0];
+    if (head) {
+      for (p = 0; p < pools.length; p++) {
+        for (i = 0; i < pools[p].list.length; i++) {
+          v = pools[p].list[i];
+          if (head === v[1].toLowerCase()) return { id: v[0], name: v[1], agent: pools[p].agent, desc: v[2] };
+        }
+      }
+    }
+    // 3. Suffix match — an id with an unknown prefix but a real suffix
+    // ("x:MAI_03", or a bare suffix "MAI_03"): the suffix names the voice.
+    var suf = t.indexOf(":") >= 0 ? t.slice(t.lastIndexOf(":") + 1) : t;
+    if (suf) {
+      for (p = 0; p < pools.length; p++) {
+        for (i = 0; i < pools[p].list.length; i++) {
+          v = pools[p].list[i];
+          if (suf === v[0].slice(v[0].lastIndexOf(":") + 1).toLowerCase()) return { id: v[0], name: v[1], agent: pools[p].agent, desc: v[2] };
+        }
+      }
+    }
+    // Unrecognizable: null. Callers fall back to the pool-first voice for
+    // that agent — an invalid id is never sent in a clip request.
     return null;
   }
   function voiceName(id){ var info = voiceInfo(id); return info ? info.name : ""; }
@@ -1509,7 +1542,14 @@
     var bubble = document.createElement("div");
     bubble.className = "bubble";
     var whoEl = document.createElement("span");
-    whoEl.className = "who"; whoEl.textContent = who === "user" ? "You" : agentName(bubbleAgent);
+    // One label per turn, "Agent · Voice" — the voice the turn actually
+    // speaks in, never a second label echoed from the reply text (the
+    // brain sometimes echoes its history marker "[Nemo · Myrtle] " into
+    // its own reply; cleanTurnText strips that, so the bubble label is
+    // the only one). No voice named yet: just the agent.
+    var whoLabel = who === "user" ? "You" : agentName(bubbleAgent);
+    if (who === "bot") { var wv = voiceName(voice); if (wv) whoLabel += " · " + wv; }
+    whoEl.className = "who"; whoEl.textContent = whoLabel;
     var textEl = document.createElement("span");
     textEl.className = "btext"; textEl.textContent = text || "";
     var timeEl = document.createElement("time");
@@ -1538,11 +1578,71 @@
     saveSession();
     followChat(false);
   }
+  // User transcript: interim REPLACES, final COMMITS (Dec 10, 2026:
+  // Freddy's long message repeated itself over and over in the
+  // transcript — interim results were appended, and iOS re-delivers
+  // interim text with shifting word boundaries, so neither the old
+  // prefix check nor the suffix check caught the overlap and whole
+  // fragments got appended again and again. Interim is now in-progress
+  // text only: each interim event REPLACES interimUserText, never
+  // appends. A final result COMMITS into committedUserText with a
+  // word-level overlap merge, so a final that restates the interim, or
+  // a re-delivered final, never doubles. The bubble always shows
+  // committed + interim, never more — and only finals reach the brain.
+  var committedUserText = ""; // final results committed this turn
+  var interimUserText = "";   // in-progress interim text, replaced per event
+  function resetUserTurnText(){ committedUserText = ""; interimUserText = ""; }
+  // Merge a new final fragment into committed text without doubling:
+  // containment either way, else the longest word-level suffix/prefix
+  // overlap, else a space join. Word compare is case-insensitive so a
+  // re-delivery with different capitalisation still merges.
+  function mergeFinalText(committed, frag){
+    if (typeof frag !== "string") return committed || "";
+    frag = frag.replace(/^\s+|\s+$/g, "");
+    if (!frag) return committed || "";
+    if (!committed) return frag;
+    if (committed.indexOf(frag) >= 0) return committed;
+    if (frag.indexOf(committed) >= 0) return frag;
+    var cw = committed.split(/\s+/), fw = frag.split(/\s+/);
+    var max = Math.min(cw.length, fw.length);
+    for (var k = max; k >= 1; k--) {
+      var same = true;
+      for (var j = 0; j < k; j++) {
+        if (cw[cw.length - k + j].toLowerCase() !== fw[j].toLowerCase()) { same = false; break; }
+      }
+      if (same) return cw.concat(fw.slice(k)).join(" ");
+    }
+    return committed + " " + frag;
+  }
+  function renderUserBubble(){
+    if (!currentUserBubble) return;
+    // Merge, not concatenate: a restarted recognition session can
+    // re-deliver the tail of the committed text as fresh interim, and
+    // plain concatenation would double it in the display.
+    var shown = mergeFinalText(committedUserText, interimUserText);
+    currentUserBubble.textEl.textContent = shown;
+    currentUserBubble.record.text = shown;
+    saveSession();
+    followChat(false);
+  }
+  function userInterim(fragment){
+    if (!fragment) return;
+    if (!currentUserBubble) { currentUserBubble = addBubble("user", ""); committedUserText = ""; interimUserText = ""; }
+    interimUserText = fragment; // REPLACE the in-progress text, never append
+    renderUserBubble();
+  }
   function userTranscript(fragment){
-    // Speaking breaks silence mode: the user wants the coach back.
+    // Final result: commit it. Speaking breaks silence mode: the user
+    // wants the coach back.
     if (isSilenced()) { silencedUntil = 0; unmuteBotAudio(); dbg("SILENCE", "User spoke — silence mode off"); }
-    if (!currentUserBubble) { currentUserBubble = addBubble("user", ""); }
-    appendTranscript(currentUserBubble, fragment);
+    if (!fragment) return;
+    var f = fragment.replace(/^\s+|\s+$/g, "");
+    if (!f) return;
+    if (!currentUserBubble) { currentUserBubble = addBubble("user", ""); committedUserText = ""; interimUserText = ""; }
+    // The final restates (or extends) the interim: merge, don't append.
+    committedUserText = mergeFinalText(mergeFinalText(committedUserText, interimUserText), f);
+    interimUserText = "";
+    renderUserBubble();
   }
   // No mid-sentence voice-change detector any more: the pipeline interrupts
   // the coach on barge-in by itself, and the transcript reaches the coach,
@@ -2348,7 +2448,7 @@
       if (interim) {
         if (isSilenced()) { silencedUntil = 0; unmuteBotAudio(); dbg("SILENCE", "User spoke — silence mode off"); }
         if (reflectiveSilence) { reflectiveSilence = false; dbg("SILENCE", "User spoke again — reflective silence over"); }
-        userTranscript(interim);
+        userInterim(interim);
         // The user is still speaking mid-thought: a held turn waits
         // for the real finish, so re-arm the adaptive hold instead
         // of letting it fire on the pause.
@@ -2476,6 +2576,7 @@
       var text = pendingTurnText; pendingTurnText = "";
       var afterStop = pendingTurnAfterStop; pendingTurnAfterStop = false;
       currentUserBubble = null;
+      resetUserTurnText();
       turnSpeechTotalMs = 0;
       lastUserSpeechEndAt = pendingTurnEndedAt || Date.now();
       var energy = computeEnergy(text);
@@ -2489,6 +2590,7 @@
     if (pendingTurnTimer) { clearTimeout(pendingTurnTimer); pendingTurnTimer = 0; }
     pendingTurnText = ""; pendingTurnAfterStop = false;
     turnSpeechTotalMs = 0;
+    resetUserTurnText();
   }
   function finalizeTurn(finalText){
     if (!running) return;
@@ -2507,7 +2609,10 @@
     // merged text goes to the brain only once the window expires.
     // currentUserBubble stays set so a resumed final appends to the
     // same user bubble instead of starting a second one.
-    pendingTurnText = pendingTurnText ? pendingTurnText + " " + finalText : finalText;
+    // Merge, never blind-append: a re-delivered final (recognition
+    // restart, or a final restating the interim) must not duplicate in
+    // the text sent to the brain.
+    pendingTurnText = mergeFinalText(pendingTurnText, finalText);
     pendingTurnAfterStop = pendingTurnAfterStop || afterStop;
     pendingTurnEndedAt = Date.now();
     armTurnHold();
@@ -2543,26 +2648,76 @@
   // showing the matching sys bubble. Shared by the turn and by the
   // echo guard's one re-ask, so both paths parse the same way.
   var BRAIN_RETRY_DELAY_MS = 2000; // one retry after a fast brain failure (Dec 9, 2026: rapid-fire turns timed out at the 9s server window while the free-tier brain was slow — a single retry lands the turn instead of failing it; only 502/network errors retry, never 503-setup or 400s, and the call is stateless so a retry cannot double-apply anything)
+  var BRAIN_FETCH_TIMEOUT_MS = 15000; // page-side ceiling: the function must answer inside Vercel's 10s window, so no response in 15s means hung — abort and retry once instead of hanging the turn forever (the old fetch had no timeout at all).
   function postBrain(payload, retried){
     var brainHeaders = { "Content-Type": "application/json" };
     var ah = authHeaders(); for (var k in ah) brainHeaders[k] = ah[k];
-    return fetch(COACH_REPLY_URL, { method: "POST", headers: brainHeaders, body: JSON.stringify(payload) }).then(function(res){
-      return res.json().then(function(data){
-        return { status: res.status, data: data || {} };
+    var ctrl = ("AbortController" in window) ? new AbortController() : null;
+    var timer = null;
+    if (ctrl) timer = setTimeout(function(){ ctrl.abort(); }, BRAIN_FETCH_TIMEOUT_MS);
+    return fetch(COACH_REPLY_URL, { method: "POST", headers: brainHeaders, body: JSON.stringify(payload), signal: ctrl ? ctrl.signal : undefined }).then(function(res){
+      // A function killed by Vercel at the 10s platform limit answers
+      // with a non-JSON 504 page, not the endpoint's JSON 502 — res.json()
+      // would reject and the turn would fail as a network error. Parse
+      // defensively and treat non-JSON as a retryable brain failure.
+      // (Dec 10, 2026: "Brain fetch failed" fired twice in one session —
+      // the catch branch below, which is where a res.json() rejection
+      // lands as well as a real network drop.)
+      return res.text().then(function(t){
+        if (timer) clearTimeout(timer);
+        var data = {};
+        try { data = JSON.parse(t) || {}; } catch (e) { data = {}; }
+        return { status: res.status, data: data, nonJson: !t || t.charAt(0) !== "{" };
       });
     }).then(function(r){
-      if (r.status === 502 && !retried) {
-        dbg("COACH", "Brain answered 502 — retrying once after " + BRAIN_RETRY_DELAY_MS + "ms");
+      if ((r.status === 502 || r.status === 504 || r.nonJson) && !retried) {
+        dbg("COACH", "Brain answered " + r.status + (r.nonJson ? " (non-JSON — function killed at the platform limit?)" : "") + " — retrying once after " + BRAIN_RETRY_DELAY_MS + "ms");
         return new Promise(function(resolve){ setTimeout(resolve, BRAIN_RETRY_DELAY_MS); }).then(function(){ return postBrain(payload, true); });
       }
       return r;
     }).catch(function(e){
+      if (timer) clearTimeout(timer);
       if (!retried) {
-        dbg("COACH", "Brain fetch failed — retrying once after " + BRAIN_RETRY_DELAY_MS + "ms");
+        dbg("COACH", "Brain fetch failed (" + (e && e.name === "AbortError" ? "timed out after " + BRAIN_FETCH_TIMEOUT_MS + "ms" : "network") + ") — retrying once after " + BRAIN_RETRY_DELAY_MS + "ms");
         return new Promise(function(resolve){ setTimeout(resolve, BRAIN_RETRY_DELAY_MS); }).then(function(){ return postBrain(payload, true); });
       }
       return { status: 502, data: { error: "Could not reach the coach brain. Try again." } };
     });
+  }
+  // Pull spoken text out of a malformed or partial turns JSON without
+  // ever showing the JSON itself. The brain sometimes returns turns JSON
+  // the server could not rescue (truncated mid-string) — Dec 10, 2026:
+  // those replies reached the page as literal {"turns": [...]} in a
+  // bubble. This salvages the "text" (or "reply") string values,
+  // unescaped, joined in order; "" when nothing is salvageable, so the
+  // caller drops the turn instead of showing raw JSON. Never returns
+  // the JSON itself. Mirrors salvageJsonText() in api/coach-reply.ts.
+  function salvageJsonText(content){
+    if (typeof content !== "string" || !content) return "";
+    var out = [];
+    var re = new RegExp('"(?:text|reply)"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"', "g");
+    var m;
+    while ((m = re.exec(content)) !== null) {
+      var val = "";
+      try { val = JSON.parse('"' + m[1] + '"'); } catch (e) { val = ""; }
+      if (typeof val === "string" && val.trim()) out.push(val.trim());
+    }
+    return out.join(" ");
+  }
+  // Clean one turn's text for display/speech: strip a leading history
+  // label the brain echoed into its own reply ("[Nemo · Myrtle] ..."
+  // would otherwise double the bubble's own "Nemo · Myrtle" label), and
+  // never let a JSON wrapper through as spoken text — a turn whose text
+  // IS a turns/reply JSON object is salvaged to its text values, or
+  // dropped ("") when nothing can be salvaged.
+  function cleanTurnText(text){
+    if (typeof text !== "string") return "";
+    var t = text.replace(/^\s+|\s+$/g, "");
+    t = t.replace(/^\[(Nemo|Unix)\s*·\s*[A-Za-z]+\]\s*/, "");
+    if (t.charAt(0) === "{" && (t.indexOf('"turns"') >= 0 || t.indexOf('"text"') >= 0 || t.indexOf('"reply"') >= 0)) {
+      return salvageJsonText(t);
+    }
+    return t;
   }
   // Normalize a brain response into {turns:[{agent,voice,text}]}. The
   // endpoint returns turns, each naming its voice; an old {reply} shape
@@ -2570,17 +2725,26 @@
   // preferred coach with no voice named, so the session never breaks on
   // the format — the turn resolves to that coach's continuity voice.
   function turnsFromResponse(data){
+    // The voice stays exactly as the brain named it here (raw string) —
+    // it is resolved to a valid pool voice at speak time, in
+    // speakReplyNow / the speakTurnsAsync silent branches, so no clip
+    // request can ever carry a broken id. Text is cleaned here: a turn
+    // whose text is raw JSON is salvaged to its spoken words, or dropped
+    // when nothing can be salvaged — raw JSON never reaches a bubble.
     if (data && Array.isArray(data.turns) && data.turns.length) {
       var turns = [];
       for (var i = 0; i < data.turns.length && turns.length < 2; i++) {
         var t = data.turns[i];
-        if (!t || typeof t.text !== "string" || !t.text.trim()) continue;
-        turns.push({ agent: (t.agent === "unix" ? "unix" : "nemo"), voice: (typeof t.voice === "string" ? t.voice : ""), text: t.text });
+        if (!t || typeof t.text !== "string") continue;
+        var clean = cleanTurnText(t.text);
+        if (!clean) continue;
+        turns.push({ agent: (t.agent === "unix" ? "unix" : "nemo"), voice: (typeof t.voice === "string" ? t.voice : ""), text: clean });
       }
       if (turns.length) return turns;
     }
     if (data && typeof data.reply === "string" && data.reply.trim()) {
-      return [{ agent: preferredAgent, voice: "", text: data.reply }];
+      var rc = cleanTurnText(data.reply);
+      if (rc) return [{ agent: preferredAgent, voice: "", text: rc }];
     }
     return [];
   }
@@ -2672,7 +2836,7 @@
     if (!turns || !turns.length) return Promise.resolve();
     if (!running) return Promise.resolve();
     if (reflectiveSilence || isSilenced()) {
-      turns.forEach(function(t){ addBubble("bot", t.text, undefined, false, t.agent); });
+      turns.forEach(function(t){ var rv = resolveTurnVoice(t.agent, t.voice); addBubble("bot", cleanTurnText(t.text), undefined, false, rv.agent, rv.voice); });
       currentBotBubble = null;
       dbg("SPEECH", "Reflective silence — replies shown as text, not spoken");
       return Promise.resolve();
@@ -2681,7 +2845,7 @@
     turns.forEach(function(t){
       chain = chain.then(function(){
         if (!running) return;
-        if (reflectiveSilence || isSilenced()) { addBubble("bot", t.text, undefined, false, t.agent); currentBotBubble = null; return; }
+        if (reflectiveSilence || isSilenced()) { var rv2 = resolveTurnVoice(t.agent, t.voice); addBubble("bot", cleanTurnText(t.text), undefined, false, rv2.agent, rv2.voice); currentBotBubble = null; return; }
         return new Promise(function(resolve){ speakReplyNow(t.text, speech, false, resolve, t.agent, t.voice); });
       });
     });
@@ -2709,6 +2873,11 @@
     // agent follows it — and the bubble, the glow disc and the clip all
     // use that voice. Tracked per turn in lastSpeakingVoice, so the
     // shush line answers in the voice that just spoke.
+    // Text arrives already cleaned upstream — turnsFromResponse strips
+    // JSON wrappers and echoed labels from every brain turn, and
+    // speakCoachLine cleans its own text; the reflective line is a
+    // constant. (No cleanTurnText call here: the reference clip-fail
+    // gate extracts this function verbatim without that helper.)
     var resolved = resolveTurnVoice(agent, voice);
     agent = resolved.agent;
     var voiceId = resolved.voice;
@@ -2767,6 +2936,8 @@
     });
   }
   function speakCoachLine(text, speech){
+    text = cleanTurnText(text);
+    if (!text) return;
     // Timer and reminder announcements: if a reply is speaking, show
     // text only and never stomp the coach's voice; otherwise speak now
     // in the preferred coach's lean voice (preferred voice, else the
