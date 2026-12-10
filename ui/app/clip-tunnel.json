@@ -1,10 +1,10 @@
 {
-  "clip": "https://nsyfz-87-81-228-46.run.pinggy-free.link/clip",
-  "health": "https://nsyfz-87-81-228-46.run.pinggy-free.link/health",
-  "twin": "https://vndzi-87-81-228-46.free.pinggy.net/clip",
+  "clip": "https://npvff-87-81-233-5.run.pinggy-free.link/clip",
+  "health": "https://npvff-87-81-233-5.run.pinggy-free.link/health",
+  "twin": "https://mwega-87-81-233-5.free.pinggy.net/clip",
   "endpoints": [
     {
-      "url": "https://nsyfz-87-81-228-46.run.pinggy-free.link/clip",
+      "url": "https://npvff-87-81-233-5.run.pinggy-free.link/clip",
       "provider": "pinggy"
     },
     {
@@ -12,5 +12,5 @@
       "provider": "pinggy2"
     }
   ],
-  "updated_at": "2026-12-10T12:51:57Z"
+  "updated_at": "2026-12-10T12:53:00Z"
 }
