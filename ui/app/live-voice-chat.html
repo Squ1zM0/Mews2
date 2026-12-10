@@ -429,7 +429,7 @@
   // and expires after 60 minutes (Pinggy free tier), so a restart rolls
   // a new name and BOTH this list and api/clip.ts must be updated to
   // match. Two Pinggy hosts are listed: both serve the same tunnel.
-  var CLIP_ENDPOINTS = ["/api/clip", "https://wnfjg-2606-54c1-1-230--417-18.run.pinggy-free.link/clip", "https://wntbt-2606-54c1-1-230--417-18.free.pinggy.net/clip"];
+  var CLIP_ENDPOINTS = ["/api/clip", "https://sqxmm-2606-54c1-1-230--11-1f6.run.pinggy-free.link/clip", "https://wvevj-2606-54c1-1-230--11-1f6.free.pinggy.net/clip"];
   var CLIP_TIMEOUT_MS = 45000; // one render runs ~12s and the service renders one at a time, so a queued render can take ~36s — a slow clip must not stall the flow
   var CLIP_RETRY_DELAY_MS = 1500; // one retry after a fast clip failure (see fetchClipBlob): long enough for a tunnel blip to clear, short enough that a dead endpoint still falls back quickly
   var CLIP_MAX_CHARS = 580; // clip service caps a request at 600 chars (HTTP 413 above it) — replies longer than this are split into sequential clips under the cap (see splitReplyIntoChunks)
