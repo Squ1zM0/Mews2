@@ -441,15 +441,19 @@
   // and the deploy lands minutes after the roll, so Freddy talks into
   // a dead chain). The repo carries ui/app/clip-tunnel.json with the
   // current tunnel URL; the page and the proxy read it at RUNTIME from
-  // raw.githubusercontent.com, so a roll is picked up in seconds with
-  // no redeploy. The hardcoded CLIP_ENDPOINTS below stay as the
-  // fallback when the pointer cannot be fetched. raw.githubusercontent
-  // .com caches for 5 minutes, so every fetch carries a cache-buster
-  // minute stamp. Gists were tried first and are NOT the pointer: both
-  // GitHub tokens 403 on gist creation (no gist scope), and cloudflared
-  // trycloudflare is blocked from this egress (api.trycloudflare.com
-  // 403s this IP, Dec 9, 2026 — see install.sh).
-  var CLIP_TUNNEL_POINTER = "https://raw.githubusercontent.com/Squ1zM0/Mews2/main/ui/app/clip-tunnel.json";
+  // cdn.jsdelivr.net, so a roll is picked up in seconds with no
+  // redeploy (the updater purges jsDelivr right after pushing the new
+  // URL). The hardcoded CLIP_ENDPOINTS below stay as the fallback
+  // when the pointer cannot be fetched. raw.githubusercontent.com was
+  // tried first and is NOT the host: its edge caches the file for 5
+  // minutes and ignores query strings, so a cache-buster cannot force
+  // fresh content (verified Dec 10, 2026: a pushed pointer took >65s
+  // to appear, X-Cache HIT, Source-Age 182). Gists were tried first
+  // and are NOT the pointer: both GitHub tokens 403 on gist creation
+  // (no gist scope), and cloudflared trycloudflare is blocked from
+  // this egress (api.trycloudflare.com 403s this IP, Dec 9, 2026 —
+  // see install.sh).
+  var CLIP_TUNNEL_POINTER = "https://cdn.jsdelivr.net/gh/Squ1zM0/Mews2@main/ui/app/clip-tunnel.json";
   var clipPointerUrl = "";       // live tunnel /clip URL from the pointer, "" until fetched
   var clipPointerFetchedAt = 0;  // ms of the last pointer fetch attempt (success or fail)
   var clipPointerInFlight = null; // in-flight pointer fetch, so concurrent clips share one
