@@ -492,9 +492,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   // the tunnel edge — Dec 9, 2026: every normal-turn clip fetch failed
   // in the cloud browser while the service was healthy), the
   // localtunnel URL as fallback. Tried in order; the first one that
-  // answers wins. The Storm agent Nemo's parallel clip service (local only, port 8787,
+  // answers wins. A parallel clip service (local only, port 8787,
   // POST /render) has no public URL yet; it becomes the alternate here
-  // if this tunnel dies and Nemo's gets a public URL. Dec 10, 2026:
+  // if this tunnel dies and it gets a public URL. Dec 10, 2026:
   // the tunnel moved from localtunnel to Pinggy (localtunnel.me
   // allocation is dead from this egress) — the URL is random per start
   // and expires after 60 minutes (Pinggy free tier), so a restart rolls
@@ -1507,14 +1507,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     ["avocado_v2:casper", "Casper", "Storyteller, Passionate", "male"]
   ];
   function agentsOfSex(sex){ var out = []; for (var i = 0; i < AGENTS.length; i++) if (AGENTS[i][3] === sex) out.push(AGENTS[i]); return out; }
-  // Legacy coach names (pre-twelve-agent pages and stored preferences):
-  // "nemo" was the female group, "unix" the male group. They map to the
-  // group's first agent — Aria and Helio — never to a coach object.
-  function legacyAgentFor(name){
-    if (name === "nemo" || name === "nemounon") return AGENTS[0];
-    if (name === "unix" || name === "uninix") return AGENTS[5];
-    return null;
-  }
   // Normalize a voice id or name (case-insensitive) to its agent entry
   // {id, name, agent, desc, sex}, or null when it is not one of the
   // twelve. The agent IS the voice, so agent === name. Mirrors
@@ -1523,8 +1515,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (typeof raw !== "string") return null;
     var t = raw.replace(/^\s+|\s+$/g, "").toLowerCase();
     if (!t) return null;
-    var leg = legacyAgentFor(t);
-    if (leg) return { id: leg[0], name: leg[1], agent: leg[1], desc: leg[2], sex: leg[3] };
     var i, v;
     // 1. Exact id or exact name — the only forms the brain should emit.
     for (i = 0; i < AGENTS.length; i++) {
@@ -1586,7 +1576,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     info = agentInfo(agent);
     if (info) return { agent: info.name, voice: info.id };
     var sex = "female";
-    if (typeof agent === "string" && agent.replace(/^\s+|\s+$/g, "").toLowerCase() === "unix") sex = "male";
     if (lastVoiceBySex[sex]) { var li = agentInfo(lastVoiceBySex[sex]); if (li) return { agent: li.name, voice: li.id }; }
     // Continuity across a reload: the saved transcript carries the
     // voice each bot turn spoke in (see restoreSession).
@@ -1609,16 +1598,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var pref = agentInfo(preferredAgent);
     return pref ? pref.id : AGENTS[0][0];
   }
-  // The brain or the user may name a legacy coach ("nemo"/"unix") —
-  // match it and return its sex ("female"/"male"), or "" when it names
-  // neither. A voice name resolves through agentInfo, so "Melody" is
-  // female and "Briggs" is male.
-  function legacySex(raw){
+  // Resolve a voice or agent name to its sex ("female"/"male")
+  // through agentInfo, or "" when it names none of the twelve. A voice
+  // name resolves through agentInfo, so "Melody" is female and
+  // "Briggs" is male.
+  function sexForName(raw){
     if (typeof raw !== "string") return "";
-    var t = raw.replace(/^\s+|\s+$/g, "").toLowerCase();
-    if (!t) return "";
-    if (t === "nemo" || t === "nemounon" || t.indexOf("nemo") === 0) return "female";
-    if (t === "unix" || t === "uninix" || t.indexOf("unix") === 0) return "male";
     var info = agentInfo(raw);
     return info ? info.sex : "";
   }
@@ -1831,9 +1816,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   // Resolve a voice request — from the brain's change_voice tool — to an
   // agent. "random" is a random agent from the twelve; "next" is the
   // next agent in the twelve after the voice speaking now (wrap around);
-  // a voice id or name is that agent; a legacy coach name ("nemo"/
-  // "unix") is that sex's lean voice (or its first agent when no lean
-  // is set for it). Returns {agent, voice} or null when nothing matches.
+  // a voice id or name is that agent; anything else matches nothing.
+  // Returns {agent, voice} or null when nothing matches.
   function pickVoiceByRequest(req){
     if (typeof req !== "string") return null;
     var t = req.replace(/^\s+|\s+$/g, "").toLowerCase();
@@ -1851,7 +1835,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
     var info = agentInfo(req);
     if (info) return { agent: info.name, voice: info.id };
-    var sex = legacySex(req);
+    var sex = sexForName(req);
     if (sex) {
       var pv = agentInfo(preferredVoice);
       if (pv && pv.sex === sex) return { agent: pv.name, voice: pv.id };
@@ -4713,8 +4697,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   function cleanTurnText(text){
     if (typeof text !== "string") return "";
     var t = text.replace(/^\s+|\s+$/g, "");
-    t = t.replace(/^\[(?:Nemo|Unix)\s*·\s*[A-Za-z]+\]\s*/, ""); // legacy two-part label
-    t = t.replace(/^\[(Aria|Myrtle|Lily|Melody|Marisol|Helio|Ronan|Miles|Chip|Briggs|Vincent|Casper)\]\s*/, "");
+    t = t.replace(/^\[[A-Za-z]+(?:\s*·\s*[A-Za-z]+)?\]\s*/, ""); // leading bracketed name label ("[Lily]", "[Lily · ...]")
     if (t.charAt(0) === "{" && (t.indexOf('"turns"') >= 0 || t.indexOf('"text"') >= 0 || t.indexOf('"reply"') >= 0)) {
       return salvageJsonText(t);
     }
