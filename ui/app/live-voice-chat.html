@@ -326,6 +326,9 @@
     <div class="ctl" id="whisperCard" role="status">
       <span>Whisper</span><span class="vdesc" id="whisperSummary">Automatic</span>
     </div>
+    <button class="ctl" id="bgAllowBtn" type="button" aria-pressed="false">
+      <span>Allow app in background</span><span class="vdesc" id="bgAllowSummary">Off</span>
+    </button>
     <button class="ctl" id="copyDebugBtn" type="button">
       <span>Send Debug</span><span class="vdesc">Show the log</span>
     </button>
@@ -1538,7 +1541,7 @@
   // ---------- UI ----------
   var STATE_LABELS = {
     idle: "Idle — mic off", connecting: "Connecting…", listening: "Listening",
-    thinking: "Thinking…", speaking: "Speaking", reconnecting: "Reconnecting…", error: "Problem"
+    thinking: "Thinking…", speaking: "Speaking", reconnecting: "Reconnecting…", error: "Problem", paused: "Paused"
   };
   function setState(next, line, sub){
     if (state !== next) dbg("STATE", state + " -> " + next + (line ? " (" + line + ")" : ""));
@@ -3723,6 +3726,13 @@
       dbg("RECOG", "Recognition error: " + err);
       if (err === "not-allowed" || err === "service-not-allowed") {
         recognitionWanted = false;
+        if (document.hidden) {
+          // Expected on iOS: the OS suspends mic capture when the
+          // page is backgrounded. Not a permission problem — no
+          // scary banner; listening resumes on return to foreground.
+          dbg("RECOG", "Recognition not-allowed while page hidden — iOS background suspension, not a permission problem; will retry on return");
+          return;
+        }
         showError("Microphone blocked", "The browser didn't allow microphone access. Allow the mic for this page in the browser's site settings — and if this page is open inside another app's built-in browser, open it in Safari instead — then tap the mic again.");
         setState("error", "Microphone blocked", "Allow microphone access, then tap the mic again.");
       }
@@ -3733,6 +3743,14 @@
   function startRecognition(){
     if (!recognitionSupported) return;
     if (recoPausedForPlayback) return; // held while a clip plays — see pauseRecognitionForPlayback
+    // FOREGROUND (Dec 10, 2026): never open the mic in a hidden tab
+    // unless the background switch is on — this is the single choke
+    // point, so every restart path (auto-listen, clip-end, online,
+    // visibility) honors it without each needing its own check. The
+    // typeof guard keeps this safe in non-browser contexts (the repo
+    // gates extract this function standalone); in any real browser
+    // document always exists, so the rule always applies there.
+    if (typeof document !== "undefined" && document.hidden && !bgAllowed) { dbg("RECOG", "Recognition start skipped — page hidden and background not allowed"); return; }
     try { if (recognition) recognition.abort(); } catch(e) {}
     recognition = newRecognition();
     if (!recognition) return;
@@ -3966,12 +3984,14 @@
       energy.whisper = isWhisperTurn(energy, shape);
       if (energy.whisper) dbg("WHISPER", "Whisper turn detected (mean " + energy.meanDb + " dB, range " + shape.range + " dB) — reply will come back soft");
       dbg("TURN", "User finished after a " + waitMs + "ms " + (waitMs === FAST_HOLD_MS ? "fast" : "adaptive") + " hold — sending the turn");
+      specLogMeasureFinal(text); // SPEC-LOG: turn reached the brain — measure exact-match, then clear candidates
       sendCoachTurn(text, energy, afterStop ? { afterStop: true } : {});
     }, waitMs);
   }
   function cancelTurnHold(){
     if (pendingTurnTimer) { clearTimeout(pendingTurnTimer); pendingTurnTimer = 0; }
     pendingTurnText = ""; pendingTurnAfterStop = false;
+    specLogResetTurn(); // SPEC-LOG: abandoned hold — candidates do not count
     turnSpeechTotalMs = 0;
     resetUserTurnText();
   }
@@ -4001,6 +4021,84 @@
       if (common >= 2 && common / words.length >= 0.8) return true;
     }
     return false;
+  }
+  // SPEC-LOG (Dec 10, 2026): logging-only measurement for the
+  // Pre-Warm Protocol exact-match rate. Records, per turn, the text
+  // that WOULD have been speculated on at each candidate trigger
+  // point (design doc ~/workspace/mews2/speculative-brain-design.md
+  // §2), then at send time compares the final sent text against the
+  // last candidate and logs MATCH/MISS with a running tally. NO
+  // speculative brain calls, NO behavior change — log lines only.
+  // Only turns that actually reach the brain count: BG-GUARD drops
+  // and abandoned holds (Stop, barge-in, typing) reset without
+  // counting. The normalized compare trims, collapses whitespace,
+  // and ignores trailing punctuation, matching the design doc.
+  var SPEC_LOG_STABILITY_MS = 1500; // trigger (b): no new final for this long
+  var SPEC_LOG_MIN_GROWTH = 40;     // trigger (b): text grew this many chars since the last candidate
+  var specLogCandidates = [];       // {text, trigger, at} this turn, in order
+  var specLogStableTimer = 0;       // 1500ms stability timer
+  var specLogMatches = 0;           // session totals: turns whose final text matched the last candidate
+  var specLogTurns = 0;             // session totals: turns measured (sent to the brain)
+  function specLogNorm(s){
+    // Normalized compare for the exact-match measurement: lowercase
+    // (ASR case drifts), trim, collapse whitespace, and ignore
+    // trailing terminal punctuation — except a trailing ellipsis,
+    // which means "trailing off, not finished" and must never match
+    // a finished candidate (same rule as turnEndsFinished).
+    var t = String(s || "").toLowerCase().replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "");
+    if (/\.\.\.|…$/.test(t)) return t;
+    return t.replace(/[.!?]+$/, "");
+  }
+  function specLogLastCandidateText(){
+    return specLogCandidates.length ? specLogCandidates[specLogCandidates.length - 1].text : "";
+  }
+  function specLogWordsDiffers(a, b){
+    // True when b has at least one word a does not have (word-set
+    // difference, case-insensitive). An empty a differs from any
+    // non-empty b, so the first candidate of a turn always records.
+    var aw = specLogNorm(a).toLowerCase().split(" ").filter(Boolean);
+    var bw = specLogNorm(b).toLowerCase().split(" ").filter(Boolean);
+    for (var i = 0; i < bw.length; i++) if (aw.indexOf(bw[i]) < 0) return true;
+    return false;
+  }
+  function specLogNoteCandidate(text, trigger){
+    var t = String(text || "");
+    if (!t) return;
+    if (specLogNorm(t) === specLogNorm(specLogLastCandidateText())) return; // same text, no new candidate
+    specLogCandidates.push({ text: t, trigger: trigger, at: Date.now() });
+    dbg("SPEC-LOG", "Candidate (" + trigger + "): \"" + t.slice(0, 80) + "\"");
+  }
+  function specLogClearTimers(){
+    if (specLogStableTimer) { clearTimeout(specLogStableTimer); specLogStableTimer = 0; }
+  }
+  function specLogResetTurn(){
+    specLogClearTimers();
+    specLogCandidates = [];
+  }
+  function specLogArmStability(){
+    // Trigger (b): if the text has grown >=40 chars since the last
+    // candidate AND no new final arrives for 1500 ms, that text is a
+    // stability candidate. Re-armed on every new final, so it only
+    // fires while the user is pausing mid-thought.
+    specLogClearTimers();
+    specLogStableTimer = setTimeout(function(){
+      specLogStableTimer = 0;
+      if (!pendingTurnText) return;
+      if (pendingTurnText.length - specLogLastCandidateText().length >= SPEC_LOG_MIN_GROWTH) specLogNoteCandidate(pendingTurnText, "stability");
+    }, SPEC_LOG_STABILITY_MS);
+  }
+  function specLogMeasureFinal(text){
+    // Called at send time, after the BG-GUARD passes: the turn is
+    // really going to the brain, so it counts in the denominator.
+    specLogClearTimers();
+    var finalNorm = specLogNorm(text);
+    var last = specLogLastCandidateText();
+    var lastTrigger = specLogCandidates.length ? specLogCandidates[specLogCandidates.length - 1].trigger : "none";
+    var match = !!last && specLogNorm(last) === finalNorm;
+    specLogTurns++;
+    if (match) specLogMatches++;
+    dbg("SPEC-LOG", (match ? "MATCH" : "MISS") + " — final: \"" + String(text).slice(0, 80) + "\" | last candidate (" + lastTrigger + "): \"" + last.slice(0, 80) + "\" | exact-match " + specLogMatches + "/" + specLogTurns);
+    specLogCandidates = [];
   }
   function finalizeTurn(finalText){
     if (!running) return;
@@ -4042,6 +4140,11 @@
     pendingTurnText = mergeFinalText(pendingTurnText, finalText);
     pendingTurnAfterStop = pendingTurnAfterStop || afterStop;
     pendingTurnEndedAt = Date.now();
+    // SPEC-LOG (Dec 10, 2026): logging-only Pre-Warm measurement.
+    // Trigger (a) sentence boundary: the merged text ends finished
+    // and differs from the last candidate by at least one word.
+    if (turnEndsFinished(pendingTurnText) && specLogWordsDiffers(specLogLastCandidateText(), pendingTurnText)) specLogNoteCandidate(pendingTurnText, "sentence");
+    specLogArmStability();
     armTurnHold();
   }
   function coachHistory(){
@@ -4732,9 +4835,59 @@
   // If the tab comes back or the network returns, restart recognition
   // instead of waiting for a tap.
   window.addEventListener("online", function(){ if (running && !recognitionWanted) { recognitionRestarts = 0; startRecognition(); } });
-  document.addEventListener("visibilitychange", function(){
-    if (!document.hidden && running && !recognitionWanted) { recognitionRestarts = 0; startRecognition(); }
-  });
+  // ---------- Foreground-only activity + background opt-in (Dec 10, 2026) ----------
+  // Freddy: the app is active only while the page is actively open
+  // and being viewed, unless the "Allow app in background" switch is
+  // on. DEFAULT (switch off): on hide, pause recognition and stop
+  // sending turns; a clip already playing is left to finish (the
+  // simpler safe option — no mid-sentence yank, and recognition is
+  // paused so no self-echo can leak in). On return to visible,
+  // listening resumes automatically, no tap needed.
+  // SWITCH ON means "don't pause on hide, keep trying" — NOT a
+  // guarantee: on iOS Safari the OS suspends a backgrounded page,
+  // mic capture stops and recognition errors (seen Dec 10, 10:48
+  // log: not-allowed on background, recovered on return). The switch
+  // is a user preference in localStorage, default off.
+  // window blur/focus is deliberately NOT wired: on iOS it fires
+  // alongside visibilitychange and would double-handle every hide.
+  var BG_ALLOW_KEY = "live-voice-chat-allow-background";
+  var bgAllowed = false; // loaded from localStorage at boot (see below)
+  var bgPaused = false;  // session paused by backgrounding with the switch off
+  var autoListenWaitingVisible = false; // auto-listen deferred until the page is visible
+  try { bgAllowed = !!(window.localStorage && localStorage.getItem(BG_ALLOW_KEY) === "1"); } catch(e) {}
+  function applyBgToggleUI(){
+    var b = document.getElementById("bgAllowBtn");
+    if (b) b.setAttribute("aria-pressed", bgAllowed ? "true" : "false");
+    var d = document.getElementById("bgAllowSummary");
+    if (d) d.textContent = bgAllowed ? "On — keeps trying" : "Off";
+  }
+  function setBgAllowed(on, reason){
+    bgAllowed = !!on;
+    try { if (window.localStorage) localStorage.setItem(BG_ALLOW_KEY, bgAllowed ? "1" : "0"); } catch(e) {}
+    applyBgToggleUI();
+    dbg("FOREGROUND", "Allow app in background " + (bgAllowed ? "ON" : "OFF") + " (" + reason + ") — choice saved, default off");
+    if (bgAllowed && bgPaused && running && !document.hidden) { bgPaused = false; recognitionRestarts = 0; startRecognition(); dbg("FOREGROUND", "Background allowed mid-pause — resumed listening"); }
+  }
+  function onVisibilityChange(){
+    if (document.hidden) {
+      dbg("FOREGROUND", "Page hidden — background " + (bgAllowed ? "allowed: keeping session and recognition going as far as the browser allows" : "not allowed: pausing (recognition off, no new turns; a playing clip finishes)"));
+      if (!bgAllowed && running) {
+        bgPaused = true;
+        cancelTurnHold(); // stop sending turns; held words are dropped, never sent half-formed
+        stopRecognition(); // onend will not restart while recognitionWanted is false
+      }
+      return;
+    }
+    dbg("FOREGROUND", "Page visible again — background " + (bgAllowed ? "allowed" : "not allowed"));
+    if (autoListenWaitingVisible && !running && !starting) { autoListenWaitingVisible = false; attemptAutoListen("became visible"); }
+    if (bgPaused && running) {
+      bgPaused = false;
+      recognitionRestarts = 0;
+      startRecognition(); // no-op while a clip plays (recoPausedForPlayback); the clip-end path restarts then
+      dbg("FOREGROUND", "Resumed listening after return to foreground — no tap needed");
+    }
+  }
+  document.addEventListener("visibilitychange", onVisibilityChange);
 
   // ---------- State ticker: states match real audio ----------
   function startStateTicker(){
@@ -4742,6 +4895,13 @@
     stateInt = setInterval(function(){
       if (!running) return;
       if (!live) return;
+      // FOREGROUND: while background-paused and nothing is playing,
+      // the state is paused — a clip already playing still shows as
+      // speaking, so the state keeps matching real audio.
+      if (bgPaused && !isPlaying()) {
+        if (state !== "paused") setState("paused", "Paused — page in background", "Bring the page back to the front to keep talking.");
+        return;
+      }
       if (isPlaying()) {
         if (state !== "speaking") setState("speaking", "Speaking — interrupt any time", "Just start talking and it will stop and listen.");
       } else if (thinking && Date.now() - thinkingSince < 20000) {
@@ -4785,6 +4945,10 @@
     if (autoListenAttempted || running || starting) return;
     if (!authSession) { dbg("AUTO-LISTEN", "skipped (" + reason + ") — not signed in"); return; }
     if (authGateEl && authGateEl.classList.contains("open")) { dbg("AUTO-LISTEN", "skipped (" + reason + ") — sign-in gate open"); return; }
+    // FOREGROUND (Dec 10, 2026): if the page loads in a background
+    // tab with the switch off, wait for visible instead of opening
+    // the mic in a hidden tab. The visibility handler retries.
+    if (document.hidden && !bgAllowed) { autoListenWaitingVisible = true; dbg("AUTO-LISTEN", "waiting — page hidden and background not allowed; will start when the page becomes visible"); return; }
     autoListenAttempted = true;
     dbg("AUTO-LISTEN", "attempting auto-start (" + reason + ") — no mic tap");
     // Best effort without a gesture: declare the capture category and
@@ -4910,6 +5074,8 @@
     reflectiveSilence = false;
     afterStopPending = false;
     cancelTurnHold();
+    bgPaused = false; // a stopped session is not background-paused
+    autoListenWaitingVisible = false; // an intentional stop never re-starts on return to visible
     turnChain = Promise.resolve(); // a dead session answers nothing: the old chain is orphaned, new turns start fresh
     stopReminderChecker();
     silencedUntil = 0;
@@ -5089,6 +5255,8 @@
     lines.push("Coaches: Nemo's five female voices (Aria avocado_v2:MAI_01, Myrtle avocado_v2:myrtle, Lily avocado_v2:Lily, Melody avocado_v2:melody, Marisol avocado_v2:marisol) and Unix's seven male voices (Helio avocado_v2:MAI_03, Ronan avocado_v2:ronan, Miles avocado_v2:miles, Chip avocado_v2:chip, Briggs avocado_v2:briggs, Vincent avocado_v2:vincent, Casper avocado_v2:casper); preferred coach: " + agentName(preferredAgent) + ", preferred voice: " + (preferredVoice ? voiceName(preferredVoice) : "(none — the flow decides)") + "; speaking voice: " + (speakingVoice ? voiceName(speakingVoice) + " (" + agentName(speakingAgent) + ")" : "(none)") + " — the brain names the voice each turn, the preference is a lean for ambiguous turns");
     lines.push("Whisper: automatic — a whisper turn is detected per turn from energy + shape and answered softly; no toggle (last turn: " + (lastEnergy && lastEnergy.whisper ? "whisper" : "normal") + ")");
     lines.push("Auto-listen: starts listening on page load once signed in, no mic tap (attempted: " + (autoListenAttempted ? "yes" : "no") + ", blocked awaiting a tap: " + (autoListenBlocked ? "yes" : "no") + ", first tap anywhere retries)");
+    lines.push("Background: app is active only while the page is visible — background " + (bgAllowed ? "allowed (switch on: keeps trying, iOS may still suspend it)" : "not allowed (switch off)") + " | paused by backgrounding: " + (bgPaused ? "yes" : "no"));
+    lines.push("Pre-Warm exact-match (logging only — no speculative calls, nothing spoken early): " + specLogMatches + "/" + specLogTurns + " turns matched their last candidate" + (specLogTurns ? " — judge the rate after 10+ turns (see SPEC-LOG lines below)" : " — no turns measured yet"));
     lines.push("System instruction: server-side (api/coach-reply.ts) — Master Life Coach Prompt v2.0 distillation; boundary, redirect scripts and scope limits unchanged; tone rules: vary openings, match the client's register, lead confidently, first session is discovery. Two coaches: Nemo (female, the Architect — deep work) and Unix (male, the Executor — the next step); replies are turns (one or two, Nemo first), never both by default; the preferred coach leads ambiguous turns. Turn-taking is dynamic: the silence threshold grows with the length of the user's turn, and the coach re-enters only when the user has actually finished. Clips: /api/clip proxy with 60s cooldown after a 504/502, chunk prefetches tunnel-only, clip watchdog ends a stalled or overrun clip so the page always returns to Listening.");
     lines.push("State now: " + state + " | running=" + running + " live=" + live);
     lines.push("Session started: " + (sessionStartedAt ? new Date(sessionStartedAt).toISOString() + " (" + fmtTimer(Date.now() - sessionStartedAt) + " ago)" : "(not live)"));
@@ -5179,6 +5347,11 @@
   }
   function closeDebugModal(){ if (debugModal) debugModal.classList.remove("open"); }
   copyDebugBtn.addEventListener("click", openDebugModal);
+  // FOREGROUND switch wiring (Dec 10, 2026): "Allow app in
+  // background", persisted in localStorage, default off.
+  var bgAllowBtn = document.getElementById("bgAllowBtn");
+  if (bgAllowBtn) bgAllowBtn.addEventListener("click", function(){ setBgAllowed(!bgAllowed, "switch tapped"); });
+  applyBgToggleUI(); // reflect the persisted choice on load
   if (debugModalClose) debugModalClose.addEventListener("click", closeDebugModal);
   if (debugModal) debugModal.addEventListener("click", function(e){ if (e.target === debugModal) closeDebugModal(); });
   // Coach memory export (migration 024): Markdown of profile + session
