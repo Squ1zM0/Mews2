@@ -455,6 +455,26 @@
   var CLIP_MAX_CHARS = 580; // clip service caps a request at 600 chars (HTTP 413 above it) — replies longer than this are split into sequential clips under the cap (see splitReplyIntoChunks)
   var PROXY_COOLDOWN_MS = 60000; // after the proxy 504s/502s, skip it for a minute: the 9s serverless window cannot serve a queued render, and a timed-out proxy attempt still burns a render slot on the service (see fetchClipBlob)
   var proxySlowUntil = 0; // timestamp until which /api/clip is skipped in favour of the tunnel
+  // ---------- Streaming clip path (Dec 10, 2026) ----------
+  // The clip service streams MP3 now (POST {stream:true} answers
+  // Transfer-Encoding: chunked, first byte ~0.5s, full sentence ~2.1s
+  // vs ~4-5s whole-file). The page plays the stream through a
+  // ManagedMediaSource so the voice starts while the render is still
+  // running. This is a PARALLEL route: fetchClipBlob / playClipSource
+  // below are untouched and stay the fallback whenever streaming is
+  // unavailable or fails before the first byte. iPhone Safari has no
+  // classic MediaSource, so the gate is ManagedMediaSource only
+  // (iOS 17.1+) — other browsers keep the blob path. A plain <audio>
+  // over a length-less chunked stream is not a reliable play path,
+  // and HLS would need a playlist + segments for a 2-second render.
+  var STREAM_FIRST_BYTE_MS = 15000; // a stream with no byte in 15s is a dead endpoint — fail over before the first byte, never after
+  var STREAM_TOTAL_MS = 45000; // whole stream must finish inside the per-endpoint clip timeout
+  var streamAbortCtrl = null; // AbortController for the in-flight stream fetch, aborted by stopCoachAudio
+  var streamMediaSource = null; // ManagedMediaSource feeding clipAudio while a clip streams
+  var streamSourceBuffer = null;
+  var streamSourceEl = null; // <source> child attaching the stream to clipAudio
+  var streamAppendedBytes = 0; // bytes appended to the source buffer in the current stream
+  var streamLastAppendAt = 0; // ms of the last successful append (the streaming watchdog reads it)
   // Live tunnel pointer (Dec 10, 2026: Freddy's 6:45 PM session played
   // zero clips because the page + proxy hardcoded a Pinggy URL whose
   // SSH session had died — a tunnel roll needs a redeploy to re-point,
@@ -1975,6 +1995,16 @@
       try { clipAudio.pause(); } catch(e) {}
       try { clipAudio.removeAttribute("src"); clipAudio.load(); } catch(e) {}
     }
+    // STREAM TEARDOWN (Dec 10, 2026): a stop during a streamed clip
+    // must abort the in-flight fetch and detach the managed source,
+    // or the fetch keeps rendering into a dead turn and the <source>
+    // child breaks the next blob play. typeof guards: the gates
+    // extract callers of stopCoachAudio without the stream vars.
+    if (typeof streamAbortCtrl !== "undefined" && streamAbortCtrl) { try { streamAbortCtrl.abort(); } catch(e) {} }
+    if (typeof streamSourceEl !== "undefined" && streamSourceEl && streamSourceEl.parentNode) { try { streamSourceEl.parentNode.removeChild(streamSourceEl); } catch(e) {} }
+    if (typeof streamSourceEl !== "undefined") { streamSourceEl = null; }
+    if (typeof streamMediaSource !== "undefined") { streamMediaSource = null; streamSourceBuffer = null; }
+    if (typeof streamAbortCtrl !== "undefined") { streamAbortCtrl = null; }
     if (clipAudioUrl) { try { URL.revokeObjectURL(clipAudioUrl); } catch(e) {} clipAudioUrl = ""; }
     botSpeaking = false;
     setAvatarGlow(0);
@@ -2131,6 +2161,23 @@
       if (tokenDead()) { fillBubbleText(bubbleObj, text); return; }
       if (idx >= chunks.length) { finishReveal(); finishSpeakNow(); return; }
       var i = idx;
+      var from = offset / totalLen;
+      var to = (offset + chunks[i].length) / totalLen;
+      var chunkOpts = {
+        revealFrom: from, revealTo: to, fullText: text,
+        onClipEnd: function(){ offset += chunks[i].length; idx++; playNext(); },
+        onClipFail: function(){ failRestSilently(); }
+      };
+      if (typeof playChunkNow === "function") {
+        // Streaming route when the device can play a stream (see
+        // playChunkNow). The current chunk's fetch starts here, before
+        // the prefetch below, so it queues first on the service, which
+        // renders one clip at a time.
+        dbg("CLIP", "Playing voice clip chunk " + (i + 1) + "/" + chunks.length + " (" + chunks[i].length + " chars)");
+        playChunkNow(chunks[i], voiceId, speech, bubbleObj, myToken, chunkOpts);
+        if (i + 1 < chunks.length) fetchChunk(i + 1, { tunnelOnly: true }); // prefetch while this one plays — tunnel only, never the proxy: a prefetch queues behind the chunk still rendering and would 504 in the proxy's 9s window (see fetchClipBlob)
+        return;
+      }
       var thisFetch = fetchChunk(i); // start this chunk first — the
       // prefetch below must not queue ahead of it on the service,
       // which renders one clip at a time, or first audio waits an
@@ -2139,15 +2186,9 @@
       thisFetch.then(function(blob){
         if (tokenDead()) { fillBubbleText(bubbleObj, text); return; }
         if (!blob) { failRestSilently(); return; }
-        var from = offset / totalLen;
-        var to = (offset + chunks[i].length) / totalLen;
         clipAudioUrl = URL.createObjectURL(blob);
         dbg("CLIP", "Playing voice clip chunk " + (i + 1) + "/" + chunks.length + " (" + chunks[i].length + " chars)");
-        playClipSource(clipAudioUrl, true, chunks[i], speech, bubbleObj, myToken, {
-          revealFrom: from, revealTo: to, fullText: text,
-          onClipEnd: function(){ offset += chunks[i].length; idx++; playNext(); },
-          onClipFail: function(){ failRestSilently(); }
-        });
+        playClipSource(clipAudioUrl, true, chunks[i], speech, bubbleObj, myToken, chunkOpts);
       });
     }
     playNext();
@@ -2307,16 +2348,540 @@
     fetchClipBlob._order.push(cacheKey);
     while (fetchClipBlob._order.length > 24) {
       var oldKey = fetchClipBlob._order.shift();
-      if (oldKey !== cacheKey) delete fetchClipBlob._cache[oldKey];
+      if (oldKey !== cacheKey) dropCacheKey(oldKey);
     }
     function dropCacheKey(key){
       delete fetchClipBlob._cache[key];
+      // A finished stream is cached under the same key (see
+      // playStreamClipSource's cacheStreamBlob): evict its bytes too.
+      if (fetchClipBlob._blobs) delete fetchClipBlob._blobs[key];
       var at = fetchClipBlob._order.indexOf(key);
       if (at >= 0) fetchClipBlob._order.splice(at, 1);
     }
-    p.then(function(blob){ if (!blob) dropCacheKey(cacheKey); },
+    p.then(function(blob){
+      if (!blob) { dropCacheKey(cacheKey); return; }
+      // A completed blob is a finished clip: keep its bytes under the
+      // same key so the streaming path (and a replay) reuses them
+      // instead of rendering again.
+      fetchClipBlob._blobs = fetchClipBlob._blobs || {};
+      fetchClipBlob._blobs[cacheKey] = blob;
+    },
       function(){ dropCacheKey(cacheKey); });
     return p;
+  }
+  function streamPlaybackSupported(){
+    // ManagedMediaSource is the iPhone doorway (iOS 17.1+): classic
+    // MediaSource never shipped on iPhone Safari. Gate on
+    // ManagedMediaSource only — other browsers keep the proven blob
+    // path. typeof guards: the gates extract callers of this into
+    // sandboxes without window.ManagedMediaSource, and a missing
+    // constructor must mean "blob path", never a throw.
+    try {
+      if (typeof window === "undefined") return false;
+      var MMS = window.ManagedMediaSource || null;
+      if (!MMS) return false;
+      if (typeof MMS.isTypeSupported !== "function") return false;
+      return MMS.isTypeSupported("audio/mpeg");
+    } catch(e) { return false; }
+  }
+  function streamEndpoints(opts){
+    // Tunnel-first endpoint list for streaming: the tunnel has no 9s
+    // serverless window (a streamed 580-char chunk can run ~7s), and
+    // going direct saves the proxy hop. /api/clip is the fallback.
+    // Same pieces as fetchClipBlob's endpointsForThisAttempt,
+    // reordered. typeof guards: the gates extract callers without
+    // the pointer vars.
+    var list = [];
+    var i, u;
+    if (typeof clipPointerEndpoints !== "undefined" && clipPointerEndpoints) {
+      for (i = 0; i < clipPointerEndpoints.length; i++) {
+        u = clipPointerEndpoints[i];
+        if (u && list.indexOf(u) < 0) list.push(u);
+      }
+    }
+    if (typeof clipPointerUrl !== "undefined" && clipPointerUrl && list.indexOf(clipPointerUrl) < 0) list.push(clipPointerUrl);
+    if (typeof clipPointerTwin !== "undefined" && clipPointerTwin && list.indexOf(clipPointerTwin) < 0) list.push(clipPointerTwin);
+    for (i = 0; i < CLIP_ENDPOINTS.length; i++) {
+      u = CLIP_ENDPOINTS[i];
+      if (u.indexOf("/api/clip") === 0) continue;
+      if (list.indexOf(u) < 0) list.push(u);
+    }
+    if (!opts.tunnelOnly && Date.now() >= proxySlowUntil) list.push("/api/clip");
+    return list;
+  }
+  function fetchClipStream(text, voiceId, opts){
+    // Streaming fetch: returns a Promise of { reader, firstChunk,
+    // ctrl, timer, url } once the FIRST byte is in hand, or null when
+    // no endpoint answers before the first byte. Failover happens
+    // ONLY before the first byte: once bytes flow, a mid-stream
+    // failure is the clip's failure, not a new endpoint (the render
+    // slot is already spent). The reader is the same one the player
+    // pumps; firstChunk is already read and must be appended first.
+    opts = opts || {};
+    var urls = streamEndpoints(opts);
+    var i = 0;
+    clipAuthFailed = false;
+    function attempt(){
+      if (i >= urls.length) return Promise.resolve(null);
+      var url = urls[i++];
+      var ctrl = ("AbortController" in window) ? new AbortController() : null;
+      var timer = setTimeout(function(){ if (ctrl) ctrl.abort(); }, STREAM_TOTAL_MS);
+      var clipHeaders = { "Content-Type": "application/json", "Bypass-Tunnel-Reminder": "1" };
+      if (url.indexOf("/api/clip") === 0) { var ah = authHeaders(); for (var k in ah) clipHeaders[k] = ah[k]; }
+      var firstByteTimer = null;
+      return fetch(url, {
+        method: "POST",
+        headers: clipHeaders,
+        body: JSON.stringify({ text: text, voice: voiceId || voiceIdForAgent(preferredAgent), stream: true }),
+        signal: ctrl ? ctrl.signal : undefined
+      }).then(function(res){
+        if (res.status === 401) { var ae = new Error("HTTP 401"); ae.auth = true; throw ae; }
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        if (!res.body || typeof res.body.getReader !== "function") throw new Error("no stream body");
+        var reader = res.body.getReader();
+        // First-byte wait: the fetch resolves at headers, but a hung
+        // render holds the body open with no bytes. If no chunk lands
+        // in STREAM_FIRST_BYTE_MS, abort and try the next endpoint.
+        return new Promise(function(resolve, reject){
+          firstByteTimer = setTimeout(function(){ if (ctrl) ctrl.abort(); reject(new Error("first byte timeout")); }, STREAM_FIRST_BYTE_MS);
+          reader.read().then(function(result){
+            if (firstByteTimer) clearTimeout(firstByteTimer);
+            if (result.done) { reject(new Error("empty stream")); return; }
+            resolve({ reader: reader, firstChunk: result.value, ctrl: ctrl, timer: timer, url: url });
+          }, function(e){ if (firstByteTimer) clearTimeout(firstByteTimer); reject(e); });
+        });
+      }).catch(function(e){
+        clearTimeout(timer);
+        if (firstByteTimer) clearTimeout(firstByteTimer);
+        lastClipStatus = "clip stream failed (" + url + ")";
+        dbg("CLIP", "Clip stream failed (" + url + "): " + (e && e.message ? e.message : e));
+        if (e && e.auth) {
+          clipAuthFailed = true;
+          requireSignIn("Your sign-in expired — sign in again to keep talking.");
+          return null;
+        }
+        // The proxy is too slow for this render, not just unlucky —
+        // same rule as fetchClipBlob: a 504/502 (or an abort, which
+        // is how the first-byte timeout surfaces) cools it down so
+        // the next attempt goes straight to the tunnel.
+        if (url.indexOf("/api/clip") === 0) {
+          var msg = (e && e.message) || "";
+          if (/HTTP (504|502)/.test(msg) || (e && e.name === "AbortError")) {
+            proxySlowUntil = Date.now() + PROXY_COOLDOWN_MS;
+            dbg("CLIP", "Proxy too slow (504/502) — skipping /api/clip for " + (PROXY_COOLDOWN_MS / 1000) + "s, tunnel only");
+          }
+        }
+        return attempt();
+      });
+    }
+    return attempt();
+  }
+  function playStreamClipSource(stream, text, speech, bubbleObj, myToken, opts){
+    // Plays a streamed clip (from fetchClipStream) through a
+    // ManagedMediaSource on the shared clipAudio element. Parallel to
+    // playClipSource: same end/fail/reveal/watchdog machinery, but the
+    // audio arrives as chunks appended to a source buffer instead of a
+    // finished blob URL. opts is the same shape as playClipSource's
+    // (revealFrom/revealTo/fullText/onClipEnd/onClipFail, plus voiceId
+    // for the dedup cache and the blob fallback).
+    ensureClipAudio();
+    var sp = speech || { rate: 1, pitch: 1, volume: 1 };
+    opts = opts || {};
+    var revealFrom = (opts.revealFrom != null) ? opts.revealFrom : 0;
+    var revealToFrac = (opts.revealTo != null) ? opts.revealTo : 1;
+    var fullText = opts.fullText || text;
+    var onClipEnd = opts.onClipEnd || null;
+    var onClipFail = opts.onClipFail || null;
+    var clipEnded = false; // endClip ran once
+    var streamSettled = false; // the stream completed, failed, or fell back for good
+    var myRevealTimer = 0; // THIS clip's reveal interval handle (see onplay)
+    var streamComplete = false; // the reader resolved done (clean end) or errored after bytes flowed (truncation)
+    var collectedChunks = []; // every chunk, so a finished stream is cached as a blob for replays
+    var collectedBytes = 0;
+    var msOpened = false;
+    var fallbackDone = false;
+    var appending = false; // an appendBuffer is in flight
+    var pendingAppendSize = 0;
+    var endOfStreamCalled = false;
+    var queue = []; // chunks read from the network, waiting to be appended
+    var ms = null;
+    var sb = null;
+    var mySourceEl = null; // THIS stream's <source> child (teardown is closure-scoped so a dead stream never tears down a newer one)
+    var msUrl = "";
+
+    clipAudio.volume = sp.volume != null ? sp.volume : 1;
+    clipAudio.playbackRate = 1;
+    wireClipAnalyser();
+    try { clipAudio.disableRemotePlayback = true; } catch(e) {}
+    streamAbortCtrl = stream.ctrl || null;
+    streamAppendedBytes = 0;
+    streamLastAppendAt = Date.now();
+    collectedChunks.push(stream.firstChunk);
+    collectedBytes += stream.firstChunk.byteLength || stream.firstChunk.length || 0;
+    queue.push(stream.firstChunk);
+
+    function clearStreamTimer(){ if (stream.timer) { try { clearTimeout(stream.timer); } catch(e) {} stream.timer = null; } }
+    function cacheStreamBlob(){
+      // A finished stream is a finished clip: cache its bytes under
+      // the echo-dedup key so a replay (or the whole-file path) reuses
+      // them instead of rendering again.
+      try {
+        if (typeof fetchClipBlob === "undefined" || !collectedBytes) return;
+        if (typeof Blob !== "function") return;
+        var blob = new Blob(collectedChunks, { type: "audio/mpeg" });
+        if (!blob.size) return;
+        var key = (opts.voiceId || "") + "\n" + text;
+        fetchClipBlob._blobs = fetchClipBlob._blobs || {};
+        fetchClipBlob._blobs[key] = blob;
+        fetchClipBlob._cache = fetchClipBlob._cache || {};
+        fetchClipBlob._cache[key] = Promise.resolve(blob);
+        fetchClipBlob._order = fetchClipBlob._order || [];
+        if (fetchClipBlob._order.indexOf(key) < 0) fetchClipBlob._order.push(key);
+      } catch(e) {}
+    }
+    function teardownStream(){
+      // Detach THIS stream from the shared element. Closure-scoped on
+      // purpose: async callbacks of a dead stream (a late watchdog, a
+      // reader error after a stop) must never tear down a NEWER
+      // stream that started since. Only the module refs that still
+      // point at this stream are nulled; a newer stream's refs stay.
+      clearStreamTimer();
+      if (mySourceEl && mySourceEl.parentNode) { try { mySourceEl.parentNode.removeChild(mySourceEl); } catch(e) {} }
+      if (typeof streamSourceEl !== "undefined" && streamSourceEl === mySourceEl) streamSourceEl = null;
+      if (typeof streamMediaSource !== "undefined" && streamMediaSource === ms) streamMediaSource = null;
+      if (typeof streamSourceBuffer !== "undefined" && streamSourceBuffer === sb) streamSourceBuffer = null;
+      if (msUrl && clipAudioUrl === msUrl) { try { URL.revokeObjectURL(clipAudioUrl); } catch(e) {} clipAudioUrl = ""; }
+      if (typeof streamAbortCtrl !== "undefined" && streamAbortCtrl === stream.ctrl) streamAbortCtrl = null;
+    }
+    function streamClipFailed(reason){
+      streamSettled = true;
+      clearStreamTimer();
+      // The reveal interval was started by onplay; a failed clip must
+      // stop it, or it keeps pacing the CURRENT bubble (module vars)
+      // into the next turn and snaps it to full text once its own
+      // elapsed passes its estimated length. Clear this clip's own
+      // handle — never the module var blindly, or a late failure from
+      // an old turn kills the new turn's interval.
+      if (myRevealTimer) { clearInterval(myRevealTimer); if (typeof revealTimer !== "undefined" && revealTimer === myRevealTimer) revealTimer = 0; myRevealTimer = 0; }
+      if (typeof clipGlowRaf !== "undefined" && clipGlowRaf) { cancelAnimationFrame(clipGlowRaf); clipGlowRaf = 0; }
+      if (myToken !== speakToken) { fillBubbleText(bubbleObj, fullText); teardownStream(); return; }
+      try { clipAudio.pause(); } catch(e) {}
+      dbg("CLIP", "Streamed clip failed (" + reason + ") — staying silent, no device voice");
+      teardownStream();
+      if (onClipFail) { onClipFail(reason); return; }
+      failClipSilently(fullText, bubbleObj, myToken);
+    }
+    function blobFallbackFetch(){
+      // The managed source never opened: the device cannot play this
+      // stream after all. Abort the stream (frees its render slot)
+      // and play the whole-file clip instead of silencing the turn.
+      if (fallbackDone) return;
+      if (myToken !== speakToken) return;
+      fallbackDone = true;
+      streamSettled = true;
+      // Stop the stream's reveal interval before the whole-file clip
+      // starts its own: playClipSource overwrites the revealTimer
+      // handle, which would orphan this interval onto the next bubble.
+      // Clear this clip's own handle, not the module var blindly.
+      if (myRevealTimer) { clearInterval(myRevealTimer); if (typeof revealTimer !== "undefined" && revealTimer === myRevealTimer) revealTimer = 0; myRevealTimer = 0; }
+      if (typeof clipGlowRaf !== "undefined" && clipGlowRaf) { cancelAnimationFrame(clipGlowRaf); clipGlowRaf = 0; }
+      try { if (stream.ctrl) stream.ctrl.abort(); } catch(e) {}
+      clearStreamTimer();
+      teardownStream();
+      try { clipAudio.pause(); } catch(e) {}
+      fetchClipBlob(text, opts.voiceId).then(function(blob){
+        if (myToken !== speakToken) { fillBubbleText(bubbleObj, fullText); return; }
+        if (!blob) { streamClipFailed("stream source never opened and the blob fetch failed"); return; }
+        clipAudioUrl = URL.createObjectURL(blob);
+        playClipSource(clipAudioUrl, true, text, sp, bubbleObj, myToken, opts);
+      });
+    }
+    function bufferStreamToBlob(){
+      // The managed source cannot even be constructed: read the rest
+      // of the stream into memory and play it as a blob. First audio
+      // waits for the whole render (~2s), same as the old path — a
+      // slow reply beats a silent one.
+      var parts = collectedChunks.slice();
+      var pump = function(){
+        return stream.reader.read().then(function(result){
+          if (result.done) {
+            clearStreamTimer();
+            var blob = null;
+            try { blob = new Blob(parts, { type: "audio/mpeg" }); } catch(e) { blob = null; }
+            if (!blob || !blob.size) { streamClipFailed("buffer fallback empty"); return; }
+            if (myToken !== speakToken) { fillBubbleText(bubbleObj, fullText); return; }
+            clipAudioUrl = URL.createObjectURL(blob);
+            playClipSource(clipAudioUrl, true, text, sp, bubbleObj, myToken, opts);
+            return;
+          }
+          parts.push(result.value);
+          return pump();
+        }, function(){ streamClipFailed("buffer fallback read failed"); });
+      };
+      pump();
+    }
+    function maybeEndOfStream(){
+      if (endOfStreamCalled || !streamComplete) return;
+      if (appending || queue.length) return;
+      if (!ms || ms.readyState !== "open") return;
+      // Zero bytes appended at stream end means the source never
+      // opened or appends are broken — ending the stream here would
+      // fire `ended` on empty audio and complete the turn silently
+      // with nothing played. Do not end it: the sourceopen watchdog
+      // falls back to the whole-file clip instead.
+      if (streamAppendedBytes === 0) return;
+      endOfStreamCalled = true;
+      try { ms.endOfStream(); } catch(e) {}
+    }
+    function pumpAppend(){
+      if (appending || !sb) return;
+      // ManagedMediaSource only accepts appends while it is streaming;
+      // a startstreaming event resumes the pump when it is ready again.
+      if (streamMediaSource && streamMediaSource.streaming === false) return;
+      if (!queue.length) { maybeEndOfStream(); return; }
+      var chunk = queue.shift();
+      appending = true;
+      pendingAppendSize = chunk.byteLength || chunk.length || 0;
+      try { sb.appendBuffer(chunk); } catch(e) { appending = false; streamClipFailed("append failed"); }
+    }
+    function pumpRead(){
+      stream.reader.read().then(function(result){
+        if (result.done) {
+          streamComplete = true;
+          clearStreamTimer();
+          cacheStreamBlob();
+          maybeEndOfStream();
+          return;
+        }
+        collectedChunks.push(result.value);
+        collectedBytes += result.value.byteLength || result.value.length || 0;
+        queue.push(result.value);
+        pumpAppend();
+        pumpRead();
+      }, function(e){
+        // The reader errored. Before any byte this cannot happen
+        // (fetchClipStream already waited for the first byte); after
+        // bytes flowed this is a truncation: play out what arrived and
+        // complete the chunk normally — the bubble shows the full text,
+        // and the next chunk re-tries its endpoints fresh. A stream cut
+        // before anything was appended is a real failure, not a
+        // half-played clip.
+        clearStreamTimer();
+        if (streamAppendedBytes === 0) { streamClipFailed("stream cut before playback"); return; }
+        dbg("CLIP", "Stream truncated after " + collectedBytes + " bytes (" + (e && e.message ? e.message : e) + ") — playing out what arrived");
+        streamComplete = true;
+        maybeEndOfStream();
+      });
+    }
+
+    // Attach the ManagedMediaSource via a <source> child (the Safari
+    // pattern for a managed source): setting clipAudio.src directly
+    // does not attach one. teardownStream removes the child again — a
+    // lingering child would make the blob path select it instead of
+    // clipAudio.src.
+    var MMS = null;
+    try { MMS = window.ManagedMediaSource || null; } catch(e) { MMS = null; }
+    if (!MMS) { bufferStreamToBlob(); return; }
+    try { ms = new MMS(); } catch(e) { bufferStreamToBlob(); return; }
+    streamMediaSource = ms;
+    try { msUrl = URL.createObjectURL(ms); } catch(e) { bufferStreamToBlob(); return; }
+    clipAudioUrl = msUrl;
+    mySourceEl = document.createElement("source");
+    streamSourceEl = mySourceEl;
+    try { streamSourceEl.setAttribute("type", "audio/mpeg"); } catch(e) {}
+    streamSourceEl.src = msUrl;
+    clipAudio.appendChild(streamSourceEl);
+    ms.addEventListener("sourceopen", function(){
+      msOpened = true;
+      try { sb = ms.addSourceBuffer("audio/mpeg"); } catch(e) { blobFallbackFetch(); return; }
+      streamSourceBuffer = sb;
+      sb.addEventListener("updateend", function(){
+        appending = false;
+        streamAppendedBytes += pendingAppendSize;
+        pendingAppendSize = 0;
+        streamLastAppendAt = Date.now();
+        pumpAppend();
+      });
+      sb.addEventListener("error", function(){ streamClipFailed("source buffer error"); });
+      pumpAppend();
+    });
+    ms.addEventListener("startstreaming", function(){ pumpAppend(); });
+    ms.addEventListener("endstreaming", function(){ /* appending pauses; pumpAppend checks ms.streaming */ });
+    try { clipAudio.load(); } catch(e) {}
+    pumpRead();
+    // The managed source never opened: fall back to the whole-file
+    // clip instead of silencing the turn. The token check matters: a
+    // stop (or a newer turn) since this stream started must not
+    // trigger a fallback fetch into the new turn.
+    setTimeout(function(){
+      if (streamSettled || msOpened) return;
+      if (myToken !== speakToken) return;
+      dbg("CLIP", "ManagedMediaSource did not open in 3s — falling back to the whole-file clip");
+      blobFallbackFetch();
+    }, 3000);
+
+    var clipStarted = false; // set by onplay; the play-start watchdog below reads it
+    clipAudio.onplay = function(){
+      if (myToken !== speakToken) { fillBubbleText(bubbleObj, fullText); return; }
+      clipStarted = true;
+      botSpeaking = true;
+      // Self-echo fix: stop listening the moment the coach's voice
+      // sounds. (typeof guard: the clip gates extract this function
+      // into a sandbox without the recognition helpers.)
+      if (typeof pauseRecognitionForPlayback === "function") { try { pauseRecognitionForPlayback(); } catch(e) {} }
+      noteFirstAudio();
+      setMediaSession(true);
+      lastClipStatus = "playing streamed clip in " + agentName(speakingAgent || preferredAgent) + (speakingVoice ? " · " + voiceName(speakingVoice) : "");
+      dbg("CLIP", "Playing streamed voice clip (" + agentName(speakingAgent || preferredAgent) + (speakingVoice ? " · " + voiceName(speakingVoice) : "") + ", " + text.length + " chars, volume=" + clipAudio.volume + ")");
+      var playStartedAt = Date.now();
+      var lastTime = 0;
+      var lastProgressAt = playStartedAt;
+      var estimatedSecs = Math.max(3, text.length / 12.5); // ~150wpm fallback when duration is unknown
+      myRevealTimer = setInterval(function(){
+        // A leaked interval must self-clear on its OWN handle: if a
+        // newer interval owns the reveal now, or the turn moved on
+        // (stop, new turn), pacing the current bubble is wrong.
+        // Clearing the module var here would kill the NEWER turn's
+        // interval — only ever clear this interval's own handle.
+        if (revealTimer !== myRevealTimer) { clearInterval(myRevealTimer); return; }
+        if (myToken !== speakToken) { clearInterval(myRevealTimer); if (revealTimer === myRevealTimer) revealTimer = 0; return; }
+        if (clipAudio.duration && isFinite(clipAudio.duration)) {
+          revealTo(revealFrom + (clipAudio.currentTime / clipAudio.duration) * (revealToFrac - revealFrom));
+          // Safety net: if the ended event is ever missed, do not stall
+          // the queue forever — finish once playback has run its course.
+          if (clipAudio.ended) { endClip(); return; }
+        } else {
+          // Streaming: duration is unknown until endOfStream, so pace
+          // the reveal by wall-clock time against the estimated length,
+          // then snap to full text at the end (see endClip).
+          var elapsed = (Date.now() - playStartedAt) / 1000;
+          var frac = elapsed / estimatedSecs;
+          if (frac > 1) frac = 1;
+          revealTo(revealFrom + frac * (revealToFrac - revealFrom));
+        }
+        // Watchdog: a clip that never ends must self-recover — never
+        // leave the page stuck in Speaking. Two triggers: stalled
+        // (no playback progress for 12s) or overrun (playing far past
+        // its expected length). Streaming progress is bytes appended
+        // too: a stream still filling its buffer is making progress
+        // even while currentTime is frozen waiting for data.
+        var now = Date.now();
+        var t = 0;
+        try { t = clipAudio.currentTime || 0; } catch(e) { t = 0; }
+        if (t > lastTime + 0.05) { lastTime = t; lastProgressAt = now; }
+        if (streamLastAppendAt > lastProgressAt) lastProgressAt = streamLastAppendAt;
+        var expected = (clipAudio.duration && isFinite(clipAudio.duration)) ? clipAudio.duration : estimatedSecs;
+        if (now - lastProgressAt > 12000) {
+          dbg("CLIP", "Streamed clip watchdog — playback stalled for 12s, ending the clip so the page returns to Listening");
+          endClip(); return;
+        }
+        if (now - playStartedAt > (expected * 2 + 15) * 1000) {
+          dbg("CLIP", "Streamed clip watchdog — clip ran past its expected length, ending it");
+          endClip(); return;
+        }
+      }, 100);
+      revealTimer = myRevealTimer;
+      if (clipAnalyser) { if (clipGlowRaf) cancelAnimationFrame(clipGlowRaf); clipGlowRaf = requestAnimationFrame(clipGlowTick); }
+    };
+    function endClip(){
+      // One end only: the ended event and the safety net above can both
+      // fire, and a chunked reply must advance exactly once per chunk.
+      if (clipEnded) return;
+      clipEnded = true;
+      streamSettled = true;
+      // Clear THIS clip's reveal interval before the token check: a
+      // turn that ends on a dead token must not leave its interval
+      // pacing the next turn's bubble — but clearing the module var
+      // blindly would kill a NEWER turn's interval, so only null it
+      // when it still points at this clip's handle.
+      if (myRevealTimer) { clearInterval(myRevealTimer); if (revealTimer === myRevealTimer) revealTimer = 0; myRevealTimer = 0; }
+      if (clipGlowRaf) { cancelAnimationFrame(clipGlowRaf); clipGlowRaf = 0; }
+      if (myToken !== speakToken) { fillBubbleText(bubbleObj, fullText); teardownStream(); return; }
+      botSpeaking = false; setAvatarGlow(0); setMediaSession(false);
+      teardownStream();
+      if (onClipEnd) { dbg("CLIP", "Streamed clip chunk ended — playing next chunk"); onClipEnd(); return; }
+      dbg("CLIP", "Streamed clip ended — full reply text shown");
+      finishReveal();
+      finishSpeakNow();
+    }
+    clipAudio.onended = function(){ endClip(); };
+    clipAudio.onerror = function(){ streamClipFailed("audio error"); };
+    var played = null;
+    try { played = clipAudio.play(); } catch(e) { streamClipFailed("play() threw"); return; }
+    if (played && played.catch) played.catch(function(){ streamClipFailed("play() rejected"); });
+    // Play-start watchdog: if onplay never fires, the turn would wait
+    // forever with speakingNow set and no audio. End it silently instead.
+    // Streaming-aware: bytes flowing into the buffer count as progress —
+    // the element may need a few frames before onplay fires — so a
+    // flowing stream gets one more 10s window before the turn ends.
+    // (A stale timeout is a no-op: the clip already started or ended.)
+    setTimeout(function(){
+      if (clipStarted || streamSettled) return;
+      if (myToken !== speakToken) return;
+      if (streamAppendedBytes > 0) {
+        setTimeout(function(){
+          if (clipStarted || streamSettled) return;
+          if (myToken !== speakToken) return;
+          dbg("CLIP", "Streamed clip watchdog — play() never started the clip in 20s, ending the turn silently");
+          streamClipFailed("streamed clip never started");
+        }, 10000);
+        return;
+      }
+      dbg("CLIP", "Streamed clip watchdog — play() never started the clip in 10s, ending the turn silently");
+      streamClipFailed("streamed clip never started");
+    }, 10000);
+  }
+  function playChunkNow(chunkText, voiceId, speech, bubbleObj, myToken, opts){
+    // Chooses streaming vs whole-file for ONE chunk and plays it.
+    // opts is the playClipSource shape (revealFrom/revealTo/fullText/
+    // onClipEnd/onClipFail). A completed blob (prefetched, or a
+    // finished stream) wins over both — no re-render. Otherwise the
+    // stream plays when the device can play one; the whole-file fetch
+    // is the fallback when streaming is unavailable OR fails before
+    // the first byte. The reflective shush line and voice samples do
+    // not use this: they keep the whole-file path.
+    opts = opts || {};
+    opts.voiceId = voiceId;
+    var key = (voiceId || "") + "\n" + chunkText;
+    if (typeof fetchClipBlob !== "undefined" && fetchClipBlob._blobs && fetchClipBlob._blobs[key]) {
+      var blob = fetchClipBlob._blobs[key];
+      clipAudioUrl = URL.createObjectURL(blob);
+      dbg("CLIP", "Playing cached voice clip (" + chunkText.length + " chars)");
+      playClipSource(clipAudioUrl, true, chunkText, speech, bubbleObj, myToken, opts);
+      return;
+    }
+    if (typeof streamPlaybackSupported === "function" && streamPlaybackSupported()) {
+      fetchClipStream(chunkText, voiceId).then(function(stream){
+        if (myToken !== speakToken) {
+          // The turn moved on while the stream was opening: free its
+          // render slot instead of leaving it running into a dead turn.
+          if (stream && stream.ctrl) { try { stream.ctrl.abort(); } catch(e) {} }
+          if (stream && stream.timer) { try { clearTimeout(stream.timer); } catch(e) {} }
+          fillBubbleText(bubbleObj, opts.fullText || chunkText);
+          return;
+        }
+        if (!stream) {
+          // Streaming failed before the first byte on every endpoint:
+          // fall through to the whole-file fetch rather than silencing
+          // the chunk.
+          fetchClipBlob(chunkText, voiceId).then(function(blob2){
+            if (myToken !== speakToken) { fillBubbleText(bubbleObj, opts.fullText || chunkText); return; }
+            if (!blob2) { if (opts.onClipFail) { opts.onClipFail("stream and blob fetch failed"); } else { failClipSilently(opts.fullText || chunkText, bubbleObj, myToken); } return; }
+            clipAudioUrl = URL.createObjectURL(blob2);
+            playClipSource(clipAudioUrl, true, chunkText, speech, bubbleObj, myToken, opts);
+          });
+          return;
+        }
+        playStreamClipSource(stream, chunkText, speech, bubbleObj, myToken, opts);
+      });
+      return;
+    }
+    fetchClipBlob(chunkText, voiceId).then(function(blob){
+      if (myToken !== speakToken) { fillBubbleText(bubbleObj, opts.fullText || chunkText); return; }
+      if (!blob) { if (opts.onClipFail) { opts.onClipFail("clip fetch failed"); } else { failClipSilently(opts.fullText || chunkText, bubbleObj, myToken); } return; }
+      clipAudioUrl = URL.createObjectURL(blob);
+      playClipSource(clipAudioUrl, true, chunkText, speech, bubbleObj, myToken, opts);
+    });
   }
   function playClipSource(src, isBlobUrl, text, speech, bubbleObj, myToken, opts){
     // opts is only used by the chunked path (playReplyChunks): revealFrom
@@ -2327,6 +2892,13 @@
     // just this clip. Without opts the call behaves exactly as before:
     // one clip, whole reply, finish on end.
     ensureClipAudio();
+    // STREAM CLEANUP (Dec 10, 2026): a stream play attaches a <source>
+    // child to this shared element; if one ever lingers (a stop raced
+    // the stream teardown), the blob path would select it instead of
+    // clipAudio.src. Remove it defensively. typeof guard: the clip
+    // gates extract this function without the stream vars.
+    if (typeof streamSourceEl !== "undefined" && streamSourceEl && streamSourceEl.parentNode) { try { streamSourceEl.parentNode.removeChild(streamSourceEl); } catch(e) {} }
+    if (typeof streamSourceEl !== "undefined") { streamSourceEl = null; }
     var sp = speech || { rate: 1, pitch: 1, volume: 1 };
     opts = opts || {};
     var revealFrom = (opts.revealFrom != null) ? opts.revealFrom : 0;
@@ -2343,6 +2915,10 @@
     clipAudio.src = src;
     var clipPlaybackFailed = function(reason){
       clipEnded = true; // this clip call is resolved — the play-start watchdog must not fire a second failure
+      // Stop this clip's reveal interval (same own-handle rule as
+      // endClip): a failed clip must not leave its interval pacing
+      // the next turn's bubble.
+      if (myRevealTimer) { clearInterval(myRevealTimer); if (revealTimer === myRevealTimer) revealTimer = 0; myRevealTimer = 0; }
       if (myToken !== speakToken) { fillBubbleText(bubbleObj, fullText); return; }
       dbg("CLIP", "Clip playback failed (" + reason + ") — staying silent, no device voice");
       if (onClipFail) { onClipFail(reason); return; }
@@ -2365,7 +2941,14 @@
       var lastTime = 0;
       var lastProgressAt = playStartedAt;
       var estimatedSecs = Math.max(3, text.length / 12.5); // ~150wpm fallback when duration is unknown
-      revealTimer = setInterval(function(){
+      myRevealTimer = setInterval(function(){
+        // A leaked interval must self-clear on its OWN handle: if a
+        // newer interval owns the reveal now, or the turn moved on
+        // (stop, new turn), pacing the current bubble is wrong.
+        // Clearing the module var here would kill the NEWER turn's
+        // interval — only ever clear this interval's own handle.
+        if (revealTimer !== myRevealTimer) { clearInterval(myRevealTimer); return; }
+        if (myToken !== speakToken) { clearInterval(myRevealTimer); if (revealTimer === myRevealTimer) revealTimer = 0; return; }
         if (clipAudio.duration && isFinite(clipAudio.duration)) {
           revealTo(revealFrom + (clipAudio.currentTime / clipAudio.duration) * (revealToFrac - revealFrom));
           // Safety net: if the ended event is ever missed, do not stall
@@ -2393,16 +2976,23 @@
           endClip(); return;
         }
       }, 100);
+      revealTimer = myRevealTimer;
       if (clipAnalyser) { if (clipGlowRaf) cancelAnimationFrame(clipGlowRaf); clipGlowRaf = requestAnimationFrame(clipGlowTick); }
     };
+    var myRevealTimer = 0; // THIS clip's reveal interval handle (see onplay)
     var clipEnded = false;
     function endClip(){
       // One end only: the ended event and the safety net above can both
       // fire, and a chunked reply must advance exactly once per chunk.
       if (clipEnded) return;
       clipEnded = true;
+      // Clear THIS clip's reveal interval before the token check: a
+      // turn that ends on a dead token must not leave its interval
+      // pacing the next turn's bubble — but clearing the module var
+      // blindly would kill a NEWER turn's interval, so only null it
+      // when it still points at this clip's handle.
+      if (myRevealTimer) { clearInterval(myRevealTimer); if (revealTimer === myRevealTimer) revealTimer = 0; myRevealTimer = 0; }
       if (myToken !== speakToken) { fillBubbleText(bubbleObj, fullText); return; }
-      if (revealTimer) { clearInterval(revealTimer); revealTimer = 0; }
       if (clipGlowRaf) { cancelAnimationFrame(clipGlowRaf); clipGlowRaf = 0; }
       botSpeaking = false; setAvatarGlow(0); setMediaSession(false);
       if (isBlobUrl && clipAudioUrl) { try { URL.revokeObjectURL(clipAudioUrl); } catch(e) {} clipAudioUrl = ""; }
@@ -3455,6 +4045,7 @@
       playReplyChunks(text, sp, bubbleObj, myToken, voiceId);
       return;
     }
+    if (typeof playChunkNow === "function") { playChunkNow(text, voiceId, sp, bubbleObj, myToken, null); return; }
     fetchClipBlob(text, voiceId).then(function(blob){
       if (myToken !== speakToken) { fillBubbleText(bubbleObj, text); return; }
       if (!blob) {
