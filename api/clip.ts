@@ -319,6 +319,12 @@ export default async function handler(req, res) {
   // (exact, fused-name, suffix) and fall back to the service default
   // when the request names no recognizable voice.
   var voice = normalizeClipVoice(body.voice) || "default";
+  // Streaming (Dec 10, 2026): when the page asks for a stream, the
+  // service renders chunked MP3 and this proxy pipes it through
+  // instead of buffering the whole render — first audio ~0.5s after
+  // the render starts instead of ~4s after it finishes. A client that
+  // does not ask gets the whole-file path, unchanged.
+  var wantStream = body.stream === true;
 
   // Millisecond failover: try the candidates in order inside one 9s
   // total budget. A dead tunnel fails fast, so a network error or a
@@ -364,7 +370,7 @@ export default async function handler(req, res) {
           "Content-Type": "application/json",
           "Bypass-Tunnel-Reminder": "1",
         },
-        body: JSON.stringify({ text: text, voice: voice }),
+        body: JSON.stringify({ text: text, voice: voice, stream: wantStream }),
         signal: controller ? controller.signal : undefined,
       });
     } catch (e) {
@@ -396,6 +402,40 @@ export default async function handler(req, res) {
     break;
   }
 
+  // Streaming: pipe the upstream body through instead of buffering
+  // it (Dec 10, 2026 — the clip service streams MP3 now; buffering
+  // the whole render before the first byte costs ~4s of first audio).
+  // No Content-Length: the response is chunked end to end, and Vercel
+  // streams Node.js functions by default. The 9s budget still bounds
+  // total function time — a streamed render finishing in ~2-4s fits,
+  // and a 580-char chunk (~7s) is tight but possible tunnel-side.
+  // A mid-stream upstream failure must NOT end this response cleanly:
+  // destroying it lets the page tell a truncated stream (reader
+  // errors) from a complete one (reader resolves done), so a cut-off
+  // clip is a clip failure, never a silent success.
+  res.status(200);
+  res.setHeader("Content-Type", "audio/mpeg");
+  res.setHeader("Cache-Control", "no-store");
+  if (r.body && typeof r.body.getReader === "function") {
+    var reader = r.body.getReader();
+    var destroyed = false;
+    var pump = function () {
+      return reader.read().then(function (result) {
+        if (result.done) { res.end(); return; }
+        var ok = res.write(Buffer.from(result.value));
+        if (ok) return pump();
+        return new Promise(function (resolve) { res.once("drain", resolve); }).then(pump);
+      }, function () {
+        // Upstream died mid-stream: destroy, do not end cleanly.
+        if (!destroyed) { destroyed = true; try { res.destroy(); } catch (e) { try { res.end(); } catch (e2) {} } }
+      });
+    };
+    pump();
+    return;
+  }
+
+  // No streamable body (an older upstream, or a whole-file response
+  // whose body is already complete): buffer it, as before.
   var buf = null;
   try {
     buf = Buffer.from(await r.arrayBuffer());
