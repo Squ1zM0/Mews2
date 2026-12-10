@@ -475,6 +475,7 @@
   var streamSourceEl = null; // <source> child attaching the stream to clipAudio
   var streamAppendedBytes = 0; // bytes appended to the source buffer in the current stream
   var streamLastAppendAt = 0; // ms of the last successful append (the streaming watchdog reads it)
+  var streamBrokenThisSession = false; // ManagedMediaSource playback failed on this device (Dec 10, 2026 — Freddy's iPhone: onplay fired, then audio error + play() rejected on every turn, while the whole-file blob path is proven). Once set, turns go straight to the blob path: retrying a broken player every turn would waste a render slot and ~2s per turn. Session-scoped — a reload re-probes, in case the device or OS changed.
   // Live tunnel pointer (Dec 10, 2026: Freddy's 6:45 PM session played
   // zero clips because the page + proxy hardcoded a Pinggy URL whose
   // SSH session had died — a tunnel roll needs a redeploy to re-point,
@@ -2385,14 +2386,22 @@
     } catch(e) { return false; }
   }
   function streamEndpoints(opts){
-    // Tunnel-first endpoint list for streaming: the tunnel has no 9s
-    // serverless window (a streamed 580-char chunk can run ~7s), and
-    // going direct saves the proxy hop. /api/clip is the fallback.
-    // Same pieces as fetchClipBlob's endpointsForThisAttempt,
-    // reordered. typeof guards: the gates extract callers without
-    // the pointer vars.
+    // Proxy-first endpoint list for streaming — same order as the
+    // blob path (Dec 10, 2026 — Freddy's iPhone: tunnel-direct
+    // fetches fail fast with "Load failed" on every endpoint, while
+    // /api/clip answers; the old tunnel-first order burned ~1.2s per
+    // turn on dead endpoints before the proxy was tried). The proxy's
+    // 9s window fits a streamed chunk (~2-4s); tunnels stay as
+    // fallback. Same pieces as fetchClipBlob's
+    // endpointsForThisAttempt, reordered. typeof guards: the gates
+    // extract callers without the pointer vars.
     var list = [];
     var i, u;
+    // Proxy first (same as the blob path) — it is the one Safari
+    // can actually reach. The 9s serverless window still bounds a
+    // streamed chunk; a 504/502 cools it down (see fetchClipStream)
+    // and the tunnels are tried next.
+    if (!opts.tunnelOnly && Date.now() >= proxySlowUntil) list.push("/api/clip");
     if (typeof clipPointerEndpoints !== "undefined" && clipPointerEndpoints) {
       for (i = 0; i < clipPointerEndpoints.length; i++) {
         u = clipPointerEndpoints[i];
@@ -2406,7 +2415,6 @@
       if (u.indexOf("/api/clip") === 0) continue;
       if (list.indexOf(u) < 0) list.push(u);
     }
-    if (!opts.tunnelOnly && Date.now() >= proxySlowUntil) list.push("/api/clip");
     return list;
   }
   function fetchClipStream(text, voiceId, opts){
@@ -2504,6 +2512,9 @@
     var pendingAppendSize = 0;
     var endOfStreamCalled = false;
     var queue = []; // chunks read from the network, waiting to be appended
+    var bufferMode = false; // the MMS player failed: pumpRead now feeds the fallback blob instead of the MMS queue (single reader — a second pump would race pumpRead for chunks and corrupt the blob)
+    var bufferParts = null; // chunks for the fallback blob (starts as a copy of collectedChunks)
+    var pumpReadStarted = false; // the read chain is started exactly once (see pumpRead)
     var ms = null;
     var sb = null;
     var mySourceEl = null; // THIS stream's <source> child (teardown is closure-scoped so a dead stream never tears down a newer one)
@@ -2554,6 +2565,11 @@
       if (typeof streamAbortCtrl !== "undefined" && streamAbortCtrl === stream.ctrl) streamAbortCtrl = null;
     }
     function streamClipFailed(reason){
+      // One resolution per stream: the first failure decides the
+      // outcome, and a late error from the dead stream must not touch
+      // the turn again (the audio-error and play()-rejected events
+      // fire ~3ms apart for the same failure — Dec 10, 2026 log).
+      if (streamSettled) return;
       streamSettled = true;
       clearStreamTimer();
       // The reveal interval was started by onplay; a failed clip must
@@ -2565,11 +2581,64 @@
       if (myRevealTimer) { clearInterval(myRevealTimer); if (typeof revealTimer !== "undefined" && revealTimer === myRevealTimer) revealTimer = 0; myRevealTimer = 0; }
       if (typeof clipGlowRaf !== "undefined" && clipGlowRaf) { cancelAnimationFrame(clipGlowRaf); clipGlowRaf = 0; }
       if (myToken !== speakToken) { fillBubbleText(bubbleObj, fullText); teardownStream(); return; }
+      // Heard anything? onplay fires even when play() then errors, so
+      // "started" is not "heard": only currentTime advancing past
+      // ~0.25s counts. A failure before anything was heard falls back
+      // to the whole-file clip (below); a failure after audio played
+      // ends silently — replaying the whole reply from the start
+      // would make Freddy hear it twice.
+      var heard = false;
+      try { heard = clipStarted && (clipAudio.currentTime || 0) > 0.25; } catch(e) { heard = false; }
+      // The play-start watchdog's "never started" is a player failure
+      // too when bytes were appended (the stream delivered; the
+      // element just never started it) — the buffer has the audio.
+      // With zero bytes appended the stream itself is stuck, so it
+      // keeps the old silent end.
+      var playerFailure = isPlayerFailure(reason) ||
+        (reason === "streamed clip never started" && streamAppendedBytes > 0);
+      if (!heard && !fallbackDone && playerFailure) { streamPlaybackFailedToBlob(reason); return; }
+      endStreamTurnSilently(reason);
+    }
+    function isPlayerFailure(reason){
+      // The stream bytes are fine but the ManagedMediaSource player
+      // cannot play them on this device (Dec 10, 2026 — Freddy's
+      // iPhone: onplay, then audio error + play() rejected, every
+      // turn). Those fall back to the whole-file clip. A dead or
+      // stuck STREAM ("stream cut before playback", "streamed clip
+      // never started") is a render/network failure, not a player
+      // failure — it keeps the old silent end, and the next turn
+      // still tries streaming, since the network may have healed.
+      return reason === "audio error" || reason === "play() rejected" ||
+        reason === "play() threw" || reason === "append failed" ||
+        reason === "source buffer error";
+    }
+    function endStreamTurnSilently(reason){
+      // Terminal: the stream cannot play and no fallback applies (or
+      // the fallback itself failed). End the turn silently — no
+      // device voice, ever — same outcome as the old streamClipFailed
+      // tail. Only called after streamSettled is true.
       try { clipAudio.pause(); } catch(e) {}
       dbg("CLIP", "Streamed clip failed (" + reason + ") — staying silent, no device voice");
       teardownStream();
       if (onClipFail) { onClipFail(reason); return; }
       failClipSilently(fullText, bubbleObj, myToken);
+    }
+    function streamPlaybackFailedToBlob(reason){
+      // The managed source cannot play on this device (Dec 10, 2026 —
+      // Freddy's iPhone: onplay fired, then audio error + play()
+      // rejected on every turn, while the whole-file blob path is
+      // proven). The stream bytes are already arriving, so read the
+      // rest into a blob and play the proven path instead of
+      // silencing the turn — no new render, no new endpoint. Remember
+      // for the session that streaming is broken here, so later turns
+      // skip the managed source entirely (a reload re-probes).
+      if (fallbackDone) return;
+      fallbackDone = true;
+      streamBrokenThisSession = true;
+      try { clipAudio.pause(); } catch(e) {}
+      dbg("CLIP", "Streamed clip cannot play on this device (" + reason + ") — falling back to the whole-file clip");
+      teardownStream();
+      bufferStreamToBlob();
     }
     function blobFallbackFetch(){
       // The managed source never opened: the device cannot play this
@@ -2591,34 +2660,40 @@
       try { clipAudio.pause(); } catch(e) {}
       fetchClipBlob(text, opts.voiceId).then(function(blob){
         if (myToken !== speakToken) { fillBubbleText(bubbleObj, fullText); return; }
-        if (!blob) { streamClipFailed("stream source never opened and the blob fetch failed"); return; }
+        if (!blob) { endStreamTurnSilently("stream source never opened and the blob fetch failed"); return; }
         clipAudioUrl = URL.createObjectURL(blob);
         playClipSource(clipAudioUrl, true, text, sp, bubbleObj, myToken, opts);
       });
     }
     function bufferStreamToBlob(){
-      // The managed source cannot even be constructed: read the rest
-      // of the stream into memory and play it as a blob. First audio
-      // waits for the whole render (~2s), same as the old path — a
-      // slow reply beats a silent one.
-      var parts = collectedChunks.slice();
-      var pump = function(){
-        return stream.reader.read().then(function(result){
-          if (result.done) {
-            clearStreamTimer();
-            var blob = null;
-            try { blob = new Blob(parts, { type: "audio/mpeg" }); } catch(e) { blob = null; }
-            if (!blob || !blob.size) { streamClipFailed("buffer fallback empty"); return; }
-            if (myToken !== speakToken) { fillBubbleText(bubbleObj, fullText); return; }
-            clipAudioUrl = URL.createObjectURL(blob);
-            playClipSource(clipAudioUrl, true, text, sp, bubbleObj, myToken, opts);
-            return;
-          }
-          parts.push(result.value);
-          return pump();
-        }, function(){ streamClipFailed("buffer fallback read failed"); });
-      };
-      pump();
+      // The managed source cannot play: redirect the SINGLE reader
+      // (pumpRead) into a blob instead of the MMS queue. A second
+      // pump here would race pumpRead for chunks and corrupt the
+      // blob, so this only flips the mode flag — pumpRead is already
+      // running (or is started below, if the source could not even
+      // be constructed) and feeds bufferParts; when the reader
+      // resolves done it calls finishBufferBlob. First audio waits
+      // for the whole render (~2s), same as the old path — a slow
+      // reply beats a silent one.
+      if (bufferMode) return;
+      bufferMode = true;
+      bufferParts = collectedChunks.slice();
+      if (streamComplete) { finishBufferBlob(); return; }
+      // Start the read chain if the managed source could not even be
+      // constructed (early return — pumpRead never started). If it is
+      // already running, pumpRead() is a no-op and the chain feeds
+      // bufferParts on its own.
+      pumpRead();
+    }
+    function finishBufferBlob(){
+      clearStreamTimer();
+      var blob = null;
+      try { blob = new Blob(bufferParts || collectedChunks, { type: "audio/mpeg" }); } catch(e) { blob = null; }
+      if (!blob || !blob.size) { endStreamTurnSilently("buffer fallback empty"); return; }
+      if (myToken !== speakToken) { fillBubbleText(bubbleObj, fullText); return; }
+      cacheStreamBlob();
+      clipAudioUrl = URL.createObjectURL(blob);
+      playClipSource(clipAudioUrl, true, text, sp, bubbleObj, myToken, opts);
     }
     function maybeEndOfStream(){
       if (endOfStreamCalled || !streamComplete) return;
@@ -2645,19 +2720,35 @@
       try { sb.appendBuffer(chunk); } catch(e) { appending = false; streamClipFailed("append failed"); }
     }
     function pumpRead(){
+      // Start the read chain exactly once. A second pump would race
+      // the first for chunks and corrupt the fallback blob, so the
+      // chain recurses through pumpNext, never through pumpRead —
+      // bufferStreamToBlob can safely call pumpRead() to start the
+      // chain when the managed source could not be constructed.
+      if (pumpReadStarted) return;
+      pumpReadStarted = true;
+      pumpNext();
+    }
+    function pumpNext(){
       stream.reader.read().then(function(result){
         if (result.done) {
           streamComplete = true;
           clearStreamTimer();
+          // Buffer fallback (MMS player failed): the reader is feeding
+          // the fallback blob now, not the MMS queue — finish it.
+          if (bufferMode) { finishBufferBlob(); return; }
           cacheStreamBlob();
           maybeEndOfStream();
           return;
         }
         collectedChunks.push(result.value);
         collectedBytes += result.value.byteLength || result.value.length || 0;
+        // Buffer fallback: this chunk goes to the blob, not the MMS
+        // queue — pumpNext stays the ONLY reader either way.
+        if (bufferMode) { bufferParts.push(result.value); pumpNext(); return; }
         queue.push(result.value);
         pumpAppend();
-        pumpRead();
+        pumpNext();
       }, function(e){
         // The reader errored. Before any byte this cannot happen
         // (fetchClipStream already waited for the first byte); after
@@ -2665,8 +2756,10 @@
         // complete the chunk normally — the bubble shows the full text,
         // and the next chunk re-tries its endpoints fresh. A stream cut
         // before anything was appended is a real failure, not a
-        // half-played clip.
+        // half-played clip. In buffer-fallback mode the reader feeds
+        // the blob, so its death ends the turn silently instead.
         clearStreamTimer();
+        if (bufferMode) { endStreamTurnSilently("buffer fallback read failed"); return; }
         if (streamAppendedBytes === 0) { streamClipFailed("stream cut before playback"); return; }
         dbg("CLIP", "Stream truncated after " + collectedBytes + " bytes (" + (e && e.message ? e.message : e) + ") — playing out what arrived");
         streamComplete = true;
@@ -2681,10 +2774,13 @@
     // clipAudio.src.
     var MMS = null;
     try { MMS = window.ManagedMediaSource || null; } catch(e) { MMS = null; }
-    if (!MMS) { bufferStreamToBlob(); return; }
-    try { ms = new MMS(); } catch(e) { bufferStreamToBlob(); return; }
+    // The managed source cannot even be constructed on this device:
+    // remember it for the session (see streamBrokenThisSession) and
+    // buffer the stream to a blob instead.
+    if (!MMS) { streamBrokenThisSession = true; bufferStreamToBlob(); return; }
+    try { ms = new MMS(); } catch(e) { streamBrokenThisSession = true; bufferStreamToBlob(); return; }
     streamMediaSource = ms;
-    try { msUrl = URL.createObjectURL(ms); } catch(e) { bufferStreamToBlob(); return; }
+    try { msUrl = URL.createObjectURL(ms); } catch(e) { streamBrokenThisSession = true; bufferStreamToBlob(); return; }
     clipAudioUrl = msUrl;
     mySourceEl = document.createElement("source");
     streamSourceEl = mySourceEl;
@@ -2716,6 +2812,10 @@
     setTimeout(function(){
       if (streamSettled || msOpened) return;
       if (myToken !== speakToken) return;
+      // The managed source never opened on this device: remember it
+      // for the session (see streamBrokenThisSession) so later turns
+      // skip the managed source entirely.
+      streamBrokenThisSession = true;
       dbg("CLIP", "ManagedMediaSource did not open in 3s — falling back to the whole-file clip");
       blobFallbackFetch();
     }, 3000);
@@ -2729,7 +2829,14 @@
       // sounds. (typeof guard: the clip gates extract this function
       // into a sandbox without the recognition helpers.)
       if (typeof pauseRecognitionForPlayback === "function") { try { pauseRecognitionForPlayback(); } catch(e) {} }
-      noteFirstAudio();
+      // First audio counts only when the element is actually PLAYING:
+      // onplay fires even when play() then errors (Dec 10, 2026 — the
+      // log showed "First reply audio" 3283ms for a clip that errored
+      // instantly and stayed silent). Arm the measurement here; the
+      // 'playing' event commits it, so a failed play records nothing.
+      // CarPlay/MediaSession: the 'playing' event is the same media
+      // route either way — this only changes when the metric is taken.
+      clipAudio.onplaying = function(){ clipAudio.onplaying = null; noteFirstAudio(); };
       setMediaSession(true);
       lastClipStatus = "playing streamed clip in " + agentName(speakingAgent || preferredAgent) + (speakingVoice ? " · " + voiceName(speakingVoice) : "");
       dbg("CLIP", "Playing streamed voice clip (" + agentName(speakingAgent || preferredAgent) + (speakingVoice ? " · " + voiceName(speakingVoice) : "") + ", " + text.length + " chars, volume=" + clipAudio.volume + ")");
@@ -2850,7 +2957,14 @@
       playClipSource(clipAudioUrl, true, chunkText, speech, bubbleObj, myToken, opts);
       return;
     }
-    if (typeof streamPlaybackSupported === "function" && streamPlaybackSupported()) {
+    // Dec 10, 2026 — Freddy's iPhone: ManagedMediaSource playback
+    // failed on every turn (onplay, then audio error + play()
+    // rejected), while the whole-file blob path is proven. Once a
+    // stream has failed to PLAY on this device, later turns skip the
+    // managed source entirely and go straight to the blob: retrying
+    // a broken player every turn would waste a render slot and ~2s
+    // per turn. A reload re-probes (the flag is session-scoped).
+    if (!streamBrokenThisSession && typeof streamPlaybackSupported === "function" && streamPlaybackSupported()) {
       fetchClipStream(chunkText, voiceId).then(function(stream){
         if (myToken !== speakToken) {
           // The turn moved on while the stream was opening: free its
@@ -2909,6 +3023,16 @@
     // Energy-matched playback for clips is volume only: the clip was
     // rendered at the coach's natural pace, and playbackRate would distort
     // the voice. A whisper reply plays quietly, a loud one at full.
+    // CarPlay / audio route (Dec 10, 2026): the stream path sets
+    // disableRemotePlayback=true for the ManagedMediaSource attempt,
+    // and that flag PERSISTS on the shared element. The whole-file
+    // path is the proven media route (play-and-record session +
+    // MediaSession, Now Playing on CarPlay, music ducks under it),
+    // so restore the proven configuration here — a blob clip, and
+    // any fallback from a failed stream, must play exactly as the
+    // blob path always has. Ducking is the OS's standard media
+    // behaviour; nothing here pauses or stops other audio.
+    try { clipAudio.disableRemotePlayback = false; } catch(e) {}
     clipAudio.volume = sp.volume != null ? sp.volume : 1;
     clipAudio.playbackRate = 1;
     wireClipAnalyser();
@@ -2933,7 +3057,12 @@
       // sounds. (typeof guard: the clip gates extract this function
       // into a sandbox without the recognition helpers.)
       if (typeof pauseRecognitionForPlayback === "function") { try { pauseRecognitionForPlayback(); } catch(e) {} }
-      noteFirstAudio();
+      // First audio counts only when the element is actually PLAYING:
+      // onplay fires even when play() then errors (Dec 10, 2026 — the
+      // log showed "First reply audio" 3283ms for a clip that errored
+      // instantly and stayed silent). Arm the measurement here; the
+      // 'playing' event commits it, so a failed play records nothing.
+      clipAudio.onplaying = function(){ clipAudio.onplaying = null; noteFirstAudio(); };
       setMediaSession(true);
       lastClipStatus = "playing clip in " + agentName(speakingAgent || preferredAgent) + (speakingVoice ? " · " + voiceName(speakingVoice) : "");
       dbg("CLIP", "Playing voice clip (" + agentName(speakingAgent || preferredAgent) + (speakingVoice ? " · " + voiceName(speakingVoice) : "") + ", " + text.length + " chars, " + (clipAudio.duration ? clipAudio.duration.toFixed(1) + "s" : "?s") + ", volume=" + clipAudio.volume + ")");
@@ -3878,6 +4007,11 @@
     thinking = true;
     thinkingSince = Date.now();
     firstAudioPending = true;
+    // A failed turn must not show the previous turn's number: reset
+    // the first-audio metric here (Dec 10, 2026 — the log showed
+    // "First reply audio 3283ms" for a turn whose clip errored
+    // instantly). It is committed again only by the 'playing' event.
+    lastFirstAudioMs = null;
     if (opts.silent || (energy && energy.typed)) lastUserSpeechEndAt = 0;
     coachTurnCount++;
     // First turn after a stop: tell the brain the stop is over, in the
