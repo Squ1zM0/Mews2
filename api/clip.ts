@@ -95,14 +95,15 @@ var MAX_TEXT = 600; // the clip service's cap (HTTP 413 above it)
 // died with its Pinggy SSH session during Freddy's 6:45 PM session
 // and the proxy 502'd every turn until a redeploy re-pointed it).
 // The repo carries ui/app/clip-tunnel.json with the current tunnel
-// URL; the proxy reads it at RUNTIME from raw.githubusercontent.com,
-// so a tunnel roll is picked up in seconds with no redeploy. The
-// hardcoded CLIP_SERVICE_URL stays as the fallback when the pointer
-// cannot be fetched. raw.githubusercontent.com caches for 5 minutes,
-// so every fetch carries a cache-buster minute stamp. Cached 30s in
+// URL; the proxy reads it at RUNTIME from cdn.jsdelivr.net, so a
+// tunnel roll is picked up in seconds with no redeploy (the updater
+// purges jsDelivr right after pushing the new URL). The hardcoded
+// CLIP_SERVICE_URL stays as the fallback when the pointer cannot be
+// fetched. raw.githubusercontent.com is NOT the host: its edge caches
+// the file for 5 minutes and ignores query strings. Cached 30s in
 // memory (warm invocations share it); a cold fetch that fails just
 // uses the fallback.
-var CLIP_TUNNEL_POINTER = "https://raw.githubusercontent.com/Squ1zM0/Mews2/main/ui/app/clip-tunnel.json";
+var CLIP_TUNNEL_POINTER = "https://cdn.jsdelivr.net/gh/Squ1zM0/Mews2@main/ui/app/clip-tunnel.json";
 var pointerCache = { url: "", at: 0 };
 async function pointerClipUrl() {
   var now = Date.now();
