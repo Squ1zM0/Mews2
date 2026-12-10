@@ -671,8 +671,17 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (!msg) { authErrorEl.textContent = ""; authErrorEl.classList.remove("show"); return; }
     authErrorEl.textContent = msg;
     authErrorEl.classList.add("show");
+    // One message at a time (Dec 10, 2026): an error clears any
+    // notice, so a stale red line can never sit next to a green one.
+    authNoticeEl.textContent = "";
   }
-  function authShowNotice(msg){ authNoticeEl.textContent = msg || ""; }
+  function authShowNotice(msg){
+    authNoticeEl.textContent = msg || "";
+    // One message at a time: a notice clears any error, so the sheet
+    // never shows a red "already exists" line and a green "nothing
+    // to remove" line together.
+    if (msg) { authErrorEl.textContent = ""; authErrorEl.classList.remove("show"); }
+  }
 
   function authShowStep(name){
     authStepEmailEl.hidden = name !== "email";
@@ -985,13 +994,38 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (r) r.hidden = true;
     if (d) d.hidden = false;
   }
+  // Factor listing, Dec 10 2026, Freddy: auth-js 2.116.0 _listFactors
+  // puts UNVERIFIED factors only in data.all — data.totp gets only
+  // status === "verified" (verified against the shipped GoTrueClient
+  // source). Freddy's blocking factor is unverified — he added the
+  // token to his app but never finished the 6-digit verify on the
+  // page — so reading res.data.totp alone is blind to it: Reset
+  // reported "nothing to remove" while enroll still hit the
+  // duplicate-friendly-name error. Always read data.all (merged
+  // with data.totp for safety, deduped by id).
+  function totpFactorsFromList(res){
+    var data = (res && res.data) || null;
+    if (!data) return [];
+    var pool = [];
+    if (Array.isArray(data)) pool = data;
+    else {
+      if (Array.isArray(data.all)) pool = pool.concat(data.all);
+      if (Array.isArray(data.totp)) pool = pool.concat(data.totp);
+    }
+    var out = [], seen = {};
+    for (var i = 0; i < pool.length; i++) {
+      var f = pool[i];
+      if (f && f.factor_type === "totp" && f.id && !seen[f.id]) { seen[f.id] = true; out.push(f); }
+    }
+    return out;
+  }
   // Best effort, silent on failure: if a verified TOTP factor already
   // exists, show "added" instead of offering enrollment again.
   function refreshTotpState(){
     if (!totpAvailable()) return;
     authClient.auth.mfa.listFactors().then(function(res){
       if (res.error || !res.data) return;
-      var list = res.data.totp || [];
+      var list = totpFactorsFromList(res);
       var verified = false;
       authTotpExistingFactorId = null;
       for (var i = 0; i < list.length; i++) {
@@ -1020,10 +1054,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   // twice enrolls a second factor with the same friendly name
   // ("Authenticator app"), and GoTrue refuses it: 'A factor with the
   // friendly name "Authenticator app" for this user already exists'.
-  // Reset removes the existing TOTP factor so a fresh enroll works.
+  // Reset removes the existing TOTP factor(s) so a fresh enroll works.
   // The reset row shows whenever a TOTP factor exists (verified or
   // still unverified from an abandoned setup), and the duplicate error
-  // points at it instead of leaving a bare error.
+  // points at it instead of leaving a bare error. Factors are found
+  // through totpFactorsFromList (data.all): reading res.data.totp
+  // alone misses unverified factors and made Reset report "nothing
+  // to remove" while enroll still hit the duplicate error.
   function totpShowReset(show){
     var r = document.getElementById("authTotpResetRow");
     if (r) r.hidden = !show;
@@ -1032,17 +1069,28 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var msg = typeof err === "string" ? err : ((err && (err.message || err.msg || err.error_description)) || "");
     return /friendly name/i.test(msg) && /already exists/i.test(msg);
   }
-  function totpShowDuplicate(){
-    authShowError("An authenticator with this name already exists. Tap 'Reset authenticator' below to remove it, then set it up again — the new code will be labeled Mews2.");
+  // Duplicate friendly name, Dec 10 2026, Freddy: GoTrue refuses a
+  // second enroll with friendly name "Authenticator app". Point at
+  // Reset — but only if a factor is actually there to remove. The
+  // list is re-read fresh first: the red line can also be stale (a
+  // reset that already removed the factor leaves the error sitting
+  // until something clears it), and a stale duplicate must not
+  // offer a Reset with nothing behind it. If no TOTP factor is
+  // visible, show the real server message instead of the canned
+  // guidance.
+  function totpShowDuplicate(errForMsg){
     if (!totpAvailable()) return;
     authClient.auth.mfa.listFactors().then(function(res){
-      if (res.error || !res.data) return;
-      var list = res.data.totp || [];
+      if (res.error || !res.data) { authShowError(totpErrorText(errForMsg || res.error)); return; }
+      var list = totpFactorsFromList(res);
       if (list.length && list[0] && list[0].id) {
         authTotpExistingFactorId = list[0].id;
         totpShowReset(true);
+        authShowError("An authenticator with this name already exists. Tap 'Reset authenticator' below to remove it, then set it up again — the new code will be labeled Mews2.");
+      } else {
+        authShowError(totpErrorText(errForMsg));
       }
-    }).catch(function(){ /* factor lookup failed — Reset stays hidden */ });
+    }).catch(function(){ authShowError(totpErrorText(errForMsg)); });
   }
   function resetTotpFactor(){
     var btn = document.getElementById("authTotpResetBtn");
@@ -1057,21 +1105,33 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         authShowError(totpErrorText(res.error));
         return { error: (res.error && res.error.message) || "list failed" };
       }
-      var list = res.data.totp || [];
-      var target = null;
-      for (var i = 0; i < list.length; i++) {
-        if (list[i] && list[i].id) { target = list[i]; break; }
-      }
-      if (!target) {
+      // Unenroll EVERY TOTP factor, verified or not (see
+      // totpFactorsFromList): an unverified one from an abandoned
+      // setup still blocks a fresh enroll by friendly name, and
+      // repeated abandoned setups can leave more than one behind.
+      var targets = totpFactorsFromList(res);
+      if (!targets.length) {
         if (btn) { btn.disabled = false; btn.textContent = "Reset authenticator"; }
         authTotpExistingFactorId = null;
         totpShowReset(false);
         authShowNotice("No authenticator to remove — tap 'Set up authenticator app' for a fresh code.");
         return {};
       }
-      return authClient.auth.mfa.unenroll({ factorId: target.id }).then(function(r2){
+      var chain = Promise.resolve(null);
+      targets.forEach(function(t){
+        chain = chain.then(function(prev){
+          if (prev && prev.error) return prev;
+          return authClient.auth.mfa.unenroll({ factorId: t.id }).then(function(r){
+            // Already gone (a second Reset tap, or a race): that is
+            // the goal state, not a failure.
+            if (r && r.error && /not found/i.test(r.error.message || "")) return { data: {}, error: null };
+            return r;
+          });
+        });
+      });
+      return chain.then(function(r2){
         if (btn) { btn.disabled = false; btn.textContent = "Reset authenticator"; }
-        if (r2.error) {
+        if (r2 && r2.error) {
           authShowError(totpErrorText(r2.error));
           return { error: (r2.error && r2.error.message) || "unenroll failed" };
         }
@@ -1141,7 +1201,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }).then(function(res){
       if (btn) { btn.disabled = false; btn.textContent = "Set up authenticator app"; }
       if (res.error || !res.data || !res.data.totp) {
-        if (totpIsDuplicateError(res.error)) { totpShowDuplicate(); return { error: (res.error && res.error.message) || "enroll failed" }; }
+        if (totpIsDuplicateError(res.error)) { totpShowDuplicate(res.error); return { error: (res.error && res.error.message) || "enroll failed" }; }
         authShowError(totpErrorText(res.error));
         return { error: (res.error && res.error.message) || "enroll failed" };
       }
@@ -1189,7 +1249,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       return {};
     }).catch(function(err){
       if (btn) { btn.disabled = false; btn.textContent = "Set up authenticator app"; }
-      if (totpIsDuplicateError(err)) { totpShowDuplicate(); return { error: (err && err.message) || "enroll failed" }; }
+      if (totpIsDuplicateError(err)) { totpShowDuplicate(err); return { error: (err && err.message) || "enroll failed" }; }
       authShowError(totpErrorText(err));
       return { error: (err && err.message) || "enroll failed" };
     });
