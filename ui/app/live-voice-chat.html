@@ -642,6 +642,11 @@
   function hideAuthGate(){
     authGateEl.classList.remove("open");
     stopConditionalPasskey();
+    // Auto-listen (Dec 10, 2026): the gate just closed, so a signed-in
+    // Freddy should be listening without tapping the mic. Deferred
+    // 500ms so a passkey offer that opens right after sign-in (email
+    // link / code) is visible at fire time and suppresses the attempt.
+    scheduleAutoListen("gate closed");
   }
   // Session expired or missing mid-flow: the gate comes back and the
   // coach says so plainly. Called from the 401 paths below.
@@ -4754,9 +4759,49 @@
 
   // ---------- Start / stop ----------
   var starting = false;
+  // ---------- Auto-listen on page load (Dec 10, 2026) ----------
+  // Freddy: "Listen on page load, no mic tap." Once signed in, the
+  // page tries to start the session itself. iOS Safari honesty: mic
+  // capture and audio playback may be refused without a user gesture
+  // on a fresh visit. So this is best-effort: attempt on load, and if
+  // the browser blocks it, fall back gracefully to a one-tap state —
+  // no scary error banner — and the first tap anywhere retries.
+  // Once the mic permission is granted for the site, later loads
+  // auto-start. The mic orb still works exactly as before.
+  var autoListenAttempted = false; // a real auto-start was tried this load
+  var autoListenBlocked = false;   // auto-start was gesture-blocked; a tap retries
+  var autoListenTimer = 0;
+
+  function scheduleAutoListen(reason){
+    if (autoListenAttempted || running || starting) return;
+    if (autoListenTimer) return;
+    autoListenTimer = setTimeout(function(){
+      autoListenTimer = 0;
+      attemptAutoListen(reason);
+    }, 500);
+  }
+
+  function attemptAutoListen(reason){
+    if (autoListenAttempted || running || starting) return;
+    if (!authSession) { dbg("AUTO-LISTEN", "skipped (" + reason + ") — not signed in"); return; }
+    if (authGateEl && authGateEl.classList.contains("open")) { dbg("AUTO-LISTEN", "skipped (" + reason + ") — sign-in gate open"); return; }
+    autoListenAttempted = true;
+    dbg("AUTO-LISTEN", "attempting auto-start (" + reason + ") — no mic tap");
+    // Best effort without a gesture: declare the capture category and
+    // create/resume the AudioContext now; on iOS these stay suspended
+    // until a real tap, and getUserMedia may refuse without one.
+    try { declareAudioSession("play-and-record", "auto-listen (" + reason + ")"); } catch(e) {}
+    try { ensureAudioContextSync("auto-listen (" + reason + ")"); } catch(e) {}
+    try { primeMediaElement(); } catch(e) {}
+    try { primeClipAudio(); } catch(e) {}
+    startSession("auto-listen (" + reason + ")", { auto: true });
+  }
+
   function startSession(reason, opts){
     opts = opts || {};
     var withMic = opts.mic !== false;
+    var isAuto = !!opts.auto;
+    autoListenBlocked = false; // any start attempt clears the blocked flag; the catch re-sets it on an auto failure
     // Sign-in gate (Dec 9, 2026): no session, no session start. The
     // gate overlay already covers the orb; this is defense in depth.
     if (!authSession) { showAuthGate("email"); dbg("SESSION", "startSession blocked — no session, sign-in gate up"); return; }
@@ -4826,6 +4871,18 @@
       var wasRunning = running;
       stopSession("start failed", true);
       if (!wasRunning) return;
+      if (isAuto) {
+        // Auto-start without a user gesture: iOS Safari refuses mic
+        // capture (and leaves the AudioContext suspended) until the
+        // user taps something. Not an error — the first tap anywhere
+        // retries (see the first-interaction backstop). Never show the
+        // "Microphone blocked" banner for a gesture refusal.
+        autoListenBlocked = true;
+        dbg("AUTO-LISTEN", "blocked without a user gesture (" + (err && err.name ? err.name : "unknown") + ") — tap anywhere to start listening");
+        setState("idle", "Ready when you are", "Listening starts on your first tap — or tap the mic.");
+        orbHint.textContent = "Tap anywhere to start listening";
+        return;
+      }
       if (err && (err.name === "NotAllowedError" || err.name === "SecurityError")) {
         showError("Microphone blocked", "The browser didn't allow microphone access. Allow the mic for this page in the browser's site settings — and if this page is open inside another app's built-in browser, open it in Safari instead — then tap the mic again.");
         setState("error", "Microphone blocked", "Allow microphone access, then tap the mic again.");
@@ -4894,6 +4951,28 @@
     setMediaSession(false);
     startSession("mic orb tap");
   });
+
+  // ---------- Auto-listen backstop: first real tap/keypress ----------
+  // If the load-time auto-start was gesture-blocked, the first tap
+  // anywhere on the page (or any keypress) retries the start — that
+  // tap IS the gesture iOS needs. Controls have their own handlers
+  // (orb, Stop, composer, gate), so a tap on one must not also start
+  // a session. Never fires after an intentional stop: autoListenBlocked
+  // is only set by a failed auto-start, and any start clears it.
+  function onFirstInteraction(ev){
+    if (running || starting || !autoListenBlocked) return;
+    var t = ev && ev.target;
+    if (t && t.closest && t.closest("button, input, textarea, select, a, label")) return;
+    dbg("AUTO-LISTEN", "first interaction — retrying auto-start");
+    try { declareAudioSession("play-and-record", "first interaction auto-listen"); } catch(e) {}
+    try { ensureAudioContextSync("first interaction auto-listen"); } catch(e) {}
+    try { primeMediaElement(); } catch(e) {}
+    try { primeClipAudio(); } catch(e) {}
+    autoListenBlocked = false;
+    startSession("first interaction auto-listen", { auto: true });
+  }
+  document.addEventListener("pointerdown", onFirstInteraction, true);
+  document.addEventListener("keydown", onFirstInteraction, true);
 
   // Composer Stop (Dec 10, 2026): the mic orb is at the top of the page,
   // so mid-conversation Freddy had to scroll up to stop the coach. This
@@ -5009,6 +5088,7 @@
     lines.push("Coach brain: POST /api/coach-reply (Nemotron 3.5 Lightning, NVIDIA free tier, key server-side only) — configured: " + (brainConfigured === null ? "(not probed yet — tap the mic)" : brainConfigured ? "yes" : "NO — NVIDIA_API_KEY missing on the server"));
     lines.push("Coaches: Nemo's five female voices (Aria avocado_v2:MAI_01, Myrtle avocado_v2:myrtle, Lily avocado_v2:Lily, Melody avocado_v2:melody, Marisol avocado_v2:marisol) and Unix's seven male voices (Helio avocado_v2:MAI_03, Ronan avocado_v2:ronan, Miles avocado_v2:miles, Chip avocado_v2:chip, Briggs avocado_v2:briggs, Vincent avocado_v2:vincent, Casper avocado_v2:casper); preferred coach: " + agentName(preferredAgent) + ", preferred voice: " + (preferredVoice ? voiceName(preferredVoice) : "(none — the flow decides)") + "; speaking voice: " + (speakingVoice ? voiceName(speakingVoice) + " (" + agentName(speakingAgent) + ")" : "(none)") + " — the brain names the voice each turn, the preference is a lean for ambiguous turns");
     lines.push("Whisper: automatic — a whisper turn is detected per turn from energy + shape and answered softly; no toggle (last turn: " + (lastEnergy && lastEnergy.whisper ? "whisper" : "normal") + ")");
+    lines.push("Auto-listen: starts listening on page load once signed in, no mic tap (attempted: " + (autoListenAttempted ? "yes" : "no") + ", blocked awaiting a tap: " + (autoListenBlocked ? "yes" : "no") + ", first tap anywhere retries)");
     lines.push("System instruction: server-side (api/coach-reply.ts) — Master Life Coach Prompt v2.0 distillation; boundary, redirect scripts and scope limits unchanged; tone rules: vary openings, match the client's register, lead confidently, first session is discovery. Two coaches: Nemo (female, the Architect — deep work) and Unix (male, the Executor — the next step); replies are turns (one or two, Nemo first), never both by default; the preferred coach leads ambiguous turns. Turn-taking is dynamic: the silence threshold grows with the length of the user's turn, and the coach re-enters only when the user has actually finished. Clips: /api/clip proxy with 60s cooldown after a 504/502, chunk prefetches tunnel-only, clip watchdog ends a stalled or overrun clip so the page always returns to Listening.");
     lines.push("State now: " + state + " | running=" + running + " live=" + live);
     lines.push("Session started: " + (sessionStartedAt ? new Date(sessionStartedAt).toISOString() + " (" + fmtTimer(Date.now() - sessionStartedAt) + " ago)" : "(not live)"));
