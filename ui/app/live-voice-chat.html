@@ -4033,8 +4033,21 @@
   // and abandoned holds (Stop, barge-in, typing) reset without
   // counting. The normalized compare trims, collapses whitespace,
   // and ignores trailing punctuation, matching the design doc.
+  // Warm-up gate — CORRECTED OUT (Freddy, Dec 10, 2026 ~12:25 MST):
+  // a 5-minute warm-up delay was proposed and corrected out the same
+  // day. NO warm-up delay on pre-warm — it thinks from the first
+  // words. So this run logs session elapsed time on every SPEC-LOG
+  // line (useful for judging the match rate by session position),
+  // but there is NO warm-up threshold to enforce and NO pre/post
+  // warm-up split. Nothing is labeled pre-warm or warmed, and
+  // nothing is gated.
   var SPEC_LOG_STABILITY_MS = 1500; // trigger (b): no new final for this long
   var SPEC_LOG_MIN_GROWTH = 40;     // trigger (b): text grew this many chars since the last candidate
+  function specLogElapsedMs(){
+    // Session elapsed time from session start (the same clock as the
+    // on-screen timer), NOT turn count.
+    return sessionStartedAt ? (Date.now() - sessionStartedAt) : restoredElapsedMs;
+  }
   var specLogCandidates = [];       // {text, trigger, at} this turn, in order
   var specLogStableTimer = 0;       // 1500ms stability timer
   var specLogMatches = 0;           // session totals: turns whose final text matched the last candidate
@@ -4066,7 +4079,7 @@
     if (!t) return;
     if (specLogNorm(t) === specLogNorm(specLogLastCandidateText())) return; // same text, no new candidate
     specLogCandidates.push({ text: t, trigger: trigger, at: Date.now() });
-    dbg("SPEC-LOG", "Candidate (" + trigger + "): \"" + t.slice(0, 80) + "\"");
+    dbg("SPEC-LOG", "Candidate (" + trigger + ") [elapsed " + fmtTimer(specLogElapsedMs()) + "]: \"" + t.slice(0, 80) + "\"");
   }
   function specLogClearTimers(){
     if (specLogStableTimer) { clearTimeout(specLogStableTimer); specLogStableTimer = 0; }
@@ -4097,7 +4110,7 @@
     var match = !!last && specLogNorm(last) === finalNorm;
     specLogTurns++;
     if (match) specLogMatches++;
-    dbg("SPEC-LOG", (match ? "MATCH" : "MISS") + " — final: \"" + String(text).slice(0, 80) + "\" | last candidate (" + lastTrigger + "): \"" + last.slice(0, 80) + "\" | exact-match " + specLogMatches + "/" + specLogTurns);
+    dbg("SPEC-LOG", (match ? "MATCH" : "MISS") + " — final: \"" + String(text).slice(0, 80) + "\" | last candidate (" + lastTrigger + "): \"" + last.slice(0, 80) + "\" | exact-match " + specLogMatches + "/" + specLogTurns + " | elapsed " + fmtTimer(specLogElapsedMs()));
     specLogCandidates = [];
   }
   function finalizeTurn(finalText){
@@ -5010,6 +5023,7 @@
       startReminderChecker();
       setState("listening", "Listening — go ahead", "Speak naturally. Pause when you're done and it answers.");
       dbg("SESSION", "Live. Hybrid session: recognition + energy in the browser, brain via /api/coach-reply, voice via Nemo/Unix pool-voice clips (no device-voice fallback — a failed clip stays silent).");
+      dbg("SPEC-LOG", "SPEC warm-up: corrected out Dec 10, 2026 — no warm-up delay, pre-warm thinks from the first words; session elapsed is logged on every SPEC-LOG line");
       var hadPending = !!pendingText;
       resumeMemory().then(function(resumed){
         if (pendingText) {
@@ -5257,6 +5271,7 @@
     lines.push("Auto-listen: starts listening on page load once signed in, no mic tap (attempted: " + (autoListenAttempted ? "yes" : "no") + ", blocked awaiting a tap: " + (autoListenBlocked ? "yes" : "no") + ", first tap anywhere retries)");
     lines.push("Background: app is active only while the page is visible — background " + (bgAllowed ? "allowed (switch on: keeps trying, iOS may still suspend it)" : "not allowed (switch off)") + " | paused by backgrounding: " + (bgPaused ? "yes" : "no"));
     lines.push("Pre-Warm exact-match (logging only — no speculative calls, nothing spoken early): " + specLogMatches + "/" + specLogTurns + " turns matched their last candidate" + (specLogTurns ? " — judge the rate after 10+ turns (see SPEC-LOG lines below)" : " — no turns measured yet"));
+    lines.push("Pre-Warm warm-up gate: corrected out Dec 10, 2026 — no warm-up delay, pre-warm thinks from the first words; session elapsed is printed on every SPEC-LOG line so the match rate can be judged by session position");
     lines.push("System instruction: server-side (api/coach-reply.ts) — Master Life Coach Prompt v2.0 distillation; boundary, redirect scripts and scope limits unchanged; tone rules: vary openings, match the client's register, lead confidently, first session is discovery. Two coaches: Nemo (female, the Architect — deep work) and Unix (male, the Executor — the next step); replies are turns (one or two, Nemo first), never both by default; the preferred coach leads ambiguous turns. Turn-taking is dynamic: the silence threshold grows with the length of the user's turn, and the coach re-enters only when the user has actually finished. Clips: /api/clip proxy with 60s cooldown after a 504/502, chunk prefetches tunnel-only, clip watchdog ends a stalled or overrun clip so the page always returns to Listening.");
     lines.push("State now: " + state + " | running=" + running + " live=" + live);
     lines.push("Session started: " + (sessionStartedAt ? new Date(sessionStartedAt).toISOString() + " (" + fmtTimer(Date.now() - sessionStartedAt) + " ago)" : "(not live)"));
