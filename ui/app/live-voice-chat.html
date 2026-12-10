@@ -323,9 +323,9 @@
     <button class="ctl" id="voiceBtn" type="button" aria-haspopup="dialog">
       <span>Coaches</span><span class="vdesc" id="voiceSummary">Nemo · flow decides</span>
     </button>
-    <button class="ctl" id="hyperBtn" type="button" aria-pressed="false">
-      <span>Hyper Hear</span><span class="vdesc" id="hyperSummary">Off</span>
-    </button>
+    <div class="ctl" id="whisperCard" role="status">
+      <span>Whisper</span><span class="vdesc" id="whisperSummary">Automatic</span>
+    </div>
     <button class="ctl" id="copyDebugBtn" type="button">
       <span>Send Debug</span><span class="vdesc">Show the log</span>
     </button>
@@ -1472,33 +1472,15 @@
     dbg("VOICE", "Preferred coach changed to " + agentName(agent) + (preferredVoice ? " (" + voiceName(preferredVoice) + ")" : " (no preferred voice — the flow decides)") + " — leads ambiguous turns, the turn's content still decides");
   }
 
-  // ---------- Hyper Hear: hear quiet words and whispers, ignore songs.
-  // Noise suppression off so whispers are not erased, auto-gain on to
-  // lift quiet speech; the whisper band in the energy profile stays low
-  // so soft speech still counts as a whisper, and the coach is told to
-  // whisper back. Toggling mid-chat re-opens the mic with the new
-  // constraints — the session itself is not restarted.
-  var hyperHear = false;
-  try { hyperHear = sessionStorage.getItem("live-voice-chat-hyper") === "1"; } catch(e) {}
-  var hyperBtn = document.getElementById("hyperBtn"), hyperSummary = document.getElementById("hyperSummary");
-  function renderHyperBtn(){
-    if (!hyperBtn) return;
-    hyperBtn.setAttribute("aria-pressed", hyperHear ? "true" : "false");
-    if (hyperSummary) hyperSummary.textContent = hyperHear ? "On · whispers" : "Off";
-  }
-  function toggleHyperHear(){
-    hyperHear = !hyperHear;
-    try { sessionStorage.setItem("live-voice-chat-hyper", hyperHear ? "1" : "0"); } catch(e) {}
-    renderHyperBtn();
-    dbg("HYPER", "Hyper Hear " + (hyperHear ? "on — noise suppression off, whispers answered in a whisper" : "off — normal listening"));
-    if (running && micStream) {
-      reacquireMic().catch(function(e){
-        dbg("HYPER", "Mic re-open failed after toggle: " + (e && e.message ? e.message : e));
-      });
-    }
-  }
-  if (hyperBtn) hyperBtn.addEventListener("click", toggleHyperHear);
-  renderHyperBtn();
+  // ---------- Automatic whisper (Dec 10, 2026 — Freddy: "the whisper
+  // should be automatic no need"). There is no Hyper Hear toggle any
+  // more: a whisper turn is detected per turn from its energy + shape
+  // (see isWhisperTurn below) and the reply comes back soft, with no
+  // switch to flip. Noise suppression stays ON: with the always-on
+  // background guard (BG-GUARD) as the defense against background
+  // audio, turning suppression off would only let MORE background
+  // reach the meter. The Whisper card in the UI is an indicator, not
+  // a control — it always reads "Automatic".
   loadAgents();
   renderVoicePicker();
 
@@ -3384,8 +3366,10 @@
       peakDb: Math.round(peak * 10) / 10,
       pace: pace,
       wpm: wpm,
-      mood: mood,
-      hyperHear: hyperHear
+      mood: mood
+      // NOTE: no Hyper Hear field — whisper is detected per turn after
+      // the background gate (see isWhisperTurn in armTurnHold) and
+      // attached as energy.whisper before the turn is sent.
     };
   }
   // ---------- Ambient floor + background-audio rejection (Dec 10, 2026)
@@ -3403,11 +3387,10 @@
   // A flat, continuous sound at the floor level is background and is
   // dropped at the hold — no bubble, no turn, no brain call — and the
   // drop is logged with its reason and levels. This is the always-on
-  // floor; it does not touch the Hyper Hear toggle. (Hyper Hear on
-  // turns the browser noise suppression OFF, so MORE background
-  // reaches the meter — the gate matters more with it on, not less;
-  // Hyper Hear on-state adds whisper-back reply styling, not
-  // background rejection.)
+  // floor. Whisper-back reply styling is NOT a Hyper Hear on-state
+  // any more — it is automatic per turn (see isWhisperTurn): a
+  // confirmed whisper turn is answered softly whether or not any
+  // toggle ever existed.
   var BG_CLEAR_DB = 10;       // rule 1: peak must clear the floor by this much
   var BG_RANGE_DB = 12;       // rule 2: speech-like modulation, peak minus 10th percentile
   var BG_RANGE_CLEAR_DB = 3;  // rule 2: peak must still clear the floor by this much
@@ -3473,8 +3456,36 @@
     if (range >= BG_RANGE_DB && peak - floor >= BG_RANGE_CLEAR_DB) return { accept: true, reason: "speech-like modulation (range " + range + " dB), peak " + above + " dB above floor" };
     return { accept: false, reason: "background: peak only " + above + " dB above the room floor (" + Math.round(floor) + " dB), flat (range " + range + " dB, " + Math.round((shape.flatFrac || 0) * 100) + "% of samples near the mean)" };
   }
+  // AUTOMATIC WHISPER DETECTION (Dec 10, 2026 — Freddy: "the whisper
+  // should be automatic no need"). Thresholds settled here, in one
+  // place, so the page and the brain agree on what a whisper is:
+  //   WHISPER_MEAN_DB = -42 dB — the mean level must sit in the
+  //     whisper band, the same band the energy profile uses.
+  //   WHISPER_RANGE_DB = BG_RANGE_DB = 12 dB — the utterance must be
+  //     modulated like close syllabic speech (peak minus 10th
+  //     percentile). A flat low sound is background, not a whisper,
+  //     and the BG-GUARD already discards it; a turn with no meter
+  //     evidence at all (n = 0) is NOT a confirmed whisper — we cannot
+  //     tell a whisper from silence we never heard, so it is answered
+  //     at normal volume rather than guessed soft.
+  // Runs at hold-fire, after the background gate passes, so a whisper
+  // over background passes (modulation lets it through) while
+  // background alone is still discarded before the brain. The flag is
+  // per-turn and travels in the energy payload to the brain; the
+  // brain's speech block and the page fallback both key whisper-back
+  // styling off it. No state carries between turns, so a normal turn
+  // after a whisper always comes back at normal volume — a whisper
+  // can never stick.
+  function isWhisperTurn(energy, shape){
+    if (!energy || energy.volume !== "whisper") return false;
+    if (!shape || typeof shape.n !== "number" || shape.n === 0) return false;
+    return shape.range >= BG_RANGE_DB;
+  }
   // Client-side mirror of api/coach-reply.ts speechForEnergy — used only
   // when the endpoint omits the speech block. Same numbers, same clamps.
+  // The extra-soft whisper styling applies when the turn is a confirmed
+  // whisper (energy.whisper === true, set by isWhisperTurn) — never
+  // behind a toggle.
   function speechParamsFor(e){
     e = e || {};
     var base = {
@@ -3489,7 +3500,7 @@
     else if (e.mood === "upbeat") { rate *= 1.08; pitch *= 1.1; }
     else if (e.mood === "tense" || e.mood === "heated") { rate *= 0.95; pitch *= 0.9; }
     else if (e.mood === "anxious") { rate *= 0.95; pitch *= 0.95; }
-    if (e.volume === "whisper" && e.hyperHear) { volume = 0.4; pitch = Math.min(pitch, 0.65); }
+    if (e.volume === "whisper" && e.whisper === true) { volume = 0.4; pitch = Math.min(pitch, 0.65); }
     rate = Math.max(0.6, Math.min(1.4, rate));
     pitch = Math.max(0.6, Math.min(1.4, pitch));
     volume = Math.max(0.3, Math.min(1.0, volume));
@@ -3499,7 +3510,7 @@
     var c = {
       echoCancellation: true,
       autoGainControl: true,
-      noiseSuppression: !hyperHear,
+      noiseSuppression: true, // always on — no Hyper Hear toggle any more; the BG-GUARD is the background defense
       channelCount: 1
     };
     if (deviceId) c.deviceId = { exact: deviceId };
@@ -3514,7 +3525,7 @@
       startMicLevelMeter();
       wireMicDeviceChange();
       refreshMicInputs();
-      dbg("MIC", "Mic opened (noiseSuppression " + (hyperHear ? "OFF — Hyper Hear" : "on") + (deviceId ? ", deviceId exact requested" : "") + ")");
+      dbg("MIC", "Mic opened (noiseSuppression on" + (deviceId ? ", deviceId exact requested" : "") + ")");
       return stream;
     });
   }
@@ -3944,6 +3955,11 @@
         }
         return;
       }
+      // AUTOMATIC WHISPER: the turn passed the background gate, so it
+      // is speech, not background — now decide whether it was a
+      // whisper. The flag rides in the energy payload to the brain.
+      energy.whisper = isWhisperTurn(energy, shape);
+      if (energy.whisper) dbg("WHISPER", "Whisper turn detected (mean " + energy.meanDb + " dB, range " + shape.range + " dB) — reply will come back soft");
       dbg("TURN", "User finished after a " + waitMs + "ms " + (waitMs === FAST_HOLD_MS ? "fast" : "adaptive") + " hold — sending the turn");
       sendCoachTurn(text, energy, afterStop ? { afterStop: true } : {});
     }, waitMs);
@@ -4222,7 +4238,7 @@
     return [];
   }
   function callBrain(transcript, energy){
-    var payload = { transcript: transcript, energy: energy || { volume: "normal", pace: "normal", mood: "neutral" }, history: coachHistory(), hyperHear: hyperHear, preferredAgent: preferredAgent, preferredVoice: preferredVoice, session_id: memorySessionId, profile_block: memoryProfileBlock };
+    var payload = { transcript: transcript, energy: energy || { volume: "normal", pace: "normal", mood: "neutral" }, history: coachHistory(), preferredAgent: preferredAgent, preferredVoice: preferredVoice, session_id: memorySessionId, profile_block: memoryProfileBlock };
     dbg("COACH", "POST /api/coach-reply (" + transcript.length + " chars, energy " + JSON.stringify(payload.energy) + ", preferred=" + agentName(preferredAgent) + " / " + (preferredVoice ? voiceName(preferredVoice) : "(no preferred voice)") + ")");
     return postBrain(payload).then(function(r){
       if (r.status === 503 && r.data && r.data.setup){
@@ -4241,7 +4257,7 @@
       if (r.data.tool_call){
         return handleCoachTool(r.data.tool_call.name, r.data.tool_call.args || {}).then(function(result){
           postMemoryTurn("tool", typeof result === "string" ? result : JSON.stringify(result));
-          return postBrain({ transcript: "", energy: payload.energy, history: coachHistory(), hyperHear: hyperHear, preferredAgent: preferredAgent, preferredVoice: preferredVoice, session_id: memorySessionId, profile_block: memoryProfileBlock, tool_result: typeof result === "string" ? result : JSON.stringify(result) });
+          return postBrain({ transcript: "", energy: payload.energy, history: coachHistory(), preferredAgent: preferredAgent, preferredVoice: preferredVoice, session_id: memorySessionId, profile_block: memoryProfileBlock, tool_result: typeof result === "string" ? result : JSON.stringify(result) });
         }).then(function(r2){
           if (!r2 || r2.status !== 200 || !r2.data || !r2.data.ok || !turnsFromResponse(r2.data).length){
             addBubble("sys", "The tool ran, but the coach didn't answer after it. Try asking again.");
@@ -4751,7 +4767,7 @@
     running = true;
     refreshClipPointer(false); // live tunnel URL first, so a roll since the last visit never strands the session on a dead hardcoded URL
     setState("connecting", "Connecting…", "Checking the coach brain and opening the mic.");
-    dbg("SESSION", "startSession (" + reason + ") mic=" + withMic + " hyperHear=" + hyperHear);
+    dbg("SESSION", "startSession (" + reason + ") mic=" + withMic + " — whisper automatic");
 
     // 1) Probe the coach brain so the page never pretends it works.
     fetch(COACH_REPLY_URL, { method: "GET" }).then(function(res){ return res.json(); }).then(function(data){
@@ -4992,7 +5008,7 @@
     lines.push("--- BACKEND / SESSION ---");
     lines.push("Coach brain: POST /api/coach-reply (Nemotron 3.5 Lightning, NVIDIA free tier, key server-side only) — configured: " + (brainConfigured === null ? "(not probed yet — tap the mic)" : brainConfigured ? "yes" : "NO — NVIDIA_API_KEY missing on the server"));
     lines.push("Coaches: Nemo's five female voices (Aria avocado_v2:MAI_01, Myrtle avocado_v2:myrtle, Lily avocado_v2:Lily, Melody avocado_v2:melody, Marisol avocado_v2:marisol) and Unix's seven male voices (Helio avocado_v2:MAI_03, Ronan avocado_v2:ronan, Miles avocado_v2:miles, Chip avocado_v2:chip, Briggs avocado_v2:briggs, Vincent avocado_v2:vincent, Casper avocado_v2:casper); preferred coach: " + agentName(preferredAgent) + ", preferred voice: " + (preferredVoice ? voiceName(preferredVoice) : "(none — the flow decides)") + "; speaking voice: " + (speakingVoice ? voiceName(speakingVoice) + " (" + agentName(speakingAgent) + ")" : "(none)") + " — the brain names the voice each turn, the preference is a lean for ambiguous turns");
-    lines.push("Hyper Hear: " + (hyperHear ? "on (mic noise suppression off, whispers answered in a whisper; brain gets hyperHear=true)" : "off"));
+    lines.push("Whisper: automatic — a whisper turn is detected per turn from energy + shape and answered softly; no toggle (last turn: " + (lastEnergy && lastEnergy.whisper ? "whisper" : "normal") + ")");
     lines.push("System instruction: server-side (api/coach-reply.ts) — Master Life Coach Prompt v2.0 distillation; boundary, redirect scripts and scope limits unchanged; tone rules: vary openings, match the client's register, lead confidently, first session is discovery. Two coaches: Nemo (female, the Architect — deep work) and Unix (male, the Executor — the next step); replies are turns (one or two, Nemo first), never both by default; the preferred coach leads ambiguous turns. Turn-taking is dynamic: the silence threshold grows with the length of the user's turn, and the coach re-enters only when the user has actually finished. Clips: /api/clip proxy with 60s cooldown after a 504/502, chunk prefetches tunnel-only, clip watchdog ends a stalled or overrun clip so the page always returns to Listening.");
     lines.push("State now: " + state + " | running=" + running + " live=" + live);
     lines.push("Session started: " + (sessionStartedAt ? new Date(sessionStartedAt).toISOString() + " (" + fmtTimer(Date.now() - sessionStartedAt) + " ago)" : "(not live)"));
@@ -5026,7 +5042,7 @@
     lines.push("Mic inputs enumerated: " + (micInputs.length ? micInputNames.join(" | ") : "(not enumerated yet — tap the mic first)") + (micChosenId ? " | chosen input id " + (activeMicDeviceId() === micChosenId ? "honored by the OS" : "NOT honored — the OS kept its route") : ""));
     lines.push("Ambient floor (learned room level): " + (ambientFloorDb == null ? "(still learning)" : Math.round(ambientFloorDb) + " dB") + " | background turns dropped this session: " + bgDroppedCount);
     lines.push("Mic route limit: on iOS Safari the OS audio session owns the input route — the page cannot force the built-in mic over a connected Bluetooth device (deviceId is not a route guarantee on iOS). The label above is the mic actually live. To use the phone mic, disconnect the car Bluetooth.");
-    lines.push("Mic constraints requested: echoCancellation on, autoGain on, noiseSuppression " + (hyperHear ? "OFF (Hyper Hear)" : "on") + ", channelCount 1.");
+    lines.push("Mic constraints requested: echoCancellation on, autoGain on, noiseSuppression on, channelCount 1.");
     lines.push("");
     lines.push("--- AUDIO ROUTE (media vs phone call) ---");
     lines.push("navigator.audioSession: supported=" + !!navigator.audioSession + " type now=" + audioSessionType() +
