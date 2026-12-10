@@ -2075,6 +2075,33 @@
     });
     return packPieces(atoms, CLIP_MAX_CHARS);
   }
+  // FIRST-CHUNK SHORTENING (Dec 10, 2026 — Freddy: shortest response
+  // time possible). Measured live: a 29-char clip renders in ~4.4s
+  // median, a 237-char clip in ~6.7s — about 11ms/char on top of a
+  // ~4.1s fixed render cost. The first chunk used to pack up to 580
+  // chars, so first audio waited on the longest render; making chunk 1
+  // the first sentence only (~1–3s sooner, more on long replies) gets
+  // the voice going while the rest prefetches. Later chunks still pack
+  // up to 580 chars. No audible gap follows: a sentence of speech is
+  // 5–10s of audio and the next chunk prefetches during it. More clip
+  // requests per reply is the cost, and a mid-reply chunk failure is
+  // marginally likelier — both already covered by prefetch + retry +
+  // watchdog. Only splits at a real sentence boundary, never mid-word;
+  // a chunk with no boundary in the first 180 chars is left whole.
+  function splitFirstSentence(chunk){
+    if (!chunk || chunk.length <= 180) return [chunk];
+    var m = chunk.match(/^(.{40,220}?[.!?])(\s+|$)/);
+    if (!m) return [chunk];
+    var first = m[1];
+    var after = chunk.slice(first.length);
+    // Absorb one trailing closer (quote/paren) into the first sentence.
+    // Char test, not a regex class holding quotes (see turnEndsFinished).
+    var closer = after.charAt(0);
+    if (closer === '"' || closer === "'" || closer === "\u201d" || closer === ")") { first += closer; after = after.slice(1); }
+    var rest = after.replace(/^\s+/, "");
+    if (!rest) return [chunk];
+    return [first, rest];
+  }
   function playReplyChunks(text, speech, bubbleObj, myToken, voiceId){
     // Long reply: split into clips under the service cap and play them
     // in order, prefetching the next chunk while the current one plays
@@ -2085,6 +2112,8 @@
     // (Freddy, Dec 9, 2026). Every chunk renders in the speaking turn's
     // voice (voiceId), never another voice.
     var chunks = splitReplyIntoChunks(text);
+    var firstSplit = splitFirstSentence(chunks[0]);
+    if (firstSplit.length > 1) chunks = firstSplit.concat(chunks.slice(1)); // chunk 1 = first sentence only, rest unchanged
     var totalLen = text.length;
     var idx = 0;
     var offset = 0; // chars of the reply already spoken as clips
@@ -2889,12 +2918,51 @@
   var pendingTurnEndedAt = 0;     // when the last held final arrived
   var turnSpeechTotalMs = 0;      // ms of user speech in this turn (see trackUserSpeech)
   var afterStopPending = false;   // set by requestStop, consumed by the next sent turn — interim results must not clear it (they clear reflectiveSilence, which is the silence flag, not the stop-over flag)
+  // TWO-TIER HOLD (Dec 10, 2026 — Freddy: "shortest response time
+  // possible"). The 6s floor is the biggest single slice of
+  // response time (measured: hold 6–15s vs brain ~1.3s, first clip
+  // ~4–7s). A turn whose merged text ends with terminal punctuation
+  // (. ? !, not an ellipsis) is a finished sentence, so it takes the
+  // FAST tier (3s) instead of the slow formula. TRADEOFF, stated
+  // plainly: a pause over 3s after a finished sentence WILL send the
+  // turn, so a long thinking pause between sentences can still get
+  // interrupted — the Dec 9 misfires happened at 1.9–2.5s holds, and
+  // 3s sits just above that measured pause zone, it does not clear
+  // it by a mile. Anything without terminal punctuation (trailing
+  // off, "and...", "so...") keeps the slow tier, and a resumed final
+  // or interim re-arms the hold either way. If interruptions come
+  // back, the one-line fix is raising FAST_HOLD_MS; if Freddy wants
+  // it more aggressive, 1500ms is the floor the Dec 9 data warns
+  // against. The fast tier never fires on a one-word turn: a bare
+  // "yeah." is not a finished thought.
   function turnHoldMs(){
     return Math.min(15000, 6000 + Math.round(turnSpeechTotalMs * 0.5));
   }
+  var FAST_HOLD_MS = 3000; // fast tier: a finished sentence waits this long, not the slow formula (see comment above)
+  function turnEndsFinished(t){
+    var s = String(t || "").replace(/\s+$/g, "");
+    if (!s) return false;
+    if (/\.\.\.|…$/.test(s)) return false; // trailing off is never finished
+    if (/\b(and|but|so|because|then|well|um|uh)$/i.test(s)) return false; // trailing conjunction/filler
+    // Terminal punctuation, allowing one trailing closer (quote/paren).
+    // Written with char tests, not a regex character class holding
+    // quote characters: the repo gates extract functions with a naive
+    // brace scanner that cannot see quotes inside a regex literal.
+    var last = s.charAt(s.length - 1);
+    if (last === "." || last === "?" || last === "!") return true;
+    if (last === '"' || last === "'" || last === "\u201d" || last === ")") {
+      var prev = s.charAt(s.length - 2);
+      return prev === "." || prev === "?" || prev === "!";
+    }
+    return false;
+  }
+  function holdMsFor(text){
+    if (turnEndsFinished(text)) return FAST_HOLD_MS;
+    return turnHoldMs();
+  }
   function armTurnHold(){
     if (pendingTurnTimer) clearTimeout(pendingTurnTimer);
-    var waitMs = turnHoldMs();
+    var waitMs = holdMsFor(pendingTurnText); // fast tier on a finished sentence, slow tier otherwise
     pendingTurnTimer = setTimeout(function(){
       pendingTurnTimer = 0;
       if (!running) { pendingTurnText = ""; pendingTurnAfterStop = false; return; }
@@ -2907,7 +2975,7 @@
       var energy = computeEnergy(text);
       lastEnergy = energy;
       dbg("ENERGY", "Turn energy: " + JSON.stringify(energy));
-      dbg("TURN", "User finished after a " + waitMs + "ms adaptive hold — sending the turn");
+      dbg("TURN", "User finished after a " + waitMs + "ms " + (waitMs === FAST_HOLD_MS ? "fast" : "adaptive") + " hold — sending the turn");
       sendCoachTurn(text, energy, afterStop ? { afterStop: true } : {});
     }, waitMs);
   }
