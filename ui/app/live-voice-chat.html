@@ -109,6 +109,7 @@
   .leveltrack{flex:1;height:10px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);overflow:hidden}
   .levelfill{height:100%;width:0%;background:linear-gradient(90deg,var(--accent-bright),#f5a623 78%,#e5484d 96%);transition:width .06s linear;border-radius:999px}
   .levelval{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:12px;color:var(--muted);width:44px;text-align:right;flex:none}
+  .microw{margin-top:6px;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:11px;letter-spacing:.04em;color:var(--muted)}
 
   .banner{border-radius:12px;padding:13px 15px;font-size:14.5px;margin-top:14px;display:none}
   .banner.show{display:block}
@@ -314,6 +315,7 @@
       <div class="leveltrack"><div class="levelfill" id="levelFill"></div></div>
       <span class="levelval" id="levelVal">— dB</span>
     </div>
+    <div class="microw" id="micRow">Mic: <span id="micName">—</span></div>
 
   </section>
 
@@ -1200,7 +1202,7 @@
   var orb = $("orb"), ring1 = $("ring1"), ring2 = $("ring2"), ring3 = $("ring3");
   var statusPill = $("statusPill"), statusText = $("statusText");
   var statusLine = $("statusLine"), subLine = $("subLine"), orbHint = $("orbHint");
-  var timerEl = $("timer"), levelFill = $("levelFill"), levelVal = $("levelVal");
+  var timerEl = $("timer"), levelFill = $("levelFill"), levelVal = $("levelVal"), micName = $("micName");
   var logEl = $("log"), emptyState = $("emptyState");
   var setupBanner = $("setupBanner"), setupTitle = $("setupTitle"), setupText = $("setupText");
   var errBanner = $("errBanner"), errTitle = $("errTitle"), errText = $("errText");
@@ -1229,6 +1231,14 @@
   var duoDiscActive = null;    // the active disc element (the one that glows)
   var avatarGlow = 0;          // 0..1, smoothed, set on --glow of the active disc
   var micStream = null;         // getUserMedia stream (ours now, not a WebRTC track)
+  var micInputs = [];           // last enumerateDevices audioinput list (labels appear only after permission)
+  var micChosenId = null;       // deviceId we attempted with exact (null = OS default)
+  var micSelectDone = false;    // one exact-device attempt per session (see refreshMicInputs)
+  var micDeviceChangeWired = false;
+  var ambientFloorDb = null;    // learned room level in dB (null = not learned yet)
+  var ambientRecent = [];       // last ~5s of meter dB while no clip plays
+  var ambientTickCount = 0;     // frames since the last floor update
+  var bgDroppedCount = 0;       // background turns discarded this session (debug log only)
   var recognition = null;       // SpeechRecognition (webkit prefix on Safari)
   var recognitionSupported = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
   var recognitionWanted = false; // restart recognition while the session runs
@@ -3303,6 +3313,9 @@
     // No clip playing: the leak is gone, so raw energy is Freddy again.
     leakBaselineDb = null;
     bargeCandidateTicks = 0;
+    // Feed the room-floor learner on every frame while no clip plays
+    // (typeof guard: the echo gate extracts this function on its own).
+    if (typeof noteAmbientSample === "function") noteAmbientSample(db);
     if (db > -38) {
       if (!userSpeaking) {
         userSpeaking = true; userSpeechStartedAt = now;
@@ -3375,6 +3388,91 @@
       hyperHear: hyperHear
     };
   }
+  // ---------- Ambient floor + background-audio rejection (Dec 10, 2026)
+  // Freddy: background audio must be thrown away, never sent to the
+  // brain. The meter learns the room while nobody is speaking and
+  // while no clip plays: it keeps the last ~5s of levels and, twice a
+  // second, moves the floor toward the quietest tenth of that window.
+  // A music drone or car noise BECOMES the floor, so the user voice
+  // has to clear it; a quiet room stays a quiet floor. The floor is a
+  // percentile, not an average, so Freddy own speech cannot drag it
+  // up to his voice level — the gaps between his words are the room.
+  // A held turn reaches the brain only if it is speech-like: clearly
+  // above the floor, or strongly modulated like syllables. Whispers
+  // are quiet but close and syllabic, so modulation lets them through.
+  // A flat, continuous sound at the floor level is background and is
+  // dropped at the hold — no bubble, no turn, no brain call — and the
+  // drop is logged with its reason and levels. This is the always-on
+  // floor; it does not touch the Hyper Hear toggle. (Hyper Hear on
+  // turns the browser noise suppression OFF, so MORE background
+  // reaches the meter — the gate matters more with it on, not less;
+  // Hyper Hear on-state adds whisper-back reply styling, not
+  // background rejection.)
+  var BG_CLEAR_DB = 10;       // rule 1: peak must clear the floor by this much
+  var BG_RANGE_DB = 12;       // rule 2: speech-like modulation, peak minus 10th percentile
+  var BG_RANGE_CLEAR_DB = 3;  // rule 2: peak must still clear the floor by this much
+  var BG_FLOOR_UP = 0.15;     // floor step toward a louder room (per ~0.5s window)
+  var BG_FLOOR_DOWN = 0.4;    // floor step toward a quieter room (per ~0.5s window)
+  function ambientP10(samples){
+    var n = samples ? samples.length : 0;
+    if (!n) return -90;
+    var sorted = samples.slice().sort(function(a, b){ return a - b; });
+    return sorted[Math.max(0, Math.floor(n * 0.1))];
+  }
+  function ambientFloorStep(floorDb, p10){
+    if (typeof p10 !== "number" || !isFinite(p10)) return floorDb;
+    if (floorDb == null) return p10;
+    var a = p10 < floorDb ? BG_FLOOR_DOWN : BG_FLOOR_UP;
+    return floorDb + a * (p10 - floorDb);
+  }
+  function noteAmbientSample(db){
+    if (typeof db !== "number" || !isFinite(db)) return;
+    ambientRecent.push(db);
+    if (ambientRecent.length > 300) ambientRecent.shift();
+    if (++ambientTickCount >= 30) {
+      ambientTickCount = 0;
+      var before = ambientFloorDb;
+      ambientFloorDb = ambientFloorStep(ambientFloorDb, ambientP10(ambientRecent));
+      if (before != null && Math.abs(ambientFloorDb - before) >= 10) dbg("MIC", "Room floor moved: " + Math.round(before) + " dB -> " + Math.round(ambientFloorDb) + " dB");
+      updateMicLabel();
+    }
+  }
+  function turnSpeechShape(samples){
+    var n = samples ? samples.length : 0;
+    if (!n) return { n: 0, mean: -90, peak: -90, p10: -90, range: 0, flatFrac: 0 };
+    var sum = 0, peak = -90;
+    for (var i = 0; i < n; i++) { sum += samples[i]; if (samples[i] > peak) peak = samples[i]; }
+    var mean = sum / n;
+    var p10 = ambientP10(samples);
+    var flat = 0;
+    for (var j = 0; j < n; j++) if (Math.abs(samples[j] - mean) <= 3) flat++;
+    return { n: n, mean: Math.round(mean * 10) / 10, peak: Math.round(peak * 10) / 10, p10: Math.round(p10 * 10) / 10, range: Math.round((peak - p10) * 10) / 10, flatFrac: Math.round(flat / n * 100) / 100 };
+  }
+  // The background gate. Runs at hold-fire, the one choke point before
+  // a turn reaches the brain. Returns {accept, reason}. Rules, in order:
+  //  1. Peak clears the learned floor by BG_CLEAR_DB -> speech, accept.
+  //  2. Strong syllabic modulation (range >= BG_RANGE_DB) and the peak
+  //     still clears the floor by BG_RANGE_CLEAR_DB -> close speech or
+  //     a whisper over background, accept.
+  //  3. No energy evidence at all (empty samples — a whisper too quiet
+  //     for the meter, or a turn with no meter running) -> accept; we
+  //     cannot judge what we cannot hear, and losing a real turn is
+  //     worse than answering a stray one. Logged as no-evidence.
+  //  Otherwise the turn never rose above the room and never modulated
+  //  like speech: background (music, TV, a distant voice), discard.
+  //  The floor is only used once learned; until then rule 1 uses -60
+  //  dB (a quiet room) so early turns are judged on modulation alone.
+  function backgroundGate(energy, shape, floorDb){
+    var floor = (typeof floorDb === "number" && isFinite(floorDb)) ? floorDb : -60;
+    var peak = energy && typeof energy.peakDb === "number" ? energy.peakDb : -90;
+    var range = shape && typeof shape.range === "number" ? shape.range : 0;
+    var n = shape && typeof shape.n === "number" ? shape.n : 0;
+    var above = Math.round((peak - floor) * 10) / 10;
+    if (n === 0) return { accept: true, reason: "no energy evidence (meter silent) — passing through, logged" };
+    if (peak - floor >= BG_CLEAR_DB) return { accept: true, reason: "peak " + above + " dB above the room floor (" + Math.round(floor) + " dB)" };
+    if (range >= BG_RANGE_DB && peak - floor >= BG_RANGE_CLEAR_DB) return { accept: true, reason: "speech-like modulation (range " + range + " dB), peak " + above + " dB above floor" };
+    return { accept: false, reason: "background: peak only " + above + " dB above the room floor (" + Math.round(floor) + " dB), flat (range " + range + " dB, " + Math.round((shape.flatFrac || 0) * 100) + "% of samples near the mean)" };
+  }
   // Client-side mirror of api/coach-reply.ts speechForEnergy — used only
   // when the endpoint omits the speech block. Same numbers, same clamps.
   function speechParamsFor(e){
@@ -3397,24 +3495,26 @@
     volume = Math.max(0.3, Math.min(1.0, volume));
     return { rate: Math.round(rate * 100) / 100, pitch: Math.round(pitch * 100) / 100, volume: Math.round(volume * 100) / 100 };
   }
-  function getMicConstraints(){
-    return {
-      audio: {
-        echoCancellation: true,
-        autoGainControl: true,
-        noiseSuppression: !hyperHear,
-        channelCount: 1
-      }
+  function getMicConstraints(deviceId){
+    var c = {
+      echoCancellation: true,
+      autoGainControl: true,
+      noiseSuppression: !hyperHear,
+      channelCount: 1
     };
+    if (deviceId) c.deviceId = { exact: deviceId };
+    return { audio: c };
   }
-  function startMic(){
+  function startMic(deviceId){
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       return Promise.reject(new Error("This browser does not expose a microphone."));
     }
-    return navigator.mediaDevices.getUserMedia(getMicConstraints()).then(function(stream){
+    return navigator.mediaDevices.getUserMedia(getMicConstraints(deviceId)).then(function(stream){
       micStream = stream;
       startMicLevelMeter();
-      dbg("MIC", "Mic opened (noiseSuppression " + (hyperHear ? "OFF — Hyper Hear" : "on") + ")");
+      wireMicDeviceChange();
+      refreshMicInputs();
+      dbg("MIC", "Mic opened (noiseSuppression " + (hyperHear ? "OFF — Hyper Hear" : "on") + (deviceId ? ", deviceId exact requested" : "") + ")");
       return stream;
     });
   }
@@ -3424,10 +3524,139 @@
       micStream = null;
     }
   }
-  function reacquireMic(){
+  function reacquireMic(deviceId){
     stopMicLevelMeter();
     stopMic();
-    return startMic();
+    return startMic(deviceId);
+  }
+  // ---------- Mic source discipline (Dec 10, 2026 — Freddy: the mic
+  // input must stay assigned to the proper microphone — the best
+  // quality, the loudest voice — and background audio must be thrown
+  // away.) PLATFORM LIMIT, stated plainly and enforced by the code
+  // below, not by a fake control: on iOS Safari the OS audio session
+  // owns the input route. When a Bluetooth HFP device (his car) is
+  // connected, the mic IS that device and the page cannot force the
+  // built-in phone mic — enumerateDevices usually lists a single
+  // input (the OS route), and a deviceId exact constraint is not a
+  // route guarantee on iOS (WebKit bug 228753; the call resolves and
+  // the track still lands on the Bluetooth device). What the page CAN
+  // do: enumerate after permission, attempt the best exposed input,
+  // fall back to the OS default on failure, and always report the live
+  // track label — the ground truth of which mic is actually live. The
+  // check is getSettings().deviceId against the requested id; a
+  // mismatch is logged, never hidden. The user-side option when the
+  // car mic is wrong: disconnect the car Bluetooth (or pick the phone
+  // in the car audio menu); the page re-reads the route on
+  // devicechange.
+  // pickBestMicInput: pure ranking over an enumerateDevices list. A
+  // named input beats "default"/unlabeled; among named inputs the
+  // first listed wins — the OS order is the only quality signal the
+  // browser exposes. Returns the device object or null.
+  function pickBestMicInput(devices){
+    if (!devices || !devices.length) return null;
+    var first = null;
+    for (var i = 0; i < devices.length; i++) {
+      var d = devices[i];
+      if (!d || d.kind !== "audioinput") continue;
+      if (!d.deviceId) continue;
+      if (!first) first = d;
+      if (d.label && d.label !== "default") return d;
+    }
+    return first;
+  }
+  function activeMicLabel(){
+    try {
+      if (micStream) { var t = micStream.getAudioTracks()[0]; if (t) return t.label || "(unlabeled)"; }
+    } catch(e) {}
+    return "(mic off)";
+  }
+  function activeMicDeviceId(){
+    try {
+      if (micStream) { var t = micStream.getAudioTracks()[0]; if (t && t.getSettings) { var s = t.getSettings(); if (s) return s.deviceId || ""; } }
+    } catch(e) {}
+    return "";
+  }
+  var lastMicRowText = "";
+  function updateMicLabel(){
+    if (!micName) return;
+    var label = activeMicLabel();
+    var text = label + (ambientFloorDb != null ? " · Room " + Math.round(ambientFloorDb) + " dB" : "");
+    if (text !== lastMicRowText) { lastMicRowText = text; micName.textContent = text; }
+  }
+  // One exact-device attempt: stop the old stream first (on iOS a
+  // second getUserMedia for the same type mutes the first track), then
+  // open with the id. On failure the OS default is restored, so the
+  // session never dies for a mic preference. Returns true when the
+  // requested id is the one actually live.
+  function acquireMicWithDevice(deviceId){
+    stopMicLevelMeter();
+    stopMic();
+    return startMic(deviceId).then(function(){
+      var honored = activeMicDeviceId() === deviceId;
+      if (!honored) {
+        dbg("MIC", "Exact open resolved but the OS kept its route (" + activeMicLabel() + ") — restoring the default mic");
+        stopMicLevelMeter();
+        stopMic();
+        return startMic().then(function(){ return false; });
+      }
+      return true;
+    }).catch(function(e){
+      dbg("MIC", "Exact-device open failed (" + (e && e.name ? e.name : e) + ") — falling back to the OS default mic");
+      return startMic().then(function(){ return false; }).catch(function(e2){
+        dbg("MIC", "Fallback mic open also failed: " + (e2 && e.message ? e2.message : e2));
+        return false;
+      });
+    });
+  }
+  function refreshMicInputs(){
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+      dbg("MIC", "enumerateDevices unavailable in this browser — mic is whatever the OS routes");
+      updateMicLabel();
+      return Promise.resolve(null);
+    }
+    return navigator.mediaDevices.enumerateDevices().then(function(devices){
+      micInputs = [];
+      for (var i = 0; i < devices.length; i++) if (devices[i] && devices[i].kind === "audioinput") micInputs.push(devices[i]);
+      var names = [];
+      for (var j = 0; j < micInputs.length; j++) names.push(micInputs[j].label || "(unlabeled)");
+      dbg("MIC", "Inputs enumerated (" + micInputs.length + "): " + (names.length ? names.join(" | ") : "(none)"));
+      var best = pickBestMicInput(micInputs);
+      var currentId = activeMicDeviceId();
+      // A real choice exists only when the OS exposes 2+ inputs. With
+      // one input (the usual iOS case) the OS route is the only option
+      // — report it and move on, no churn. With 2+, attempt the best
+      // once per session; the guard below keeps it to one attempt.
+      if (best && !micSelectDone && micInputs.length >= 2 && best.deviceId && best.deviceId !== currentId && best.deviceId !== "default") {
+        micSelectDone = true;
+        micChosenId = best.deviceId;
+        dbg("MIC", "Attempting best exposed input with deviceId exact: " + (best.label || best.deviceId));
+        return acquireMicWithDevice(best.deviceId).then(function(ok){
+          if (ok) dbg("MIC", "Active mic now: " + activeMicLabel() + " (requested id honored)");
+          updateMicLabel();
+          return ok;
+        });
+      }
+      if (best) micChosenId = best.deviceId;
+      dbg("MIC", "Active mic: " + activeMicLabel() + (micChosenId ? " (chosen input id " + (activeMicDeviceId() === micChosenId ? "honored" : "not honored — OS route") + ")" : ""));
+      updateMicLabel();
+      return null;
+    }).catch(function(e){
+      dbg("MIC", "enumerateDevices failed: " + (e && e.message ? e.message : e) + " — mic stays on the OS route");
+      updateMicLabel();
+      return null;
+    });
+  }
+  function wireMicDeviceChange(){
+    if (micDeviceChangeWired) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.addEventListener) return;
+    micDeviceChangeWired = true;
+    navigator.mediaDevices.addEventListener("devicechange", function(){
+      dbg("MIC", "devicechange — audio route may have moved, re-reading inputs");
+      refreshMicInputs();
+      try {
+        if (micStream) { var t = micStream.getAudioTracks()[0]; if (t && t.readyState === "ended") { dbg("MIC", "Mic track ended after devicechange — re-acquiring"); reacquireMic(); } }
+      } catch(e) {}
+    });
   }
   function newRecognition(){
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -3687,6 +3916,7 @@
       if (!running) { pendingTurnText = ""; pendingTurnAfterStop = false; return; }
       var text = pendingTurnText; pendingTurnText = "";
       var afterStop = pendingTurnAfterStop; pendingTurnAfterStop = false;
+      var heldUserBubble = currentUserBubble;
       currentUserBubble = null;
       resetUserTurnText();
       turnSpeechTotalMs = 0;
@@ -3694,6 +3924,26 @@
       var energy = computeEnergy(text);
       lastEnergy = energy;
       dbg("ENERGY", "Turn energy: " + JSON.stringify(energy));
+      // BACKGROUND GUARD (Dec 10, 2026): the one choke point before a
+      // turn reaches the brain. Music, TV, or a distant voice that the
+      // recognizer transcribed is dropped here — no bubble, no turn,
+      // no brain call — and the drop is logged with its reason and
+      // levels. The bubble may already show the words, so it is taken
+      // down exactly like the self-echo net does.
+      var shape = turnSpeechShape(energySamples);
+      var gate = backgroundGate(energy, shape, ambientFloorDb);
+      dbg("BG-GUARD", "Turn shape: " + JSON.stringify(shape) + " | room floor: " + (ambientFloorDb == null ? "(still learning)" : Math.round(ambientFloorDb) + " dB") + " | " + gate.reason);
+      if (!gate.accept) {
+        bgDroppedCount++;
+        dbg("BG-GUARD", "Dropped background turn (no brain call): \"" + text.slice(0, 60) + "\"");
+        if (heldUserBubble) {
+          try { heldUserBubble.wrap.parentNode.removeChild(heldUserBubble.wrap); } catch(e) {}
+          var bi = conversation.indexOf(heldUserBubble.record);
+          if (bi >= 0) conversation.splice(bi, 1);
+          saveSession();
+        }
+        return;
+      }
       dbg("TURN", "User finished after a " + waitMs + "ms " + (waitMs === FAST_HOLD_MS ? "fast" : "adaptive") + " hold — sending the turn");
       sendCoachTurn(text, energy, afterStop ? { afterStop: true } : {});
     }, waitMs);
@@ -4771,6 +5021,11 @@
     var micLabel = "(mic off)";
     try { if (micStream) { var mt = micStream.getAudioTracks()[0]; if (mt) micLabel = mt.label || "(unlabeled)"; } } catch(e) {}
     lines.push("Mic track (getUserMedia): " + micLabel);
+    var micInputNames = [];
+    for (var mi = 0; mi < micInputs.length; mi++) micInputNames.push(micInputs[mi].label || "(unlabeled)");
+    lines.push("Mic inputs enumerated: " + (micInputs.length ? micInputNames.join(" | ") : "(not enumerated yet — tap the mic first)") + (micChosenId ? " | chosen input id " + (activeMicDeviceId() === micChosenId ? "honored by the OS" : "NOT honored — the OS kept its route") : ""));
+    lines.push("Ambient floor (learned room level): " + (ambientFloorDb == null ? "(still learning)" : Math.round(ambientFloorDb) + " dB") + " | background turns dropped this session: " + bgDroppedCount);
+    lines.push("Mic route limit: on iOS Safari the OS audio session owns the input route — the page cannot force the built-in mic over a connected Bluetooth device (deviceId is not a route guarantee on iOS). The label above is the mic actually live. To use the phone mic, disconnect the car Bluetooth.");
     lines.push("Mic constraints requested: echoCancellation on, autoGain on, noiseSuppression " + (hyperHear ? "OFF (Hyper Hear)" : "on") + ", channelCount 1.");
     lines.push("");
     lines.push("--- AUDIO ROUTE (media vs phone call) ---");
