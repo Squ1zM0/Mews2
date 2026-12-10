@@ -132,7 +132,11 @@
   .smallbtn{border:1px solid var(--line2);background:var(--panel);color:var(--ink);border-radius:10px;padding:8px 12px;font-weight:600;font-size:13.5px;min-height:40px}
   .smallbtn:hover{background:var(--panel2)}
   #debugCopyStatus{display:none;padding:10px 16px;font-size:13.5px;border-bottom:1px solid var(--line);background:var(--accent-soft);color:var(--ink)}
-  .log{padding:16px;display:flex;flex-direction:column;gap:12px;min-height:180px}
+  /* Dec 10, 2026 — the composer bar is fixed to the viewport bottom,
+     so the log needs bottom clearance: without it the newest bubble
+     ends up hidden underneath the composer and Freddy has to scroll
+     to find it. 120px clears the bar plus safe-area. */
+  .log{padding:16px 16px 120px;display:flex;flex-direction:column;gap:12px;min-height:180px}
   .empty{border:1.5px dashed var(--line2);border-radius:12px;padding:20px 16px;text-align:center;color:var(--muted)}
   .empty strong{color:var(--ink2);display:block;font-size:15.5px;margin-bottom:4px}
   .empty p{margin:0;font-size:14px}
@@ -161,6 +165,10 @@
   .composer input[type="text"]{flex:1;border:1px solid var(--line2);border-radius:12px;padding:12px 14px;background:var(--panel);color:var(--ink);min-height:50px;min-width:0;font:inherit}
   .composer input[type="text"]:focus{outline:2px solid var(--accent-bright);outline-offset:1px}
   .sendbtn{border:none;background:var(--ink);color:var(--bg);border-radius:12px;padding:12px 18px;font-weight:700;min-height:50px}
+  /* Dec 10, 2026 — Stop lives in the pinned composer so it is always
+     reachable without scrolling up to the mic orb. Same size as Send,
+     quieter styling: stopping is an interruption, not a send. */
+  .stopbtn{border:1px solid var(--line2);background:var(--panel);color:var(--ink);border-radius:12px;padding:12px 16px;font-weight:700;min-height:50px}
   .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   @media (prefers-reduced-motion: reduce){.orb,.orb-ring,.levelfill{transition:none !important}}
   .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-end;justify-content:center;z-index:50}
@@ -369,6 +377,7 @@
       <form id="typeForm">
         <label class="sr-only" for="typeInput">Type a message instead of speaking</label>
         <input type="text" id="typeInput" placeholder="…or type here — it'll still answer out loud" autocomplete="off">
+        <button class="stopbtn" id="stopBtn" type="button">Stop</button>
         <button class="sendbtn" type="submit">Send</button>
       </form>
     </div>
@@ -1202,6 +1211,8 @@
   var recognition = null;       // SpeechRecognition (webkit prefix on Safari)
   var recognitionSupported = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
   var recognitionWanted = false; // restart recognition while the session runs
+  var recoPausedForPlayback = false; // recognition held while a clip plays (Dec 10, 2026 self-echo fix)
+  var lastSpeakEndAt = 0;        // when the coach's voice last stopped — the echo net's window
   var recognitionRestarts = 0, recognitionErrors = [];
   var energySamples = [];       // dB samples for the current utterance
   var utteranceStartAt = 0;
@@ -1716,6 +1727,24 @@
     if (committed.indexOf(frag) >= 0) return committed;
     if (frag.indexOf(committed) >= 0) return frag;
     var cw = committed.split(/\s+/), fw = frag.split(/\s+/);
+    // Restatement with drift (Dec 10, 2026 — Freddy's "Well the voice
+    // sounds good at least What the voice sounds good at least"): iOS
+    // re-delivers a final that restates the interim with a different
+    // first word, which no suffix/prefix overlap catches — and the turn
+    // doubles. If the two share a long contiguous word run (3+ words,
+    // most of the shorter side), splice them on that run instead of
+    // joining: committed's lead-in + the run + the fragment's tail.
+    var bestLen = 0, bestCi = 0, bestFi = 0;
+    for (var a = 0; a < cw.length; a++) {
+      for (var b = 0; b < fw.length; b++) {
+        var len = 0;
+        while (a + len < cw.length && b + len < fw.length && cw[a + len].toLowerCase() === fw[b + len].toLowerCase()) len++;
+        if (len > bestLen) { bestLen = len; bestCi = a; bestFi = b; }
+      }
+    }
+    if (bestLen >= 3 && bestLen >= Math.ceil(Math.min(cw.length, fw.length) * 0.6)) {
+      return cw.slice(0, bestCi).concat(fw.slice(bestFi)).join(" ");
+    }
     var max = Math.min(cw.length, fw.length);
     for (var k = max; k >= 1; k--) {
       var same = true;
@@ -2295,6 +2324,10 @@
       if (myToken !== speakToken) { fillBubbleText(bubbleObj, fullText); return; }
       clipStarted = true;
       botSpeaking = true;
+      // Self-echo fix: stop listening the moment the coach's voice
+      // sounds. (typeof guard: the clip gates extract this function
+      // into a sandbox without the recognition helpers.)
+      if (typeof pauseRecognitionForPlayback === "function") { try { pauseRecognitionForPlayback(); } catch(e) {} }
       noteFirstAudio();
       setMediaSession(true);
       lastClipStatus = "playing clip in " + agentName(speakingAgent || preferredAgent) + (speakingVoice ? " · " + voiceName(speakingVoice) : "");
@@ -2612,13 +2645,20 @@
         else interim += r[0].transcript;
       }
       if (interim) {
-        if (isSilenced()) { silencedUntil = 0; unmuteBotAudio(); dbg("SILENCE", "User spoke — silence mode off"); }
-        if (reflectiveSilence) { reflectiveSilence = false; dbg("SILENCE", "User spoke again — reflective silence over"); }
-        userInterim(interim);
-        // The user is still speaking mid-thought: a held turn waits
-        // for the real finish, so re-arm the adaptive hold instead
-        // of letting it fire on the pause.
-        if (pendingTurnTimer) armTurnHold();
+        // Self-echo net: the coach's own voice showing up as interim
+        // while a clip plays is never the user — swallow it instead of
+        // flashing it in the bubble or ending reflective silence.
+        if ((speakingNow || botSpeaking) && isSelfEcho(interim)) {
+          dbg("ECHO-GUARD", "Dropped self-echo interim");
+        } else {
+          if (isSilenced()) { silencedUntil = 0; unmuteBotAudio(); dbg("SILENCE", "User spoke — silence mode off"); }
+          if (reflectiveSilence) { reflectiveSilence = false; dbg("SILENCE", "User spoke again — reflective silence over"); }
+          userInterim(interim);
+          // The user is still speaking mid-thought: a held turn waits
+          // for the real finish, so re-arm the adaptive hold instead
+          // of letting it fire on the pause.
+          if (pendingTurnTimer) armTurnHold();
+        }
       }
       if (finalText) finalizeTurn(finalText);
     };
@@ -2647,6 +2687,7 @@
   }
   function startRecognition(){
     if (!recognitionSupported) return;
+    if (recoPausedForPlayback) return; // held while a clip plays — see pauseRecognitionForPlayback
     try { if (recognition) recognition.abort(); } catch(e) {}
     recognition = newRecognition();
     if (!recognition) return;
@@ -2664,6 +2705,35 @@
       try { recognition.abort(); } catch(e) {}
       recognition = null;
     }
+  }
+  // SELF-ECHO FIX (Dec 10, 2026 — Freddy's iPhone heard the coach's own
+  // voice through the speaker and transcribed it as if he had said it,
+  // and the coach answered itself: "Let's sit with that for a second."
+  // came back as user turns "Let's sit with" / "With that"). The mic
+  // must never listen while a clip is playing. Barge-in does NOT need
+  // recognition — the energy meter (trackUserSpeech) stops the clip the
+  // moment the user actually speaks over it — so pausing recognition
+  // during playback costs nothing and closes the loop at the source.
+  // Paused only while audio is sounding: pause is called from the clip
+  // onplay handler, resume from finishSpeakNow, so a multi-chunk reply
+  // stays paused across its chunks and a barge-in resumes listening
+  // at once (the user is already talking).
+  function pauseRecognitionForPlayback(){
+    if (!recoPausedForPlayback) { recoPausedForPlayback = true; dbg("RECOG", "Recognition paused — clip playing"); }
+    stopRecognition();
+  }
+  function resumeRecognitionAfterPlayback(){
+    if (!recoPausedForPlayback) return;
+    recoPausedForPlayback = false;
+    if (!running) return;
+    // Settle delay: the tail of the speaker audio must die before the
+    // mic opens again, or the last syllable leaks in as a turn. The
+    // checks at fire time cover a new clip starting inside the window.
+    setTimeout(function(){
+      if (recoPausedForPlayback || !running) return;
+      if (botSpeaking || speakingNow) return;
+      startRecognition();
+    }, 400);
   }
   // Stop / shush fast path: the governing rule says one short reflective
   // line, then true silence until the user speaks again. The page handles
@@ -2692,7 +2762,37 @@
   // the last assistant message in the history — and once from the
   // user's own "test stopping you" wording alone. The line must never
   // anchor the model's next reply.
-  var SHUSH_LINE = "Let's sit with that for a second.";
+  // Stop/shush reflective lines (Dec 10, 2026 — Freddy: the stop answer
+  // should vary, not repeat the same line every time). One short line,
+  // then true silence until the user speaks — never a paragraph, never
+  // a question, each in the same calm register. The pool rotates so the
+  // same line never repeats twice in a row in a session. SHUSH_LINE
+  // stays the canonical first line: the two embedded Aria/Ronan clips
+  // are recordings of it, so it is the only line that can play
+  // instantly from the embedded clip — any other line fetches a clip
+  // in the speaking voice instead, and the bubble always shows exactly
+  // the line that plays. The server instruction still names this one
+  // line as its example; the page's echo guard covers the whole pool.
+  var SHUSH_LINES = [
+    "Let's sit with that for a second.",
+    "Take a breath. I'm here.",
+    "Let's pause here for a moment.",
+    "No rush. We'll pick it up when you're ready.",
+    "Let's let that settle for a moment."
+  ];
+  var SHUSH_LINE = SHUSH_LINES[0];
+  var lastShushLine = "";
+  function pickShushLine(){
+    var pool = SHUSH_LINES.filter(function(l){ return l !== lastShushLine; });
+    var line = pool[Math.floor(Math.random() * pool.length)];
+    lastShushLine = line;
+    return line;
+  }
+  function isShushLine(text){
+    if (!text) return false;
+    for (var i = 0; i < SHUSH_LINES.length; i++) if (text.indexOf(SHUSH_LINES[i]) >= 0) return true;
+    return false;
+  }
   // Appended to the brain payload (never to the user's bubble) on the
   // first turn after a stop, so the model does not read the stop as
   // still in force. Wording verified live Dec 9, 2026: with this note
@@ -2707,7 +2807,7 @@
     afterStopPending = true;
     reflectiveSilence = true;
     thinking = false;
-    speakReflectiveLine(SHUSH_LINE, { rate: 0.85, pitch: 0.8, volume: 0.5 }, lastSpeakingAgent || preferredAgent);
+    speakReflectiveLine(pickShushLine(), { rate: 0.85, pitch: 0.8, volume: 0.5 }, lastSpeakingAgent || preferredAgent);
     dbg("SILENCE", "Stop requested (" + reason + ") — reflective line spoken in the last speaking voice (" + (lastSpeakingVoice ? voiceName(lastSpeakingVoice) + ", " + agentName(lastSpeakingAgent || preferredAgent) : "no voice has spoken yet") + "), now truly silent until the user speaks");
   }
   // Dynamic re-entry after a stop — and the general turn-taking rule.
@@ -2765,8 +2865,52 @@
     turnSpeechTotalMs = 0;
     resetUserTurnText();
   }
+  // SELF-ECHO SAFETY NET (Dec 10, 2026): even with recognition paused
+  // during playback, a final can race in just as a clip starts, or leak
+  // in during the settle window. Drop any final that is just the coach
+  // talking to itself: it substantially matches text the coach spoke
+  // recently. A dropped echo makes no bubble, no turn, no brain call.
+  // One-word finals are never dropped: a bare "okay" is a real turn.
+  var recentSpokenTexts = []; // {text, at} of the last few spoken replies
+  function normEchoText(s){
+    return (s || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "");
+  }
+  function isSelfEcho(text){
+    var n = normEchoText(text);
+    if (!n) return false;
+    var words = n.split(" ");
+    if (words.length < 2) return false;
+    for (var i = 0; i < recentSpokenTexts.length; i++) {
+      var spoken = normEchoText(recentSpokenTexts[i].text);
+      if (!spoken) continue;
+      if (spoken.indexOf(n) >= 0) return true; // final is a fragment of what the coach said
+      // High word overlap: the final restates the coach's line with small ASR drift.
+      var sw = spoken.split(" ");
+      var common = 0;
+      for (var j = 0; j < words.length; j++) if (sw.indexOf(words[j]) >= 0) common++;
+      if (common >= 2 && common / words.length >= 0.8) return true;
+    }
+    return false;
+  }
   function finalizeTurn(finalText){
     if (!running) return;
+    // Self-echo net: the coach's own voice transcribed as a user turn.
+    // Only applies while a clip is playing or just ended — a real user
+    // turn minutes later is never dropped for resembling an old reply.
+    if ((speakingNow || botSpeaking || Date.now() - lastSpeakEndAt < 2000) && isSelfEcho(finalText)) {
+      dbg("ECHO-GUARD", "Dropped self-echo final (coach's own words): \"" + finalText.slice(0, 60) + "\"");
+      // The interim bubble may already show the echo — take it down so
+      // no phantom user turn is left in the chat.
+      if (currentUserBubble && isSelfEcho(currentUserBubble.record.text)) {
+        try { currentUserBubble.wrap.parentNode.removeChild(currentUserBubble.wrap); } catch(e) {}
+        var ri = conversation.indexOf(currentUserBubble.record);
+        if (ri >= 0) conversation.splice(ri, 1);
+        saveSession();
+      }
+      currentUserBubble = null;
+      resetUserTurnText();
+      return;
+    }
     userTranscript(finalText);
     if (isStopRequest(finalText)) {
       cancelTurnHold();
@@ -2803,7 +2947,7 @@
       // chat and the debug log, it just never reaches the model. The
       // same skip covers a brain-echoed copy, so one echo can never
       // reinforce the next turn either.
-      if (m.who === "bot" && typeof m.text === "string" && m.text.indexOf(SHUSH_LINE) >= 0) continue;
+      if (m.who === "bot" && typeof m.text === "string" && isShushLine(m.text)) continue;
       var entry = { who: m.who, text: m.text };
       if (m.who === "bot" && m.agent) entry.agent = m.agent;
       if (m.who === "bot" && m.voice) entry.voice = m.voice;
@@ -2811,7 +2955,7 @@
     }
     return out.slice(-10);
   }
-  function finishSpeakNow(){ var cb = speakDone; speakDone = null; speakingNow = false; speakingAgent = null; speakingVoice = null; duoDiscSpeaking = null; activeSpeakKey = null; if (cb) { try { cb(); } catch(e) {} } }
+  function finishSpeakNow(){ var cb = speakDone; speakDone = null; speakingNow = false; speakingAgent = null; speakingVoice = null; duoDiscSpeaking = null; activeSpeakKey = null; lastSpeakEndAt = Date.now(); if (typeof resumeRecognitionAfterPlayback === "function") { try { resumeRecognitionAfterPlayback(); } catch(e) {} } if (cb) { try { cb(); } catch(e) {} } }
   var turnChain = Promise.resolve();
   var speakDone = null;
   var speakingNow = false;
@@ -3048,7 +3192,7 @@
       // looping. Skipped when the reply will only be shown as text
       // anyway (a stop landed mid-thought), and a real stop request
       // is exempt — there the line is the right answer.
-      var echoesShush = out.turns.some(function(t){ return t.text.indexOf(SHUSH_LINE) >= 0; });
+      var echoesShush = out.turns.some(function(t){ return isShushLine(t.text); });
       if (!reflectiveSilence && !isStopRequest(text) && echoesShush) {
         dbg("COACH", "Brain echoed the stop line to a normal question — re-asking once");
         return callBrain(text + ECHO_REASK_NOTE, energy).then(function(out2){
@@ -3149,6 +3293,11 @@
     // record from the start and reveals as the voice speaks.
     var bubbleObj = addBubble("bot", "", undefined, false, agent, voiceId);
     bubbleObj.record.text = text;
+    // SELF-ECHO NET: remember what the coach just spoke, so a final
+    // transcript that is only the coach's own voice can be dropped in
+    // finalizeTurn. (typeof guard: the clip gates extract this function
+    // into a sandbox without the echo-net state.)
+    if (typeof recentSpokenTexts !== "undefined") { recentSpokenTexts.push({ text: text, at: Date.now() }); if (recentSpokenTexts.length > 6) recentSpokenTexts.shift(); }
     saveSession();
     currentBotBubble = null;
     var myToken = speakToken;
@@ -3159,13 +3308,17 @@
     if (isReflective) {
       // Shush line: in the LAST SPEAKING VOICE (voiceId, resolved
       // above from continuity — the voice that just spoke). The two
-      // embedded clips are Aria (Nemo) and Ronan (Unix) recordings, so
-      // they play only when the last speaking voice is that voice —
-      // instant, no network round trip. Any other last voice fetches
-      // its own clip for the line instead; if the clip cannot load
-      // the line stays silent and is shown as text (no device voice).
-      if (voiceId === "avocado_v2:MAI_01") { playClipSource(SHUSH_CLIP_NEMO, false, text, sp, bubbleObj, myToken); return; }
-      if (voiceId === "avocado_v2:ronan") { playClipSource(SHUSH_CLIP_UNIX, false, text, sp, bubbleObj, myToken); return; }
+      // embedded clips are Aria (Nemo) and Ronan (Unix) recordings of
+      // the canonical line only ("Let's sit with that for a second.",
+      // SHUSH_LINES[0] — the literal below must match it), so they
+      // play only when the chosen line IS that line and the last
+      // speaking voice is that voice — instant, no network round trip.
+      // Any other line, or any other last voice, fetches its own clip
+      // for the line instead; if the clip cannot load the line stays
+      // silent and is shown as text (no device voice). The bubble
+      // always shows exactly the line that plays.
+      if (text === "Let's sit with that for a second." && voiceId === "avocado_v2:MAI_01") { playClipSource(SHUSH_CLIP_NEMO, false, text, sp, bubbleObj, myToken); return; }
+      if (text === "Let's sit with that for a second." && voiceId === "avocado_v2:ronan") { playClipSource(SHUSH_CLIP_UNIX, false, text, sp, bubbleObj, myToken); return; }
       fetchClipBlob(text, voiceId).then(function(blob){
         if (myToken !== speakToken) { fillBubbleText(bubbleObj, text); return; }
         if (!blob) { failClipSilently(text, bubbleObj, myToken); return; }
@@ -3629,6 +3782,16 @@
     loadAgents();
     setMediaSession(false);
     startSession("mic orb tap");
+  });
+
+  // Composer Stop (Dec 10, 2026): the mic orb is at the top of the page,
+  // so mid-conversation Freddy had to scroll up to stop the coach. This
+  // button sits in the pinned composer, always visible, and does exactly
+  // what tapping the orb does — one reflective line, then true silence.
+  // requestStop no-ops when the session is not running.
+  $("stopBtn").addEventListener("click", function(){
+    dbg("UI", "Composer Stop tapped");
+    requestStop("composer stop");
   });
 
   $("typeForm").addEventListener("submit", function(ev){
