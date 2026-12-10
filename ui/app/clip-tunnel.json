@@ -1,12 +1,16 @@
 {
-  "clip": "https://raler-104-29-194-190.run.pinggy-free.link/clip",
-  "health": "https://raler-104-29-194-190.run.pinggy-free.link/health",
-  "twin": "https://partw-104-29-194-190.free.pinggy.net/clip",
+  "clip": "https://qngsg-2606-54c1-1-9ba--62-e2.run.pinggy-free.link/clip",
+  "health": "https://qngsg-2606-54c1-1-9ba--62-e2.run.pinggy-free.link/health",
+  "twin": "https://oqqzx-2606-54c1-1-9ba--62-e2.free.pinggy.net/clip",
   "endpoints": [
+    {
+      "url": "https://qngsg-2606-54c1-1-9ba--62-e2.run.pinggy-free.link/clip",
+      "provider": "pinggy2"
+    },
     {
       "url": "https://raler-104-29-194-190.run.pinggy-free.link/clip",
       "provider": "pinggy"
     }
   ],
-  "updated_at": "2026-12-10T02:48:07Z"
+  "updated_at": "2026-12-10T02:59:53Z"
 }
