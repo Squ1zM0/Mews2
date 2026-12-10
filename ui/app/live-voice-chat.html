@@ -346,6 +346,7 @@
         <pre id="debugLogText" tabindex="0"></pre>
         <div class="debug-copy-row">
           <button class="smallbtn" id="debugCopyInnerBtn" type="button">Copy log</button>
+          <button class="smallbtn" id="debugExportMemoryBtn" type="button">Export memory</button>
           <span id="debugCopyNote" role="status" aria-live="polite"></span>
         </div>
       </div>
@@ -415,6 +416,14 @@
   // route. A server-side speech-to-text lane would close that gap; it
   // is a follow-up, not part of this build.
   var COACH_REPLY_URL = "/api/coach-reply";
+  var COACH_SESSION_URL = "/api/coach-session";
+  // Coach memory (migration 024): session id + profile block from resume,
+  // user-turn sequence counter for the idempotency key. All three reset
+  // when the session ends. Empty session id = memory off for this turn;
+  // the conversation still works exactly as before.
+  var memorySessionId = "";
+  var memoryProfileBlock = "";
+  var memorySeq = 0;
   var DEBUG_LOG_URL = "/api/debug-log";
   // Nemo/Unix voice clips: same-origin proxy first (/api/clip forwards to
   // the clip-render service server-side, so browser fetches never touch
@@ -2807,13 +2816,79 @@
   var speakDone = null;
   var speakingNow = false;
   var activeSpeakKey = null; // (agent|voice|text) of the reply currently speaking — the echo guard in speakReplyNow suppresses a racing duplicate speak of the same reply (Dec 10, 2026)
-  function sendCoachTurn(text, energy, opts){ opts = opts || {}; turnChain = turnChain.then(function(){ return runCoachTurn(text, energy, opts); }); return turnChain; }
+  function sendCoachTurn(text, energy, opts){ opts = opts || {}; if (text !== "[session start]") postMemoryTurn("user", text); turnChain = turnChain.then(function(){ return runCoachTurn(text, energy, opts); }); return turnChain; }
   // One brain call: POST the transcript + history, run one tool round
   // if the brain asks, and resolve to {reply, speech} — or null after
   // showing the matching sys bubble. Shared by the turn and by the
   // echo guard's one re-ask, so both paths parse the same way.
   var BRAIN_RETRY_DELAY_MS = 2000; // one retry after a fast brain failure (Dec 9, 2026: rapid-fire turns timed out at the 9s server window while the free-tier brain was slow — a single retry lands the turn instead of failing it; only 502/network errors retry, never 503-setup or 400s, and the call is stateless so a retry cannot double-apply anything)
   var BRAIN_FETCH_TIMEOUT_MS = 15000; // page-side ceiling: the function must answer inside Vercel's 10s window, so no response in 15s means hung — abort and retry once instead of hanging the turn forever (the old fetch had no timeout at all).
+  // ---------- Coach memory (migration 024) ----------
+  // Persist one turn (fire-and-forget). The server's UNIQUE
+  // (session_id, seq, role) makes retries no-ops. A failure never blocks
+  // the turn — it is logged and the conversation continues. The USER turn
+  // is posted here; the ASSISTANT turns are persisted by coach-reply
+  // itself before it responds; the TOOL turn is posted after a tool runs.
+  function postMemoryTurn(role, text){
+    if (!memorySessionId || !text) return;
+    try {
+      var mh = { "Content-Type": "application/json" };
+      var ah = authHeaders(); for (var k in ah) mh[k] = ah[k];
+      fetch(COACH_SESSION_URL, { method: "POST", headers: mh, body: JSON.stringify({ action: "turn", session_id: memorySessionId, seq: memorySeq++, role: role, text: String(text).slice(0, 4000) }) }).catch(function(){ dbg("MEMORY", "Turn POST failed (" + role + ") — continuing without stored turn"); });
+    } catch(e) {}
+  }
+  // Resume: POST action=resume, rebuild bubbles from the open session's
+  // stored turns when this tab shows none, keep the session id + profile
+  // block for every later turn. A resume failure degrades silently —
+  // the session starts as a fresh one with no memory.
+  function resumeMemory(){
+    if (!authSession) return Promise.resolve(false);
+    try {
+      var rh = { "Content-Type": "application/json" };
+      var ah = authHeaders(); for (var k in ah) rh[k] = ah[k];
+      return fetch(COACH_SESSION_URL, { method: "POST", headers: rh, body: JSON.stringify({ action: "resume" }) }).then(function(res){ return res.json().then(function(data){ return { status: res.status, data: data || {} }; }); }).then(function(r){
+        if (r.status === 401) { requireSignIn("Your sign-in expired — sign in again to keep talking."); return false; }
+        if (r.status !== 200 || !r.data || !r.data.ok || !r.data.session_id) { dbg("MEMORY", "Resume failed (HTTP " + r.status + ") — starting without memory"); return false; }
+        memorySessionId = r.data.session_id;
+        memoryProfileBlock = typeof r.data.profile_block === "string" ? r.data.profile_block : "";
+        var turns = Array.isArray(r.data.turns) ? r.data.turns : [];
+        var maxSeq = -1;
+        turns.forEach(function(t){ if (typeof t.seq === "number" && t.seq > maxSeq) maxSeq = t.seq; });
+        memorySeq = maxSeq + 1;
+        if (r.data.backfilled) dbg("MEMORY", "Backfilled an orphaned session on resume (" + r.data.backfilled.session_id + ")");
+        if (r.data.backfill_failed) dbg("MEMORY", "Orphan backfill failed on resume — session stays open for the next resume");
+        // Bubble rebuild: only when this tab shows no bubbles yet.
+        // (sessionStorage restore rebuilds bubbles with restoring=true,
+        // which does NOT repopulate `conversation` — so after a reload
+        // the brain would lose history. Rebuilding here with the
+        // default path repopulates it, and the .msg guard below keeps
+        // a restored tab from doubling its bubbles.)
+        var shownBubbles = logEl ? logEl.querySelectorAll(".msg").length : 0;
+        if (turns.length && shownBubbles === 0) {
+          turns.forEach(function(t){
+            addBubble(t.role === "assistant" ? "bot" : "user", t.text, t.created_at ? new Date(t.created_at).getTime() : Date.now());
+          });
+          dbg("MEMORY", "Resumed session " + memorySessionId + " — rebuilt " + turns.length + " bubbles from stored turns" + (r.data.resumed_from_open_session ? " (picked up mid-session)" : ""));
+        } else if (memoryProfileBlock) {
+          dbg("MEMORY", "Resumed with profile block (" + (r.data.profile_block_words || "?") + " words), session " + memorySessionId + (r.data.is_new_session ? " (new session)" : " (open session)"));
+        }
+        return true;
+      }).catch(function(){ dbg("MEMORY", "Resume fetch failed — starting without memory"); return false; });
+    } catch(e) { return Promise.resolve(false); }
+  }
+  // Session-end summary (fire-and-forget): one extra model call, off the
+  // live path, on the server. Idempotent — a second end returns
+  // already_closed. A failure leaves the session open so the next
+  // resume backfills it; nothing is lost.
+  function endMemorySession(){
+    if (!memorySessionId) return;
+    var sid = memorySessionId; memorySessionId = ""; memoryProfileBlock = ""; memorySeq = 0;
+    try {
+      var eh = { "Content-Type": "application/json" };
+      var ah = authHeaders(); for (var k in ah) eh[k] = ah[k];
+      fetch(COACH_SESSION_URL, { method: "POST", headers: eh, body: JSON.stringify({ action: "end", session_id: sid }) }).then(function(res){ return res.json().catch(function(){ return {}; }); }).then(function(data){ dbg("MEMORY", "Session-end summary " + (data && data.ok ? "landed" : "did not land — next resume will backfill")); }).catch(function(){ dbg("MEMORY", "Session-end POST failed — next resume will backfill"); });
+    } catch(e) {}
+  }
   function postBrain(payload, retried){
     var brainHeaders = { "Content-Type": "application/json" };
     var ah = authHeaders(); for (var k in ah) brainHeaders[k] = ah[k];
@@ -2914,7 +2989,7 @@
     return [];
   }
   function callBrain(transcript, energy){
-    var payload = { transcript: transcript, energy: energy || { volume: "normal", pace: "normal", mood: "neutral" }, history: coachHistory(), hyperHear: hyperHear, preferredAgent: preferredAgent, preferredVoice: preferredVoice };
+    var payload = { transcript: transcript, energy: energy || { volume: "normal", pace: "normal", mood: "neutral" }, history: coachHistory(), hyperHear: hyperHear, preferredAgent: preferredAgent, preferredVoice: preferredVoice, session_id: memorySessionId, profile_block: memoryProfileBlock };
     dbg("COACH", "POST /api/coach-reply (" + transcript.length + " chars, energy " + JSON.stringify(payload.energy) + ", preferred=" + agentName(preferredAgent) + " / " + (preferredVoice ? voiceName(preferredVoice) : "(no preferred voice)") + ")");
     return postBrain(payload).then(function(r){
       if (r.status === 503 && r.data && r.data.setup){
@@ -2932,7 +3007,8 @@
       }
       if (r.data.tool_call){
         return handleCoachTool(r.data.tool_call.name, r.data.tool_call.args || {}).then(function(result){
-          return postBrain({ transcript: "", energy: payload.energy, history: coachHistory(), hyperHear: hyperHear, preferredAgent: preferredAgent, preferredVoice: preferredVoice, tool_result: typeof result === "string" ? result : JSON.stringify(result) });
+          postMemoryTurn("tool", typeof result === "string" ? result : JSON.stringify(result));
+          return postBrain({ transcript: "", energy: payload.energy, history: coachHistory(), hyperHear: hyperHear, preferredAgent: preferredAgent, preferredVoice: preferredVoice, session_id: memorySessionId, profile_block: memoryProfileBlock, tool_result: typeof result === "string" ? result : JSON.stringify(result) });
         }).then(function(r2){
           if (!r2 || r2.status !== 200 || !r2.data || !r2.data.ok || !turnsFromResponse(r2.data).length){
             addBubble("sys", "The tool ran, but the coach didn't answer after it. Try asking again.");
@@ -3462,12 +3538,18 @@
       setState("listening", "Listening — go ahead", "Speak naturally. Pause when you're done and it answers.");
       dbg("SESSION", "Live. Hybrid session: recognition + energy in the browser, brain via /api/coach-reply, voice via Nemo/Unix pool-voice clips (no device-voice fallback — a failed clip stays silent).");
       var hadPending = !!pendingText;
-      if (pendingText) {
-        var text = pendingText; pendingText = null;
-        sendTextTurn(text);
-      } else {
-        sendGreeting();
-      }
+      resumeMemory().then(function(resumed){
+        if (pendingText) {
+          var text = pendingText; pendingText = null;
+          sendTextTurn(text);
+        } else if (resumed && conversation.length > 0) {
+          // Picked up mid-session: bubbles are rebuilt, no greeting —
+          // the coach just listens for the next turn.
+          dbg("SESSION", "Resumed mid-session — listening, no greeting");
+        } else {
+          sendGreeting();
+        }
+      });
       // Due reminders: speak the first one if nothing else is greeting,
       // otherwise just list them — the 15s checker speaks them next tick.
       checkDueReminders(!hadPending);
@@ -3517,6 +3599,7 @@
     if (sessionStartedAt) { restoredElapsedMs = Date.now() - sessionStartedAt; sessionStartedAt = 0; }
     timerEl.textContent = fmtTimer(restoredElapsedMs);
     saveSession();
+    endMemorySession();
     if (!keepErrorState) setState("idle", "Ready when you are", "Your professional life coach, live by voice. Say hello and tell it what you want to work on.");
     else { orb.classList.add("idle"); orbHint.textContent = "Tap the mic to start talking"; }
   }
@@ -3589,6 +3672,22 @@
       audioCtx.resume();
       dbg("AUDIO", "AudioContext resume attempted on return to foreground");
     }
+  });
+
+  // ---------- Session-end on pagehide ----------
+  // fetch with keepalive, NOT navigator.sendBeacon: a beacon cannot carry
+  // the Authorization header, so it would 401 and the session would never
+  // close. This is an optimization only — if it never fires, the next
+  // resume backfills the orphan. Never depended on.
+  window.addEventListener("pagehide", function(){
+    if (!memorySessionId) return;
+    try {
+      var ah = authHeaders();
+      if (ah.Authorization) {
+        fetch(COACH_SESSION_URL, { method: "POST", headers: { "Content-Type": "application/json", "Authorization": ah.Authorization }, body: JSON.stringify({ action: "end", session_id: memorySessionId }), keepalive: true }).catch(function(){});
+      }
+      memorySessionId = "";
+    } catch(e) {}
   });
 
   // ---------- Debug snapshots (auto + Send Debug) ----------
@@ -3698,6 +3797,7 @@
       debugLogText = document.getElementById("debugLogText"),
       debugSendNote = document.getElementById("debugSendNote"),
       debugCopyInnerBtn = document.getElementById("debugCopyInnerBtn"),
+      debugExportMemoryBtn = document.getElementById("debugExportMemoryBtn"),
       debugCopyNote = document.getElementById("debugCopyNote");
   function openDebugModal(){
     // The log build must never kill the panel: if buildDebugLog throws,
@@ -3722,6 +3822,26 @@
   copyDebugBtn.addEventListener("click", openDebugModal);
   if (debugModalClose) debugModalClose.addEventListener("click", closeDebugModal);
   if (debugModal) debugModal.addEventListener("click", function(e){ if (e.target === debugModal) closeDebugModal(); });
+  // Coach memory export (migration 024): Markdown of profile + session
+  // summaries, shown in this panel so Copy log copies it. The database
+  // stays the source of truth — this is a companion view, not a backup.
+  if (debugExportMemoryBtn) debugExportMemoryBtn.addEventListener("click", function(){
+    if (debugCopyNote) debugCopyNote.textContent = "Loading your memory export…";
+    try {
+      var xh = { "Content-Type": "application/json" };
+      var xah = authHeaders(); for (var k in xah) xh[k] = xah[k];
+      fetch(COACH_SESSION_URL, { method: "POST", headers: xh, body: JSON.stringify({ action: "export" }) }).then(function(res){ return res.json().then(function(data){ return { status: res.status, data: data || {} }; }); }).then(function(r){
+        if (r.status === 401) { requireSignIn("Your sign-in expired — sign in again to keep talking."); return; }
+        if (r.status !== 200 || !r.data || !r.data.ok || typeof r.data.markdown !== "string") {
+          if (debugCopyNote) debugCopyNote.textContent = "Memory export isn't available yet — the memory tables may not be applied.";
+          return;
+        }
+        if (debugLogText) debugLogText.textContent = r.data.markdown;
+        if (debugCopyNote) debugCopyNote.textContent = "Memory export shown above — Copy log copies it.";
+        dbg("MEMORY", "Memory export shown (" + r.data.markdown.length + " chars)");
+      }).catch(function(){ if (debugCopyNote) debugCopyNote.textContent = "Memory export failed — try again."; });
+    } catch(e) { if (debugCopyNote) debugCopyNote.textContent = "Memory export failed — try again."; }
+  });
   if (debugCopyInnerBtn) debugCopyInnerBtn.addEventListener("click", function(){
     var text = debugLogText ? debugLogText.textContent : buildDebugLog();
     function note(ok){
