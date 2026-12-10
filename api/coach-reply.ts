@@ -241,24 +241,30 @@ function normalizePreferredVoice(pv, preferredAgent) {
   return out;
 }
 
-// Appended when the page has Hyper Hear on: the mic already runs with
-// noise suppression off page-side; this tells the coach how to behave.
-var HYPER_HEAR_SUFFIX =
-  " Hyper Hear is on: listen for very quiet speech and whispers, and ignore" +
-  " background music and songs — only answer the user's own voice, never" +
-  " lyrics or TV audio. If the user whispers, whisper back in a soft, low" +
-  " voice, same short replies.";
+// HYPER_HEAR_SUFFIX retired Dec 10, 2026 (automatic whisper — Freddy:
+// "the whisper should be automatic no need"). Its background-ignore half
+// ("ignore background music and songs, never lyrics or TV audio") is now
+// enforced page-side by the always-on BG-GUARD — background turns never
+// reach the brain — and its whisper-back half is now per-turn: the energy
+// note below tells the coach to whisper back whenever the page confirms
+// a whisper turn (energy.whisper === true). No toggle gates any of it.
 
 // Spoken when a client connects fresh (not on reconnect).
 var GREETING_PROMPT =
   "Introduce yourself briefly as a professional life coach and ask what" +
   " the client would like to focus on today.";
 
-// Speech params for the page's speechSynthesis, from the energy profile
+// Speech params for the page's clip playback, from the energy profile
 // the page measured. This is the single source of truth for the mapping;
 // the page carries an identical fallback only in case this endpoint
 // omits the speech block. Bands are the page's AnalyserNode dB bands:
-// whisper meanDb < -42, loud meanDb > -18, else normal.
+// whisper meanDb < -42, loud meanDb > -18, else normal. The extra-soft
+// whisper styling (volume 0.4, pitch capped at 0.65) applies when the
+// page confirms a whisper turn — energy.whisper === true, set by the
+// page's isWhisperTurn (mean in the whisper band AND syllabic
+// modulation, so a flat background sound never counts as a whisper).
+// Automatic, no toggle: a normal turn after a whisper gets normal
+// params because the flag is per-turn.
 export function speechForEnergy(e) {
   e = e || {};
   var base = {
@@ -274,7 +280,7 @@ export function speechForEnergy(e) {
   else if (e.mood === "upbeat") { rate *= 1.08; pitch *= 1.1; }
   else if (e.mood === "tense" || e.mood === "heated") { rate *= 0.95; pitch *= 0.9; }
   else if (e.mood === "anxious") { rate *= 0.95; pitch *= 0.95; }
-  if (e.volume === "whisper" && e.hyperHear) { volume = 0.4; pitch = Math.min(pitch, 0.65); }
+  if (e.volume === "whisper" && e.whisper === true) { volume = 0.4; pitch = Math.min(pitch, 0.65); }
   rate = Math.max(0.6, Math.min(1.4, rate));
   pitch = Math.max(0.6, Math.min(1.4, pitch));
   volume = Math.max(0.3, Math.min(1.0, volume));
@@ -747,7 +753,6 @@ export default async function handler(req, res) {
   // — without them the turn answers exactly as before.
   var sessionId = typeof body.session_id === "string" ? body.session_id : "";
   var profileBlock = cleanText(body.profile_block, 4000);
-  var hyperHear = body.hyperHear === true;
   var history = Array.isArray(body.history) ? body.history.slice(-10) : [];
   // The client's preferred coach (nemo/unix) — a lean for ambiguous
   // turns, never an order; the turn's content still decides who speaks.
@@ -761,7 +766,6 @@ export default async function handler(req, res) {
   if (profileBlock) {
     system += "\n\nCLIENT MEMORY — what you already know about this person (from their profile and last session; use it, never invent beyond it):\n" + profileBlock;
   }
-  if (hyperHear) system += HYPER_HEAR_SUFFIX;
   system += " Preferred coach this session: " + (preferredAgent === "unix" ? "Unix" : "Nemo") + " — when the turn is ambiguous, that coach leads; the turn's content still decides who speaks.";
   system += " Preferred voices: Nemo — " + (preferredVoice.nemo ? voiceName(preferredVoice.nemo) : "none — the flow decides") + "; Unix — " + (preferredVoice.unix ? voiceName(preferredVoice.unix) : "none — the flow decides") + ". When the turn is ambiguous, the preferred voice leads; the turn's content still decides which voice speaks.";
   if (toolResult) {
@@ -802,7 +806,15 @@ export default async function handler(req, res) {
         ", mood=" + (energy.mood || "neutral") +
         ", wpm=" + (energy.wpm != null ? energy.wpm : "?") +
         ", meanDb=" + (energy.meanDb != null ? energy.meanDb : "?") +
-        ", hyperHear=" + (hyperHear ? "on" : "off") + "]";
+        (energy.whisper === true ? ", whisper=yes" : "") + "]";
+      // Automatic whisper (Dec 10, 2026 — Freddy: the whisper should be
+      // automatic, no toggle): when the page confirms a whisper turn,
+      // tell the coach in the turn itself to whisper back — soft, low,
+      // short. The main instruction already says to match a whispered
+      // energy note softly; this makes the whisper-back explicit.
+      if (energy.whisper === true) {
+        note += " The user is whispering — whisper back: soft, low, short, same replies.";
+      }
     }
     messages.push({ role: "user", content: transcript + "\n" + note });
   }
