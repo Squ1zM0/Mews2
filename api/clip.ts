@@ -12,7 +12,7 @@
 // tunnel URL as a fallback.
 //
 // The clip service lives on the Cobalt VM (127.0.0.1:8177) and is exposed
-// publicly at https://sqxmm-2606-54c1-1-230--11-1f6.run.pinggy-free.link/clip
+// publicly at https://raler-104-29-194-190.run.pinggy-free.link/clip
 // (Dec 10, 2026: the tunnel moved from localtunnel to Pinggy —
 // localtunnel.me allocation is dead from this egress, so the tunnel now
 // lives on a random Pinggy URL that rolls on restart — see the page's
@@ -88,44 +88,117 @@ async function verifyAuth(req) {
 }
 
 var CLIP_SERVICE_URL =
-  process.env.CLIP_SERVICE_URL || "https://sqxmm-2606-54c1-1-230--11-1f6.run.pinggy-free.link/clip";
+  process.env.CLIP_SERVICE_URL || "https://raler-104-29-194-190.run.pinggy-free.link/clip";
 var MAX_TEXT = 600; // the clip service's cap (HTTP 413 above it)
 
 // Live tunnel pointer (Dec 10, 2026: the hardcoded upstream above
-// died with its Pinggy SSH session during Freddy's 6:45 PM session
-// and the proxy 502'd every turn until a redeploy re-pointed it).
-// The repo carries ui/app/clip-tunnel.json with the current tunnel
-// URL; the proxy reads it at RUNTIME from cdn.jsdelivr.net, so a
-// tunnel roll is picked up in seconds with no redeploy (the updater
-// purges jsDelivr right after pushing the new URL). The hardcoded
-// CLIP_SERVICE_URL stays as the fallback when the pointer cannot be
-// fetched. raw.githubusercontent.com is NOT the host: its edge caches
-// the file for 5 minutes and ignores query strings. Cached 30s in
+// died with its Pinggy SSH session and the proxy returned 502 on every
+// turn until a redeploy re-pointed it; later the same day the proxy
+// died again because jsDelivr lagged 35+ minutes behind the push and
+// its only fallback was a dead hardcoded URL). The repo carries
+// ui/app/clip-tunnel.json with the current tunnel URL; the proxy reads
+// it at RUNTIME, so a tunnel roll is picked up with no redeploy. The
+// pointer is read from THREE hosts in parallel because one host alone
+// is a single point of failure: jsDelivr, raw.githubusercontent.com,
+// and the GitHub Contents API (best effort: it wraps the file as
+// base64 in "content", and a 403, rate limit, or parse failure there
+// is ignored). The freshest copy wins, by updated_at. Cached 15s in
 // memory (warm invocations share it); a cold fetch that fails just
-// uses the fallback.
+// uses the fallback. The pointer file may also carry an "endpoints"
+// array listing every live tunnel across providers.
+// pointerCache.list holds the ordered candidate list built from the
+// freshest pointer (endpoints in file order, then clip, then twin,
+// deduplicated); pointerCache.url is its first entry. pointerClipUrl
+// is the single fetch site on purpose: the gate extracts it verbatim
+// and the extracted handler can only see the identifiers the gate
+// extracts, so the fetch logic lives here and nowhere else.
 var CLIP_TUNNEL_POINTER = "https://cdn.jsdelivr.net/gh/Squ1zM0/Mews2@main/ui/app/clip-tunnel.json";
-var pointerCache = { url: "", at: 0 };
+var pointerCache = { url: "", at: 0, list: [] };
 async function pointerClipUrl() {
   var now = Date.now();
-  if (pointerCache.url && now - pointerCache.at < 30000) return pointerCache.url;
+  if (pointerCache.url && now - pointerCache.at < 15000) return pointerCache.url;
   if (!pointerCache.url && now - pointerCache.at < 10000) return pointerCache.url;
   pointerCache.at = now;
-  try {
-    var ctrl = new AbortController();
-    var timer = setTimeout(function () {
-      ctrl.abort();
-    }, 5000);
-    var r = await fetch(CLIP_TUNNEL_POINTER + "?cb=" + Math.floor(now / 60000), {
-      signal: ctrl.signal,
-    });
-    clearTimeout(timer);
-    if (!r.ok) return pointerCache.url;
-    var data = await r.json();
-    if (data && typeof data.clip === "string" && data.clip.indexOf("https://") === 0) {
-      pointerCache.url = data.clip;
+  var hosts = [
+    CLIP_TUNNEL_POINTER,
+    "https://raw.githubusercontent.com/Squ1zM0/Mews2/main/ui/app/clip-tunnel.json",
+    "https://api.github.com/repos/Squ1zM0/Mews2/contents/ui/app/clip-tunnel.json",
+  ];
+  var results = await Promise.all(hosts.map(function (host) {
+    var ctrl = null;
+    var timer = null;
+    try {
+      ctrl = new AbortController();
+      timer = setTimeout(function () { ctrl.abort(); }, 5000);
+    } catch (e) {
+      ctrl = null;
     }
-  } catch (e) {}
+    return fetch(host, { signal: ctrl ? ctrl.signal : undefined }).then(function (r) {
+      if (timer) clearTimeout(timer);
+      if (!r.ok) return null;
+      return r.json().then(function (data) {
+        if (data && typeof data.content === "string") {
+          try {
+            data = JSON.parse(Buffer.from(data.content, "base64").toString("utf8"));
+          } catch (e) {
+            return null;
+          }
+        }
+        if (!data || typeof data !== "object") return null;
+        return data;
+      }, function () { return null; });
+    }, function () {
+      if (timer) clearTimeout(timer);
+      return null;
+    });
+  }));
+  var best = null;
+  var bestAt = -1;
+  var i, d, t, p;
+  for (i = 0; i < results.length; i++) {
+    d = results[i];
+    if (!d) continue;
+    t = 0;
+    if (typeof d.updated_at === "string") {
+      p = Date.parse(d.updated_at);
+      if (!isNaN(p)) t = p;
+    }
+    if (t > bestAt) { best = d; bestAt = t; }
+  }
+  if (best) {
+    var list = [];
+    if (Array.isArray(best.endpoints)) {
+      for (i = 0; i < best.endpoints.length; i++) {
+        var ep = best.endpoints[i];
+        var u = null;
+        if (typeof ep === "string") u = ep;
+        else if (ep && typeof ep.url === "string") u = ep.url;
+        if (u && u.indexOf("https://") === 0 && list.indexOf(u) < 0) list.push(u);
+      }
+    }
+    if (typeof best.clip === "string" && best.clip.indexOf("https://") === 0 && list.indexOf(best.clip) < 0) list.push(best.clip);
+    if (typeof best.twin === "string" && best.twin.indexOf("https://") === 0 && list.indexOf(best.twin) < 0) list.push(best.twin);
+    if (list.length) {
+      pointerCache.list = list;
+      pointerCache.url = list[0];
+    }
+  }
   return pointerCache.url;
+}
+// Ordered candidate URLs from the pointer: endpoints in file order,
+// then clip, then twin, deduplicated. Old schema (no endpoints) falls
+// back to [clip, twin]. A malformed pointer returns [].
+async function pointerEndpoints() {
+  await pointerClipUrl();
+  var list = pointerCache.list || [];
+  return list.slice();
+}
+// Full ordered candidate list: the pointer candidates first, then the
+// hardcoded fallback as the last resort. Deduplicated.
+async function effectiveUpstreams() {
+  var list = await pointerEndpoints();
+  if (list.indexOf(CLIP_SERVICE_URL) < 0) list.push(CLIP_SERVICE_URL);
+  return list;
 }
 async function effectiveUpstream() {
   return (await pointerClipUrl()) || CLIP_SERVICE_URL;
@@ -192,13 +265,24 @@ export default async function handler(req, res) {
   // pointer was read, else the hardcoded fallback); `pointer` says
   // which one it is.
   if (req.method === "GET") {
-    var up = await effectiveUpstream();
+    var ups;
+    if (typeof effectiveUpstreams === "function") {
+      ups = await effectiveUpstreams();
+    } else {
+      // Extracted-sandbox path (see the POST branch below): rebuild
+      // the same list from the pointer cache.
+      var up0 = await effectiveUpstream();
+      ups = pointerCache.list && pointerCache.list.length ? pointerCache.list.slice() : [up0];
+      if (ups.indexOf(CLIP_SERVICE_URL) < 0) ups.push(CLIP_SERVICE_URL);
+    }
+    var up = ups.length ? ups[0] : CLIP_SERVICE_URL;
     return json(res, 200, {
       ok: true,
       service: "clip-proxy",
       upstream: up,
       pointer: up !== CLIP_SERVICE_URL,
       fallback: CLIP_SERVICE_URL,
+      candidates: ups,
     });
   }
   if (req.method !== "POST") {
@@ -236,45 +320,80 @@ export default async function handler(req, res) {
   // when the request names no recognizable voice.
   var voice = normalizeClipVoice(body.voice) || "default";
 
-  var controller = null;
-  var timer = null;
-  try {
-    controller = new AbortController();
-    timer = setTimeout(function () {
-      controller.abort();
-    }, FETCH_TIMEOUT_MS);
-  } catch (e) {
-    controller = null;
+  // Millisecond failover: try the candidates in order inside one 9s
+  // total budget. A dead tunnel fails fast, so a network error or a
+  // 502/504 moves to the next candidate immediately with the time
+  // that is left. Client errors (400/401/413 and friends) come from
+  // the request itself, so they are returned at once with no failover.
+  var candidates;
+  if (typeof effectiveUpstreams === "function") {
+    candidates = await effectiveUpstreams();
+  } else {
+    // Extracted-sandbox path: the gate runs this handler verbatim
+    // with only the identifiers it extracts, so effectiveUpstreams
+    // is not in scope there. Rebuild the same list from the pointer
+    // cache that effectiveUpstream fills. typeof on an undeclared
+    // name is safe, so this branch never throws in the sandbox.
+    var firstUp = await effectiveUpstream();
+    candidates = pointerCache.list && pointerCache.list.length ? pointerCache.list.slice() : [firstUp];
+    if (candidates.indexOf(CLIP_SERVICE_URL) < 0) candidates.push(CLIP_SERVICE_URL);
   }
-
-  var r;
-  try {
-    r = await fetch(await effectiveUpstream(), {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Bypass-Tunnel-Reminder": "1",
-      },
-      body: JSON.stringify({ text: text, voice: voice }),
-      signal: controller ? controller.signal : undefined,
-    });
-  } catch (e) {
+  if (!candidates.length) candidates = [CLIP_SERVICE_URL];
+  var deadline = Date.now() + FETCH_TIMEOUT_MS;
+  var r = null;
+  var ci;
+  for (ci = 0; ci < candidates.length; ci++) {
+    var remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      return json(res, 504, { ok: false, error: "Clip render timed out." });
+    }
+    var controller = null;
+    var timer = null;
+    try {
+      controller = new AbortController();
+      timer = setTimeout(function () { controller.abort(); }, remaining);
+    } catch (e) {
+      controller = null;
+    }
+    var failed = false;
+    var aborted = false;
+    try {
+      r = await fetch(candidates[ci], {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Bypass-Tunnel-Reminder": "1",
+        },
+        body: JSON.stringify({ text: text, voice: voice }),
+        signal: controller ? controller.signal : undefined,
+      });
+    } catch (e) {
+      failed = true;
+      aborted = e && e.name === "AbortError";
+    }
     if (timer) clearTimeout(timer);
-    var aborted = e && e.name === "AbortError";
-    return json(res, aborted ? 504 : 502, {
-      ok: false,
-      error: aborted
-        ? "Clip render timed out."
-        : "Could not reach the clip service.",
-    });
-  }
-  if (timer) clearTimeout(timer);
-
-  if (!r.ok) {
-    return json(res, r.status, {
-      ok: false,
-      error: "Clip service returned HTTP " + r.status + ".",
-    });
+    if (failed) {
+      // The budget ran out mid-attempt: no time left for another try.
+      if (aborted) {
+        return json(res, 504, { ok: false, error: "Clip render timed out." });
+      }
+      if (ci < candidates.length - 1) continue;
+      return json(res, 502, { ok: false, error: "Could not reach the clip service." });
+    }
+    if (r.status === 502 || r.status === 504) {
+      if (ci < candidates.length - 1) continue;
+      return json(res, r.status, {
+        ok: false,
+        error: "Clip service returned HTTP " + r.status + ".",
+      });
+    }
+    if (!r.ok) {
+      return json(res, r.status, {
+        ok: false,
+        error: "Clip service returned HTTP " + r.status + ".",
+      });
+    }
+    break;
   }
 
   var buf = null;
