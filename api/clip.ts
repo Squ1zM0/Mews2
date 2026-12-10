@@ -12,9 +12,10 @@
 // tunnel URL as a fallback.
 //
 // The clip service lives on the Cobalt VM (127.0.0.1:8177) and is exposed
-// publicly at https://cold-chipmunk-11.loca.lt/clip (Dec 9, 2026: the
-// curly-knives-win subdomain was taken after a VM restart, so the
-// tunnel now lives on a fresh random name — see the page's
+// publicly at https://wnfjg-2606-54c1-1-230--417-18.run.pinggy-free.link/clip
+// (Dec 10, 2026: the tunnel moved from localtunnel to Pinggy —
+// localtunnel.me allocation is dead from this egress, so the tunnel now
+// lives on a random Pinggy URL that rolls on restart — see the page's
 // CLIP_ENDPOINTS, which must match). Vercel cannot reach
 // the VM's localhost, so the proxy forwards to the public tunnel URL
 // server-side, with the Bypass-Tunnel-Reminder header the tunnel
@@ -87,8 +88,61 @@ async function verifyAuth(req) {
 }
 
 var CLIP_SERVICE_URL =
-  process.env.CLIP_SERVICE_URL || "https://cold-chipmunk-11.loca.lt/clip";
+  process.env.CLIP_SERVICE_URL || "https://wnfjg-2606-54c1-1-230--417-18.run.pinggy-free.link/clip";
 var MAX_TEXT = 600; // the clip service's cap (HTTP 413 above it)
+
+// Voice allow-list (Dec 10, 2026: the brain fused voice names onto id
+// suffixes — "aria_v2:MAI_01", "myrtle_v2:MAI_01" — and an invalid id
+// forwarded here fails the render, so this proxy never forwards one).
+// The twelve pool voices, exactly as the clip service lists them, plus
+// "default" (the service's own default voice, used when no voice can be
+// recognized). Mirrors voiceInfo() in api/coach-reply.ts.
+var CLIP_VOICES = [
+  { id: "avocado_v2:MAI_01", name: "Aria", agent: "nemo" },
+  { id: "avocado_v2:myrtle", name: "Myrtle", agent: "nemo" },
+  { id: "avocado_v2:Lily", name: "Lily", agent: "nemo" },
+  { id: "avocado_v2:melody", name: "Melody", agent: "nemo" },
+  { id: "avocado_v2:marisol", name: "Marisol", agent: "nemo" },
+  { id: "avocado_v2:MAI_03", name: "Helio", agent: "unix" },
+  { id: "avocado_v2:ronan", name: "Ronan", agent: "unix" },
+  { id: "avocado_v2:miles", name: "Miles", agent: "unix" },
+  { id: "avocado_v2:chip", name: "Chip", agent: "unix" },
+  { id: "avocado_v2:briggs", name: "Briggs", agent: "unix" },
+  { id: "avocado_v2:vincent", name: "Vincent", agent: "unix" },
+  { id: "avocado_v2:casper", name: "Casper", agent: "unix" },
+];
+// Normalize a requested voice to an exact allow-list id, or "default"
+// when it cannot be recognized. Steps, in order: exact id or name;
+// a leading known voice name in a fused id ("myrtle_v2:MAI_01" is
+// Myrtle — the name carries the intent, the reused MAI_01 suffix does
+// not); a real suffix with an unknown prefix ("x:MAI_03", bare "MAI_03").
+// Returns null only for a non-string; callers map null to "default".
+function normalizeClipVoice(raw) {
+  if (typeof raw !== "string") return null;
+  var t = raw.replace(/^\s+|\s+$/g, "").toLowerCase();
+  if (!t) return null;
+  if (t === "default") return "default";
+  var i, v;
+  for (i = 0; i < CLIP_VOICES.length; i++) {
+    v = CLIP_VOICES[i];
+    if (t === v.id.toLowerCase() || t === v.name.toLowerCase()) return v.id;
+  }
+  var head = t.split(/[:\/]/)[0].replace(/_v\d+.*$/, "").split(/[^a-z]/)[0];
+  if (head) {
+    for (i = 0; i < CLIP_VOICES.length; i++) {
+      v = CLIP_VOICES[i];
+      if (head === v.name.toLowerCase()) return v.id;
+    }
+  }
+  var suf = t.indexOf(":") >= 0 ? t.slice(t.lastIndexOf(":") + 1) : t;
+  if (suf) {
+    for (i = 0; i < CLIP_VOICES.length; i++) {
+      v = CLIP_VOICES[i];
+      if (suf === v.id.slice(v.id.lastIndexOf(":") + 1).toLowerCase()) return v.id;
+    }
+  }
+  return null;
+}
 var FETCH_TIMEOUT_MS = 9000; // under the 10s default serverless limit
 
 export default async function handler(req, res) {
@@ -132,8 +186,10 @@ export default async function handler(req, res) {
       error: "text too long (max " + MAX_TEXT + " chars)",
     });
   }
-  var voice =
-    typeof body.voice === "string" && body.voice ? body.voice : "default";
+  // Never forward an invalid voice id to the clip service: normalize
+  // (exact, fused-name, suffix) and fall back to the service default
+  // when the request names no recognizable voice.
+  var voice = normalizeClipVoice(body.voice) || "default";
 
   var controller = null;
   var timer = null;
