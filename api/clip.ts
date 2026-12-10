@@ -211,18 +211,18 @@ async function effectiveUpstream() {
 // "default" (the service's own default voice, used when no voice can be
 // recognized). Mirrors voiceInfo() in api/coach-reply.ts.
 var CLIP_VOICES = [
-  { id: "avocado_v2:MAI_01", name: "Aria", agent: "nemo" },
-  { id: "avocado_v2:myrtle", name: "Myrtle", agent: "nemo" },
-  { id: "avocado_v2:Lily", name: "Lily", agent: "nemo" },
-  { id: "avocado_v2:melody", name: "Melody", agent: "nemo" },
-  { id: "avocado_v2:marisol", name: "Marisol", agent: "nemo" },
-  { id: "avocado_v2:MAI_03", name: "Helio", agent: "unix" },
-  { id: "avocado_v2:ronan", name: "Ronan", agent: "unix" },
-  { id: "avocado_v2:miles", name: "Miles", agent: "unix" },
-  { id: "avocado_v2:chip", name: "Chip", agent: "unix" },
-  { id: "avocado_v2:briggs", name: "Briggs", agent: "unix" },
-  { id: "avocado_v2:vincent", name: "Vincent", agent: "unix" },
-  { id: "avocado_v2:casper", name: "Casper", agent: "unix" },
+  { id: "avocado_v2:MAI_01", name: "Aria", sex: "female" },
+  { id: "avocado_v2:myrtle", name: "Myrtle", sex: "female" },
+  { id: "avocado_v2:Lily", name: "Lily", sex: "female" },
+  { id: "avocado_v2:melody", name: "Melody", sex: "female" },
+  { id: "avocado_v2:marisol", name: "Marisol", sex: "female" },
+  { id: "avocado_v2:MAI_03", name: "Helio", sex: "male" },
+  { id: "avocado_v2:ronan", name: "Ronan", sex: "male" },
+  { id: "avocado_v2:miles", name: "Miles", sex: "male" },
+  { id: "avocado_v2:chip", name: "Chip", sex: "male" },
+  { id: "avocado_v2:briggs", name: "Briggs", sex: "male" },
+  { id: "avocado_v2:vincent", name: "Vincent", sex: "male" },
+  { id: "avocado_v2:casper", name: "Casper", sex: "male" },
 ];
 // Normalize a requested voice to an exact allow-list id, or "default"
 // when it cannot be recognized. Steps, in order: exact id or name;
