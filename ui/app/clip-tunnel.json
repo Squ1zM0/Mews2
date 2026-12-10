@@ -1,10 +1,10 @@
 {
-  "clip": "https://ifusg-87-81-244-15.run.pinggy-free.link/clip",
-  "health": "https://ifusg-87-81-244-15.run.pinggy-free.link/health",
-  "twin": "https://zyjxh-87-81-244-15.free.pinggy.net/clip",
+  "clip": "https://rapsx-87-81-233-74.run.pinggy-free.link/clip",
+  "health": "https://rapsx-87-81-233-74.run.pinggy-free.link/health",
+  "twin": "https://xzyuw-87-81-233-74.free.pinggy.net/clip",
   "endpoints": [
     {
-      "url": "https://ifusg-87-81-244-15.run.pinggy-free.link/clip",
+      "url": "https://rapsx-87-81-233-74.run.pinggy-free.link/clip",
       "provider": "pinggy"
     },
     {
@@ -12,5 +12,5 @@
       "provider": "pinggy2"
     }
   ],
-  "updated_at": "2026-12-10T03:36:06Z"
+  "updated_at": "2026-12-10T03:36:14Z"
 }
