@@ -2492,9 +2492,69 @@
     ring2.style.transform = "scale(" + (1 + (s - 1) * 1.2).toFixed(3) + ")";
     ring3.style.transform = "scale(" + (1 + (s - 1) * 0.8).toFixed(3) + ")";
   }
+  // Barge-in guard (Dec 10, 2026 — the coach's own voice was cutting
+  // itself off mid-sentence: the phone speaker leaks into the mic above
+  // -38 dB, so raw energy alone cannot tell Freddy's voice from the
+  // clip's. The mic constraint already asks for echoCancellation, and
+  // it is not enough on iOS Safari — Freddy's screenshot proved it.)
+  // While a clip plays, the meter first learns the speaker-leak level,
+  // then only treats the mic as Freddy when it clearly exceeds that
+  // leak. Freddy's voice adds on top of the leak; the clip alone does
+  // not. Until a real interruption is confirmed, the leak starts no
+  // turn and touches no energy sample.
+  var BARGE_LEARN_MS = 500;     // first 500ms of a clip: learn the leak, never interrupt
+  var BARGE_MARGIN_DB = 8;      // mic must exceed the leak baseline by this much
+  var BARGE_SUSTAIN_TICKS = 12; // ...for ~200ms of meter frames
+  var BARGE_FLOOR_DB = -45;     // ...and be at least this loud outright
+  var leakBaselineDb = null;    // EMA of the mic level while a clip plays
+  var bargeCandidateTicks = 0;  // consecutive frames over baseline+margin
+  var clipStartedAt = 0;        // when the current clip began sounding
+  var prevBotSpeaking = false;  // transition detector for clip start
   function trackUserSpeech(db){
     if (!running) return;
     var now = Date.now();
+    // A fresh clip restarts leak learning — volume and room may differ.
+    if (botSpeaking && !prevBotSpeaking) {
+      clipStartedAt = now;
+      leakBaselineDb = null;
+      bargeCandidateTicks = 0;
+    }
+    prevBotSpeaking = botSpeaking;
+    if (botSpeaking) {
+      // Learning window: absorb the leak level, never interrupt.
+      if (now - clipStartedAt < BARGE_LEARN_MS) {
+        if (leakBaselineDb == null) leakBaselineDb = db;
+        else leakBaselineDb += 0.3 * (db - leakBaselineDb);
+        return;
+      }
+      if (leakBaselineDb == null) leakBaselineDb = db;
+      if (db > leakBaselineDb + BARGE_MARGIN_DB && db > BARGE_FLOOR_DB) {
+        bargeCandidateTicks++;
+        if (bargeCandidateTicks >= BARGE_SUSTAIN_TICKS) {
+          // Real interruption: Freddy is speaking over the coach.
+          bargeCandidateTicks = 0;
+          leakBaselineDb = null;
+          userSpeaking = true; userSpeechStartedAt = now;
+          utteranceStartAt = now; energySamples = [db];
+          lastLoudAt = now;
+          stopCoachAudio();
+          if (currentBotBubble) currentBotBubble = null;
+          thinking = false;
+          dbg("AUDIO", "Barge-in — user spoke over the coach, clip/speech stopped");
+        }
+        return;
+      }
+      // Not Freddy: just the leak. Track it (fast down, slow up) so a
+      // quiet passage lowers the bar and a loud passage never absorbs
+      // a real voice into the baseline.
+      bargeCandidateTicks = 0;
+      if (db < leakBaselineDb) leakBaselineDb += 0.2 * (db - leakBaselineDb);
+      else leakBaselineDb += 0.05 * (db - leakBaselineDb);
+      return;
+    }
+    // No clip playing: the leak is gone, so raw energy is Freddy again.
+    leakBaselineDb = null;
+    bargeCandidateTicks = 0;
     if (db > -38) {
       if (!userSpeaking) {
         userSpeaking = true; userSpeechStartedAt = now;
@@ -2503,14 +2563,6 @@
       lastLoudAt = now;
       energySamples.push(db);
       if (energySamples.length > 600) energySamples.shift();
-      // Barge-in: the user started talking while the coach was speaking —
-      // stop the coach's voice right away, like a person being interrupted.
-      if (botSpeaking) {
-        stopCoachAudio();
-        if (currentBotBubble) currentBotBubble = null;
-        thinking = false;
-        dbg("AUDIO", "Barge-in — user spoke over the coach, clip/speech stopped");
-      }
     } else if (userSpeaking && now - lastLoudAt > 800) {
       userSpeaking = false;
       // Accumulate how long the user has been talking in this turn:
