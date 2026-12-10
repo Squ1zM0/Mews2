@@ -135,14 +135,6 @@ function agentsOfSex(sex) {
   for (var i = 0; i < AGENTS.length; i++) if (AGENTS[i].sex === sex) out.push(AGENTS[i]);
   return out;
 }
-// Legacy coach names (pre-twelve-agent pages and stored preferences):
-// "nemo" was the female group, "unix" the male group. They map to the
-// group's first agent — Aria and Helio — never to a coach object.
-function legacyAgentFor(name) {
-  if (name === "nemo" || name === "nemounon") return AGENTS[0];
-  if (name === "unix" || name === "uninix") return AGENTS[5];
-  return null;
-}
 // Normalize a voice id or name (case-insensitive) to its agent entry
 // {id, name, agent, sex, desc}, or null when it is not one of the
 // twelve. The agent IS the voice, so agent === name.
@@ -150,8 +142,6 @@ function voiceInfo(raw) {
   if (typeof raw !== "string") return null;
   var t = raw.replace(/^\s+|\s+$/g, "").toLowerCase();
   if (!t) return null;
-  var leg = legacyAgentFor(t);
-  if (leg) return { id: leg.id, name: leg.name, agent: leg.name, sex: leg.sex, desc: leg.desc };
   var i, v;
   // 1. Exact id or exact name — the only forms the brain should emit.
   for (i = 0; i < AGENTS.length; i++) {
@@ -210,11 +200,9 @@ function resolveTurnVoice(agent, voice, history) {
   if (info) return { agent: info.name, voice: info.id };
   info = voiceInfo(agent);
   if (info) return { agent: info.name, voice: info.id };
-  // No valid voice and no named agent: fall back by sex. Legacy
-  // "nemo"/"unix" agent values already resolved above (Aria/Helio),
-  // so this is the unknown-agent fallback only.
+  // No valid voice and no named agent: fall back by sex. This is the
+  // unknown-agent fallback only.
   var sex = "female";
-  if (typeof agent === "string" && agent.replace(/^\s+|\s+$/g, "").toLowerCase() === "unix") sex = "male";
   if (Array.isArray(history)) {
     for (var i = history.length - 1; i >= 0; i--) {
       var m = history[i];
@@ -228,17 +216,11 @@ function resolveTurnVoice(agent, voice, history) {
 }
 // Normalize a preferred-agent value from the page to {name, voice}:
 // the preferred agent's name and voice id, or the default (Aria) when
-// nothing valid was sent. Accepts the new shape (a voice id or name
-// string) and the legacy shapes ("nemo"/"unix" as the agent, or a
-// {nemo, unix} voice map).
+// nothing valid was sent. Accepts a voice id or name string only;
+// any other shape resolves to no preference.
 function normalizePreferred(pv, preferredAgent) {
   var info = null;
   if (typeof pv === "string" && pv) info = voiceInfo(pv);
-  if (!info && pv && typeof pv === "object") {
-    var leg = voiceInfo(preferredAgent);
-    if (leg) info = voiceInfo(pv[leg.sex === "male" ? "unix" : "nemo"]);
-    if (!info) info = voiceInfo(pv.nemo) || voiceInfo(pv.unix);
-  }
   if (!info) info = voiceInfo(preferredAgent);
   if (!info) info = voiceInfo("Aria");
   return { name: info.name, voice: info.id };
@@ -330,8 +312,7 @@ function salvageJsonText(content) {
 function cleanTurnText(text) {
   if (typeof text !== "string") return "";
   var t = text.replace(/^\s+|\s+$/g, "");
-  t = t.replace(/^\[(?:Nemo|Unix)\s*·\s*[A-Za-z]+\]\s*/, ""); // legacy two-part label
-  t = t.replace(/^\[(Aria|Myrtle|Lily|Melody|Marisol|Helio|Ronan|Miles|Chip|Briggs|Vincent|Casper)\]\s*/, "");
+  t = t.replace(/^\[[A-Za-z]+(?:\s*·\s*[A-Za-z]+)?\]\s*/, ""); // leading bracketed name label ("[Lily]", "[Lily · ...]")
   if (t.charAt(0) === "{" && (t.indexOf('"turns"') >= 0 || t.indexOf('"text"') >= 0 || t.indexOf('"reply"') >= 0)) {
     return salvageJsonText(t);
   }
@@ -760,8 +741,7 @@ export default async function handler(req, res) {
   var history = Array.isArray(body.history) ? body.history.slice(-10) : [];
   // The client's preferred agent (a name, e.g. "Lily") — a lean for
   // ambiguous turns, never an order; the turn's content still decides
-  // who speaks. Accepts the legacy shapes too ("nemo"/"unix", or a
-  // {nemo, unix} voice map) and resolves them to an agent.
+  // who speaks.
   var preferred = normalizePreferred(body.preferredVoice, body.preferredAgent);
   var preferredAgent = preferred.name; // agent name, e.g. "Lily"
   var preferredVoice = preferred.voice; // that agent's voice id
