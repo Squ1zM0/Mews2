@@ -2033,6 +2033,23 @@
     playNext();
   }
   function fetchClipBlob(text, voiceId, opts){
+    // ECHO DEDUP (Dec 10, 2026 — Freddy hears the reply ~20x; the
+    // 6:47 PM log shows each clip fetched twice per endpoint within
+    // ~1ms, then the 1500ms retry doubles it again): one fetch per
+    // (voice, chunk text) per session. playNext starts chunk N and
+    // prefetches chunk N+1 in the same tick, and a duplicate speak
+    // of the same reply asks again — without this cache each ask is
+    // a full second pass over the endpoints, and when the tunnel is
+    // up each becomes a second play of the same audio. A chunk
+    // already fetched (or already in flight) returns the same
+    // promise: one fetch, one blob, one play. A failed fetch (null)
+    // is NOT cached — the tunnel may have healed since, so the next
+    // ask retries fresh. The cache lives on the function itself so
+    // a harness extracting fetchClipBlob alone still works.
+    fetchClipBlob._cache = fetchClipBlob._cache || {};
+    fetchClipBlob._order = fetchClipBlob._order || [];
+    var cacheKey = (voiceId || "") + "\n" + text;
+    if (fetchClipBlob._cache[cacheKey]) return fetchClipBlob._cache[cacheKey];
     // Tries each clip endpoint in order; 45s per endpoint. Returns a
     // Blob of voice audio, or null when no endpoint answers. The request
     // carries the speaking turn's voice id, so every reply renders in
@@ -2156,7 +2173,21 @@
         return null;
       });
     }
-    return runPass();
+    var p = runPass();
+    fetchClipBlob._cache[cacheKey] = p;
+    fetchClipBlob._order.push(cacheKey);
+    while (fetchClipBlob._order.length > 24) {
+      var oldKey = fetchClipBlob._order.shift();
+      if (oldKey !== cacheKey) delete fetchClipBlob._cache[oldKey];
+    }
+    function dropCacheKey(key){
+      delete fetchClipBlob._cache[key];
+      var at = fetchClipBlob._order.indexOf(key);
+      if (at >= 0) fetchClipBlob._order.splice(at, 1);
+    }
+    p.then(function(blob){ if (!blob) dropCacheKey(cacheKey); },
+      function(){ dropCacheKey(cacheKey); });
+    return p;
   }
   function playClipSource(src, isBlobUrl, text, speech, bubbleObj, myToken, opts){
     // opts is only used by the chunked path (playReplyChunks): revealFrom
@@ -2709,10 +2740,11 @@
     }
     return out.slice(-10);
   }
-  function finishSpeakNow(){ var cb = speakDone; speakDone = null; speakingNow = false; speakingAgent = null; speakingVoice = null; duoDiscSpeaking = null; if (cb) { try { cb(); } catch(e) {} } }
+  function finishSpeakNow(){ var cb = speakDone; speakDone = null; speakingNow = false; speakingAgent = null; speakingVoice = null; duoDiscSpeaking = null; activeSpeakKey = null; if (cb) { try { cb(); } catch(e) {} } }
   var turnChain = Promise.resolve();
   var speakDone = null;
   var speakingNow = false;
+  var activeSpeakKey = null; // (agent|voice|text) of the reply currently speaking — the echo guard in speakReplyNow suppresses a racing duplicate speak of the same reply (Dec 10, 2026)
   function sendCoachTurn(text, energy, opts){ opts = opts || {}; turnChain = turnChain.then(function(){ return runCoachTurn(text, energy, opts); }); return turnChain; }
   // One brain call: POST the transcript + history, run one tool round
   // if the brain asks, and resolve to {reply, speech} — or null after
@@ -2952,6 +2984,23 @@
     var resolved = resolveTurnVoice(agent, voice);
     agent = resolved.agent;
     var voiceId = resolved.voice;
+    // ECHO GUARD (Dec 10, 2026 — Freddy hears the reply ~20x; the
+    // 6:47 PM log shows each clip fetched twice per endpoint within
+    // ~1ms, then the 1500ms retry doubles it again): if this exact
+    // reply (agent + voice + text) is already speaking, this is a
+    // racing duplicate speak of the same turn — do not fetch or play
+    // it again; just resolve the chain's onDone so the next turn
+    // still advances. Only a CONCURRENT duplicate is suppressed: a
+    // sequential repeat (after the first finished, the key is cleared
+    // by finishSpeakNow) still speaks, so the brain repeating a line
+    // is heard, not swallowed.
+    var speakKey = agent + "|" + voiceId + "|" + text;
+    if (speakingNow && activeSpeakKey === speakKey) {
+      dbg("CLIP", "Duplicate speak suppressed (already playing): " + text.slice(0, 40));
+      if (onDone) { try { onDone(); } catch(e) {} }
+      return;
+    }
+    activeSpeakKey = speakKey;
     speakingAgent = agent; lastSpeakingAgent = agent;
     speakingVoice = voiceId; lastSpeakingVoice = voiceId; lastVoiceByAgent[agent] = voiceId;
     duoDiscSpeaking = agent === "unix" ? duoDiscUninix : duoDiscNemounon;
