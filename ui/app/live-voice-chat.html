@@ -116,8 +116,6 @@
   .banner.err{background:var(--danger-soft);border:1px solid var(--danger);color:var(--ink)}
   .banner strong{display:block;margin-bottom:2px}
   .banner p{margin:0}
-  .banner.sound{background:var(--warn-bg);border:1px solid var(--warn-line);color:var(--warn-ink)}
-  .banner.sound .soundbtn{display:block;width:100%;margin-top:10px;padding:12px 16px;min-height:48px;border:0;border-radius:10px;background:var(--accent);color:#fff;font-weight:700;font-size:16px}
 
   .controls-row{display:flex;gap:8px;margin-top:12px}
   .controls-row .ctl{flex:1;min-width:0;border:1px solid var(--line2);background:var(--panel);color:var(--ink);border-radius:12px;padding:9px 10px;font:inherit;font-weight:600;font-size:13.5px;display:flex;flex-direction:column;align-items:flex-start;gap:1px;cursor:pointer;text-align:left;min-height:44px;overflow-wrap:break-word}
@@ -318,11 +316,6 @@
   <div class="banner err" id="errBanner" role="alert">
     <strong id="errTitle">Something went wrong</strong>
     <p id="errText"></p>
-  </div>
-  <div class="banner warn sound" id="soundBanner" role="alert">
-    <strong>Tap to enable sound</strong>
-    <p>Your coach's voice is ready, but this browser needs one tap before it can play out loud. Tap the button and the reply will play.</p>
-    <button class="soundbtn" id="soundEnableBtn" type="button">Enable sound</button>
   </div>
 
   <section class="panel stage" aria-label="Voice controls">
@@ -1630,7 +1623,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   var logEl = $("log"), emptyState = $("emptyState");
   var setupBanner = $("setupBanner"), setupTitle = $("setupTitle"), setupText = $("setupText");
   var errBanner = $("errBanner"), errTitle = $("errTitle"), errText = $("errText");
-  var soundBanner = $("soundBanner");
   var copyDebugBtn = $("copyDebugBtn"), debugCopyStatus = $("debugCopyStatus");
   var mediaPrime = $("mediaPrime");
 
@@ -2301,11 +2293,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   // so iOS Safari rejects every <audio>.play() until one tap — the clip
   // bytes arrive fine and the turn still dies silent. audioUnlocked is
   // set only when a play has actually succeeded; pendingLockedClip holds
-  // the reply whose clip was rejected for the lock, replayed after the
-  // first tap instead of dropped.
+  // the reply whose clip was rejected for the lock, replayed automatically
+  // after the first interaction anywhere. No sound button, no banner:
+  // sound must fix itself (Freddy Dec 10) — every incidental tap counts.
   var audioUnlocked = false;
   var pendingLockedClip = null;   // { text, speech, agent, voice, bubbleObj, token }
-  var soundPromptShown = false;   // the "Tap to enable sound" banner is visible
 
   function ensureClipAudio(){
     if (clipAudio) return clipAudio;
@@ -2345,19 +2337,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (audioUnlocked) return;
     audioUnlocked = true;
     dbg("AUDIO-ROUTE", "Audio unlocked (" + reason + ") — clips can play");
-    hideSoundPrompt();
     retryPendingLockedClip();
-  }
-  function showSoundPrompt(){
-    if (soundPromptShown || audioUnlocked) return;
-    soundPromptShown = true;
-    soundBanner.classList.add("show");
-    dbg("AUDIO-ROUTE", "Sound prompt shown — audio locked, tap to enable sound");
-  }
-  function hideSoundPrompt(){
-    if (!soundPromptShown) return;
-    soundPromptShown = false;
-    soundBanner.classList.remove("show");
   }
   function unlockAudioFromTap(reason){
     try { declareAudioSession("play-and-record", reason); } catch(e) {}
@@ -2375,8 +2355,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     finishReveal();
     botSpeaking = false; setAvatarGlow(0); setMediaSession(false);
     finishSpeakNow();
-    showSoundPrompt();
-    dbg("CLIP", "Reply queued for audio unlock (" + item.text.length + " chars) — tap Enable sound to hear it");
+    dbg("CLIP", "Reply queued for audio unlock (" + item.text.length + " chars) — will replay on the first tap anywhere");
   }
   function retryPendingLockedClip(){
     var item = pendingLockedClip;
@@ -5513,13 +5492,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       startReminderChecker();
       setState("listening", "Listening — go ahead", "Speak naturally. Pause when you're done and it answers.");
       dbg("SESSION", "Live. Hybrid session: recognition + energy in the browser, brain via /api/coach-reply, voice via twelve-agent voice clips (no device-voice fallback — a failed clip stays silent).");
-      // AUDIO-LOCK (Dec 10, 2026): auto-listen starts with no gesture,
-      // so iOS blocks clip playback until one tap. If audio is still
-      // locked a couple of seconds after going live, say so plainly
-      // instead of letting the first reply die silently.
-      setTimeout(function(){
-        if (running && live && !audioUnlocked) showSoundPrompt();
-      }, 2000);
       dbg("SPEC-LOG", "SPEC warm-up: corrected out Dec 10, 2026 — no warm-up delay, pre-warm thinks from the first words; session elapsed is logged on every SPEC-LOG line");
       var hadPending = !!pendingText;
       resumeMemory().then(function(resumed){
@@ -5591,7 +5563,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     stopReminderChecker();
     silencedUntil = 0;
     pendingLockedClip = null; // a queued reply dies with the session — its token is dead anyway
-    hideSoundPrompt();
     unmuteBotAudio();
     stopCoachAudio();
     stopStateTicker();
@@ -5613,13 +5584,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (reflectiveSilence || afterStopPending) { reflectiveSilence = false; afterStopPending = false; afterStop = true; dbg("SILENCE", "User typed again — reflective silence over"); }
     sendCoachTurn(text, { volume: "normal", pace: "normal", mood: "neutral", typed: true }, afterStop ? { afterStop: true } : {});
   }
-
-  // "Tap to enable sound" button: the gesture iOS needs, and the queued
-  // reply plays the moment the primes resolve.
-  $("soundEnableBtn").addEventListener("click", function(){
-    dbg("UI", "Enable sound tapped");
-    unlockAudioFromTap("sound prompt button");
-  });
 
   // ---------- Tap handling: audio unlock is synchronous, before any await ----------
   orb.addEventListener("click", function(){
@@ -5648,12 +5612,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   function onFirstInteraction(ev){
     var t = ev && ev.target;
     var onControl = !!(t && t.closest && t.closest("button, input, textarea, select, a, label"));
-    // AUDIO-LOCK (Dec 10, 2026): any tap/keypress anywhere unlocks
-    // audio, even when the session is already live — auto-listen starts
-    // with no gesture, so the first tap is what lets clips play.
-    // Controls run their own unlock (orb, composer, sound button); this
-    // covers taps on empty space.
-    if (!audioUnlocked && !onControl) unlockAudioFromTap("first interaction");
+    // AUDIO-UNLOCK (Dec 10, 2026): no sound button, no banner — ANY
+    // interaction anywhere unlocks audio, even when the session is
+    // already live, and even on a control. Auto-listen starts with no
+    // gesture, so the first tap/keypress/focus for any reason is what
+    // lets clips play. The audioUnlocked guard makes this a no-op
+    // once unlocked; controls keep their own unlock calls as well.
+    if (!audioUnlocked) unlockAudioFromTap("first interaction");
     if (running || starting || !autoListenBlocked) return;
     if (onControl) return;
     dbg("AUTO-LISTEN", "first interaction — retrying auto-start");
@@ -5665,7 +5630,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     startSession("first interaction auto-listen", { auto: true });
   }
   document.addEventListener("pointerdown", onFirstInteraction, true);
+  document.addEventListener("touchstart", onFirstInteraction, true);
+  document.addEventListener("click", onFirstInteraction, true);
   document.addEventListener("keydown", onFirstInteraction, true);
+  document.addEventListener("focusin", onFirstInteraction, true);
 
   // Composer Stop (Dec 10, 2026): the mic orb is at the top of the page,
   // so mid-conversation Freddy had to scroll up to stop the coach. This
