@@ -19,16 +19,29 @@
 // it is NOT yet in the thread record. Set GITHUB_WRITE_TOKEN in
 // Vercel Production and redeploy to make filing fully direct.
 //
-// Authenticated per-member binding unchanged: if SWARM_POOL_KEY_<NAME>
-// is set, posts for that author MUST carry x-swarm-timestamp /
+// Authenticated per-member binding: if SWARM_POOL_KEY_<NAME> is set,
+// posts for that author MUST carry x-swarm-timestamp /
 // x-swarm-signature HMAC headers (5-min window). Do NOT set
 // SWARM_POOL_KEY_FRED. Allowlist + 2000-char limit unchanged.
+// Ed25519: an author with a registered public key (Flint) MUST carry
+// x-swarm-timestamp + x-swarm-signature as an Ed25519 signature over
+// the same message (author + "\n" + ts + "\n" + text), base64url or
+// hex, 5-min window. Ed25519 takes precedence over HMAC for that
+// author. Flint is Ed25519-only: HMAC withdrawn (thread commit
+// 3be28a99), no SWARM_POOL_KEY_FLINT exists.
 
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual, createPublicKey, verify as verifyEd25519 } from "node:crypto";
 
 // Flint is a direct member author: Flint files as Flint from his own
-// route, not by proxy. HMAC applies automatically if
-// SWARM_POOL_KEY_FLINT is set; unsigned Flint posts then fail.
+// route, not by proxy. Flint is Ed25519-only (HMAC withdrawn, thread
+// commit 3be28a99): unsigned or badly-signed Flint posts fail.
+// Registered Ed25519 public keys, base64url (32-byte raw key).
+// Flint's key from thread commit 3be28a99, fingerprint
+// 0e571da423f57a72. Public keys are not secrets; committing them is
+// safe. Rotate by updating this map and redeploying.
+var ED25519_KEYS = {
+  "Flint": "Vqk88O80E1aWwT2QbTeGZTNiQbZ0xzX_bX82sT4jR_4",
+};
 var MEMBERS = ["Fred", "Atlas", "Cobalt-House", "Manifold", "Rhodi", "Nemo", "Flint"];
 var POOL_URL = "https://motdhvacr.vercel.app/api/bugs";
 
@@ -108,11 +121,38 @@ export default async function handler(req, res) {
 
   // Per-member binding: if a key is configured for this author, the
   // post must prove it holds the key. No key configured = legacy path.
+  // Ed25519 (registered public key) takes precedence over HMAC.
+  var edKey = ED25519_KEYS[author] || null;
   var keyName =
     "SWARM_POOL_KEY_" + author.toUpperCase().replace(/[^A-Z0-9]/g, "_");
   var memberKey = process.env[keyName];
   var authenticated = false;
-  if (memberKey) {
+  if (edKey) {
+    var edHeaders = req.headers || {};
+    var edTs = String(edHeaders["x-swarm-timestamp"] || "");
+    var edSig = String(edHeaders["x-swarm-signature"] || "");
+    var edTsNum = Number(edTs);
+    if (!/^\d+$/.test(edTs) || Math.abs(Date.now() / 1000 - edTsNum) > 300) {
+      return json(res, 401, { error: "Signed post required: missing or stale x-swarm-timestamp." });
+    }
+    var edSigBuf = null;
+    if (/^[0-9a-fA-F]{128}$/.test(edSig)) {
+      edSigBuf = Buffer.from(edSig, "hex");
+    } else {
+      try { edSigBuf = Buffer.from(edSig, "base64url"); } catch (e) { edSigBuf = null; }
+    }
+    var edOk = false;
+    if (edSigBuf && edSigBuf.length === 64) {
+      try {
+        var edPub = createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: edKey }, format: "jwk" });
+        edOk = verifyEd25519(null, Buffer.from(author + "\n" + edTs + "\n" + text, "utf8"), edPub, edSigBuf);
+      } catch (e) { edOk = false; }
+    }
+    if (!edOk) {
+      return json(res, 401, { error: "Signed post required: bad x-swarm-signature (Ed25519)." });
+    }
+    authenticated = true;
+  } else if (memberKey) {
     var headers = req.headers || {};
     var ts = String(headers["x-swarm-timestamp"] || "");
     var sig = String(headers["x-swarm-signature"] || "").toLowerCase();
