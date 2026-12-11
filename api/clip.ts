@@ -124,7 +124,7 @@ async function pointerClipUrl() {
     "https://raw.githubusercontent.com/Squ1zM0/Mews2/main/ui/app/clip-tunnel.json",
     "https://api.github.com/repos/Squ1zM0/Mews2/contents/ui/app/clip-tunnel.json",
   ];
-  var results = await Promise.all(hosts.map(function (host) {
+  var fetches = hosts.map(function (host) {
     var ctrl = null;
     var timer = null;
     try {
@@ -151,7 +151,43 @@ async function pointerClipUrl() {
       if (timer) clearTimeout(timer);
       return null;
     });
-  }));
+  });
+  // Supabase pointer (Dec 11, 2026, Freddy: repoints are a row update
+  // in public.clip_pointer via POST /api/clip-pointer, not a GitHub
+  // commit). Read first, same freshest-by-updated_at rule; the three
+  // GitHub hosts stay as fallback during cutover. Any failure here
+  // contributes null and the GitHub copies still win.
+  var sbUrl = process.env.SUPABASE_URL;
+  var sbKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (sbUrl && sbKey) {
+    var sbCtrl = null;
+    var sbTimer = null;
+    try {
+      sbCtrl = new AbortController();
+      sbTimer = setTimeout(function () { sbCtrl.abort(); }, 5000);
+    } catch (e) {
+      sbCtrl = null;
+    }
+    fetches.unshift(fetch(
+      sbUrl.replace(/\/$/, "") + "/rest/v1/clip_pointer?id=eq.1&select=pointer",
+      {
+        headers: { apikey: sbKey, Authorization: "Bearer " + sbKey },
+        signal: sbCtrl ? sbCtrl.signal : undefined,
+      }
+    ).then(function (r) {
+      if (sbTimer) clearTimeout(sbTimer);
+      if (!r.ok) return null;
+      return r.json().then(function (rows) {
+        if (Array.isArray(rows) && rows.length && rows[0].pointer &&
+            typeof rows[0].pointer === "object") return rows[0].pointer;
+        return null;
+      }, function () { return null; });
+    }, function () {
+      if (sbTimer) clearTimeout(sbTimer);
+      return null;
+    }));
+  }
+  var results = await Promise.all(fetches);
   var best = null;
   var bestAt = -1;
   var i, d, t, p;

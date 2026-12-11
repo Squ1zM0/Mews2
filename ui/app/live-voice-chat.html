@@ -559,6 +559,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (ctrl) timer = setTimeout(function(){ ctrl.abort(); }, 5000);
     var cacheBuster = "?cb=" + Math.floor(now / 60000);
     var hosts = [
+      "/api/clip-pointer",
       CLIP_TUNNEL_POINTER + cacheBuster,
       "https://raw.githubusercontent.com/Squ1zM0/Mews2/main/ui/app/clip-tunnel.json" + cacheBuster,
       "https://api.github.com/repos/Squ1zM0/Mews2/contents/ui/app/clip-tunnel.json"
@@ -586,7 +587,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         return { clip: data.clip, twin: data.twin, endpoints: data.endpoints, stamp: stamp };
       }).catch(function(){ return null; });
     };
-    clipPointerInFlight = Promise.all([fetchPointerHost(hosts[0]), fetchPointerHost(hosts[1]), fetchPointerHost(hosts[2])]).then(function(results){
+    clipPointerInFlight = Promise.all(hosts.map(fetchPointerHost)).then(function(results){
       if (timer) clearTimeout(timer);
       clipPointerInFlight = null;
       var best = null;
@@ -607,7 +608,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           }
         }
       } else {
-        dbg("CLIP", "Tunnel pointer fetch failed (all three hosts) — using hardcoded endpoints");
+        dbg("CLIP", "Tunnel pointer fetch failed (all hosts) — using hardcoded endpoints");
       }
       return clipPointerUrl;
     }).catch(function(e){
