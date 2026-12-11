@@ -103,12 +103,6 @@
   .subline{text-align:center;color:var(--muted);font-size:13.5px;min-height:20px;max-width:40ch}
   .orbhint{margin-top:8px;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);font-weight:700;text-align:center}
 
-  .levelrow{display:flex;align-items:center;gap:10px;margin-top:16px}
-  .levelrow label{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);flex:none}
-  .leveltrack{flex:1;height:10px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);overflow:hidden}
-  .levelfill{height:100%;width:0%;background:linear-gradient(90deg,var(--accent-bright),#f5a623 78%,#e5484d 96%);transition:width .06s linear;border-radius:999px}
-  .levelval{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:12px;color:var(--muted);width:44px;text-align:right;flex:none}
-  .microw{margin-top:6px;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:11px;letter-spacing:.04em;color:var(--muted)}
 
   .banner{border-radius:12px;padding:13px 15px;font-size:14.5px;margin-top:14px;display:none}
   .banner.show{display:block}
@@ -177,7 +171,7 @@
      quieter styling: stopping is an interruption, not a send. */
   .stopbtn{border:1px solid var(--line2);background:var(--panel);color:var(--ink);border-radius:12px;padding:12px 16px;font-weight:700;min-height:50px}
   .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-  @media (prefers-reduced-motion: reduce){.orb,.orb-ring,.levelfill{transition:none !important}}
+  @media (prefers-reduced-motion: reduce){.orb,.orb-ring{transition:none !important}}
   .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-end;justify-content:center;z-index:50}
   .modal-overlay.open{display:flex}
   .modal{background:var(--panel);color:var(--ink);border-radius:18px 18px 0 0;width:100%;max-width:560px;max-height:88vh;display:flex;flex-direction:column;overflow:hidden}
@@ -344,12 +338,6 @@
       <div class="orbhint" id="orbHint">Tap the mic to start talking</div>
     </div>
 
-    <div class="levelrow">
-      <label for="levelFill">Mic level</label>
-      <div class="leveltrack"><div class="levelfill" id="levelFill"></div></div>
-      <span class="levelval" id="levelVal">— dB</span>
-    </div>
-    <div class="microw" id="micRow">Mic: <span id="micName">—</span></div>
 
   </section>
 
@@ -357,9 +345,6 @@
     <button class="ctl" id="voiceBtn" type="button" aria-haspopup="dialog">
       <span>Coaches</span><span class="vdesc" id="voiceSummary">Aria · flow decides</span>
     </button>
-    <div class="ctl" id="whisperCard" role="status">
-      <span>Whisper</span><span class="vdesc" id="whisperSummary">Automatic</span>
-    </div>
     <button class="ctl" id="bgAllowBtn" type="button" aria-pressed="false">
       <span>Allow app in background</span><span class="vdesc" id="bgAllowSummary">Off</span>
     </button>
@@ -430,7 +415,7 @@
 
   <details class="about">
     <summary>How it works</summary>
-    <p>Tap the <strong>big microphone button</strong> and just speak. Your browser hears you (speech recognition, on your device's service) and measures how you sound — whisper, normal, or loud, fast or slow — so the coach answers in the same energy. The reply is written by a free coach brain (Nemotron on NVIDIA's free tier) and spoken in the voice the conversation calls for — one of twelve coaches, five female and seven male, each with their own voice — free, played back as a voice clip. If the clip can't load, the reply stays silent and is shown as text instead, and the page says so — there is no device-voice fallback. You can interrupt it mid-sentence, like a person. No paid API, no key in the browser, nothing but the mic. Notes, reminders, timers and silence run through the page and Mews2, as before. The transcript is kept in this tab's session storage so a browser reload mid-conversation can restore it; Clear deletes it.</p>
+    <p>Tap the <strong>big microphone button</strong> and just speak. Your browser hears you (speech recognition, on your device's service) and turns your words into text — plain speech-to-text, nothing about your voice is measured or recorded. The reply is written by a free coach brain (Nemotron on NVIDIA's free tier) and spoken in the voice the conversation calls for — one of twelve coaches, five female and seven male, each with their own voice — free, played back as a voice clip. If the clip can't load, the reply stays silent and is shown as text instead, and the page says so — there is no device-voice fallback. You can interrupt it mid-sentence, like a person. No paid API, no key in the browser, nothing but the mic. Notes, reminders, timers and silence run through the page and Mews2, as before. The transcript is kept in this tab's session storage so a browser reload mid-conversation can restore it; Clear deletes it.</p>
   </details>
 </div>
 
@@ -454,8 +439,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   "use strict";
 
   // ---------- Config ----------
-  // Hybrid, user-side, free: the browser hears you (Web Speech
-  // recognition) and measures how you sound (AnalyserNode energy), the
+  // Plain speech-to-text, user-side, free (Dec 10, 2026 — Freddy:
+  // "strip it all, plain STT only"): the browser turns your words into
+  // text, nothing about your voice is measured, and the reply is written
+  // by the free coach brain (POST /api/coach-reply,
   // reply is written by the free coach brain (POST /api/coach-reply,
   // Nemotron on NVIDIA's free tier, key server-side only), and the reply
   // is spoken in the voice the brain named for the turn — one of the
@@ -471,8 +458,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   // coach brain is NOT live yet until NVIDIA_API_KEY is set on the
   // server — the page probes /api/coach-reply on start and says so
   // plainly instead of pretending.
-  // "Any browser" honest limit: mic capture (getUserMedia), fetch and
-  // HTML5 audio playback are standard everywhere, but in-browser
+  // "Any browser" honest limit: mic capture (the browser's speech
+  // recognition opens the mic itself), fetch and HTML5 audio playback
+  // are standard everywhere, but in-browser
   // speech-to-text (Web Speech API) is not universal — Firefox has
   // none, so there the mic can't drive a turn and typed input is the
   // route. A server-side speech-to-text lane would close that gap; it
@@ -1619,7 +1607,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   var orb = $("orb"), ring1 = $("ring1"), ring2 = $("ring2"), ring3 = $("ring3");
   var statusPill = $("statusPill"), statusText = $("statusText");
   var statusLine = $("statusLine"), subLine = $("subLine"), orbHint = $("orbHint");
-  var timerEl = $("timer"), levelFill = $("levelFill"), levelVal = $("levelVal"), micName = $("micName");
+  var timerEl = $("timer");
   var logEl = $("log"), emptyState = $("emptyState");
   var setupBanner = $("setupBanner"), setupTitle = $("setupTitle"), setupText = $("setupText");
   var errBanner = $("errBanner"), errTitle = $("errTitle"), errText = $("errText");
@@ -1638,40 +1626,27 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
   // ---------- State ----------
   var running = false;          // user wants a live session
-  var live = false;             // hybrid session live: mic + recognition running
+  var live = false;             // session live: recognition running
   var state = "idle";
-  var audioCtx = null;          // beeps + mic meter + clip analyser; the coach's voice is clips
+  var audioCtx = null;          // clip analyser + unlock; the coach's voice is clips
   var botSpeaking = false;      // the coach's voice is sounding right now
   var botMuted = false;         // silence mode mutes the coach's voice
-  var micAnalyser = null, micAnalyserData = null, micLevelRaf = 0;
   var agentDiscName = "Aria"; // the agent shown on the stage disc (preferred agent at rest, speaking agent while a reply sounds)
   var agentDiscEl = null;     // the stage disc element (the one that glows)
   var avatarGlow = 0;          // 0..1, smoothed, set on --glow of the active disc
-  var micStream = null;         // getUserMedia stream (ours now, not a WebRTC track)
-  var micInputs = [];           // last enumerateDevices audioinput list (labels appear only after permission)
-  var micChosenId = null;       // deviceId we attempted with exact (null = OS default)
-  var micSelectDone = false;    // one exact-device attempt per session (see refreshMicInputs)
-  var micDeviceChangeWired = false;
-  var ambientFloorDb = null;    // learned room level in dB (null = not learned yet)
-  var ambientRecent = [];       // last ~5s of meter dB while no clip plays
-  var ambientTickCount = 0;     // frames since the last floor update
-  var bgDroppedCount = 0;       // background turns discarded this session (debug log only)
   var recognition = null;       // SpeechRecognition (webkit prefix on Safari)
   var recognitionSupported = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
   var recognitionWanted = false; // restart recognition while the session runs
   var recoPausedForPlayback = false; // recognition held while a clip plays (Dec 10, 2026 self-echo fix)
   var lastSpeakEndAt = 0;        // when the coach's voice last stopped — the echo net's window
   var recognitionRestarts = 0, recognitionErrors = [];
-  var energySamples = [];       // dB samples for the current utterance (loud frames only, > -38 dB — feeds computeEnergy / whisper)
-  var turnShapeSamples = [];    // EVERY meter frame during the utterance, loud and quiet — the background guard reads the level CONTOUR (bursts and gaps) from this, not from the loud-only set
-  var utteranceStartAt = 0;
-  var lastEnergy = null, lastSpeechParams = null;
+  var lastSpeechParams = null;
   var coachTurnCount = 0; // completed coach turns (debug log only)
   var reflectiveSilence = false; // user said stop/shush: one short line, then true silence
   var brainConfigured = null;   // GET /api/coach-reply health probe result
   var sessionStartedAt = 0, timerInt = null, stateInt = null;
   var thinking = false, thinkingSince = 0;
-  var userSpeaking = false, userSpeechStartedAt = 0, lastLoudAt = 0, lastUserSpeechEndAt = 0;
+  var lastUserSpeechEndAt = 0; // when the last sent turn's final arrived — the first-audio clock
   var firstAudioPending = false, firstAudioAt = 0, lastFirstAudioMs = null;
   var pendingText = null;
   var sessionEpoch = 0;
@@ -1863,15 +1838,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     addBubble("sys", "You'll mostly hear " + info.name + " now — the other agents still step in when the moment calls for them.");
     dbg("VOICE", "Preferred agent changed to " + info.name + " — leads ambiguous turns, the turn's content still decides");
   }
-  // ---------- Automatic whisper (Dec 10, 2026 — Freddy: "the whisper
-  // should be automatic no need"). There is no Hyper Hear toggle any
-  // more: a whisper turn is detected per turn from its energy + shape
-  // (see isWhisperTurn below) and the reply comes back soft, with no
-  // switch to flip. Noise suppression stays ON: with the always-on
-  // background guard (BG-GUARD) as the defense against background
-  // audio, turning suppression off would only let MORE background
-  // reach the meter. The Whisper card in the UI is an indicator, not
-  // a control — it always reads "Automatic".
+  // ---------- Plain speech-to-text (Dec 10, 2026 — Freddy: "strip it
+  // all, plain STT only"). No voice analysis on the user side: no
+  // meter, no background guard, no whisper detection, no energy. The
+  // browser turns speech into text; the text is the turn.
   loadAgents();
   renderVoicePicker();
 
@@ -2162,53 +2132,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     saveSession();
     followChat(false);
   }
-  // TEXT STABILITY (Dec 10, 2026 — the mic hears car music and the
-  // recognizer transcribes it, so the background guard needs a second
-  // opinion from the WORDS, not just the level). Real speech is stable:
-  // the interim grows into the final, most interim words survive. Music
-  // ASR churns: each restart guesses different words for the same
-  // noise, so the interim and the final share few words. Pure functions
-  // of strings — no page state — so the gate can extract them alone.
-  function normStableWords(s){
-    return String(s || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "").split(" ").filter(function(w){ return !!w; });
-  }
-  var STABLE_ONE_WORDS = ["yes", "no", "okay", "ok", "hello", "hi", "stop", "sure", "yeah", "yep", "nope", "thanks", "please"];
-  function textStableVsInterim(finalText, interimText){
-    var fw = normStableWords(finalText);
-    if (!fw.length) return false;
-    // Repeated filler ("la la la", "yeah yeah yeah") is ASR garbage
-    // guessing at a repeated sound, never a real turn.
-    if (fw.length >= 3) {
-      var same = true;
-      for (var i = 1; i < fw.length; i++) if (fw[i] !== fw[0]) { same = false; break; }
-      if (same) return false;
-    }
-    if (fw.length === 1) return STABLE_ONE_WORDS.indexOf(fw[0]) >= 0;
-    var iw = normStableWords(interimText);
-    if (!iw.length) return true; // no interim to compare: two-plus real words, cold final
-    var common = 0;
-    for (var j = 0; j < iw.length; j++) if (fw.indexOf(iw[j]) >= 0) common++;
-    return common / iw.length >= 0.5;
-  }
-  // Interim continuation check (same idea, interim vs interim): the
-  // hold re-arms only when the new interim carries the conversation
-  // forward — old words mostly kept AND a new word added, or no
-  // previous interim at all. A churned interim (old words gone, or
-  // the same words re-delivered with nothing new) does not re-arm:
-  // music kept re-arming the hold forever, so a real turn never sent.
-  function interimContinues(next, prev){
-    var nw = normStableWords(next), pw = normStableWords(prev);
-    if (!pw.length) return true;
-    if (!nw.length) return false;
-    var kept = 0;
-    for (var j = 0; j < pw.length; j++) if (nw.indexOf(pw[j]) >= 0) kept++;
-    if (kept / pw.length < 0.5) return false;
-    if (nw.length <= pw.length) {
-      for (var k = 0; k < nw.length; k++) if (pw.indexOf(nw[k]) < 0) return true; // a word changed: refinement, re-arm
-      return false; // same words, nothing new: re-delivery, not new speech
-    }
-    return true; // grew with old words kept: continuation
-  }
   function userInterim(fragment){
     if (!fragment) return;
     if (!currentUserBubble) { currentUserBubble = addBubble("user", ""); committedUserText = ""; interimUserText = ""; }
@@ -2228,8 +2151,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     interimUserText = "";
     renderUserBubble();
   }
-  // No mid-sentence voice-change detector any more: the pipeline interrupts
-  // the coach on barge-in by itself, and the transcript reaches the coach,
+  // No mid-sentence voice-change detector any more: the Stop tap is the
+  // only interrupt, and the transcript reaches the coach,
   // which calls the server-side change_voice tool when the user asks for a
   // different voice — the new voice picks up the same thought.
   function botTranscript(fragment){
@@ -2321,7 +2244,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   // its text reveals word by word while the clip plays, paced by
   // playback position, so it feels like the words are generating live.
   // The full reply text is in the saved conversation record from the
-  // start; only the displayed text is progressive. Stopping (barge-in,
+  // start; only the displayed text is progressive. Stopping (Stop tap,
   // mute, mic off) stops the audio and the reveal and leaves the
   // partial text as displayed — the full reply stays in the record and
   // the debug log.
@@ -2616,7 +2539,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var first = m[1];
     var after = chunk.slice(first.length);
     // Absorb one trailing closer (quote/paren) into the first sentence.
-    // Char test, not a regex class holding quotes (see turnEndsFinished).
+    // Char test, not a regex class holding quotes.
     var closer = after.charAt(0);
     if (closer === '"' || closer === "'" || closer === "\u201d" || closer === ")") { first += closer; after = after.slice(1); }
     var rest = after.replace(/^\s+/, "");
@@ -3832,9 +3755,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var fullText = opts.fullText || text;
     var onClipEnd = opts.onClipEnd || null;
     var onClipFail = opts.onClipFail || null;
-    // Energy-matched playback for clips is volume only: the clip was
+    // Playback volume comes from the server's speech block: the clip was
     // rendered at the coach's natural pace, and playbackRate would distort
-    // the voice. A whisper reply plays quietly, a loud one at full.
+    // the voice, so volume is the only knob.
     // CarPlay / audio route (Dec 10, 2026): the stream path sets
     // disableRemotePlayback=true for the ManagedMediaSource attempt,
     // and that flag PERSISTS on the shared element. The whole-file
@@ -4037,665 +3960,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     botMuted = false;
   }
 
-  // ---------- Mic level meter (from our own getUserMedia stream) ----------
-  // The page owns the mic now; it reads the stream through an
-  // AnalyserNode so the level bar and the orb still move when you speak,
-  // and so the energy profile (whisper / normal / loud) has real dB
-  // samples behind it. If the stream is unavailable the meter just stays
-  // at — dB; listening still works.
-  function startMicLevelMeter(){
-    stopMicLevelMeter();
-    try {
-      if (!micStream) { dbg("MIC", "No mic stream for the level meter"); return; }
-      if (!audioCtx) ensureAudioContextSync("mic level meter");
-      if (!audioCtx) return;
-      var src = audioCtx.createMediaStreamSource(micStream);
-      micAnalyser = audioCtx.createAnalyser();
-      micAnalyser.fftSize = 512;
-      src.connect(micAnalyser);
-      micAnalyserData = new Uint8Array(micAnalyser.frequencyBinCount);
-      dbg("MIC", "Level meter attached to the getUserMedia mic stream");
-      var tick = function(){
-        if (!micAnalyser) return;
-        micAnalyser.getByteTimeDomainData(micAnalyserData);
-        var sum = 0;
-        for (var i = 0; i < micAnalyserData.length; i++) {
-          var v = (micAnalyserData[i] - 128) / 128;
-          sum += v * v;
-        }
-        var rms = Math.sqrt(sum / micAnalyserData.length);
-        var db = rms > 0 ? 20 * Math.log10(rms) : -90;
-        // Clip level for the barge-in guard: the clip analyser reads
-        // the same audio the speaker plays, so the guard can predict
-        // the speaker leak instead of guessing it from the mic alone.
-        // Null when no clip is sounding (or the analyser was never
-        // wired) — the guard falls back to the peak-hold baseline.
-        var clipDb = null;
-        if (clipAnalyser && botSpeaking) {
-          try {
-            clipAnalyser.getByteTimeDomainData(clipAnalyserData);
-            var csum = 0;
-            for (var i = 0; i < clipAnalyserData.length; i++) {
-              var cv = (clipAnalyserData[i] - 128) / 128;
-              csum += cv * cv;
-            }
-            var crms = Math.sqrt(csum / clipAnalyserData.length);
-            clipDb = crms > 0 ? 20 * Math.log10(crms) : -90;
-          } catch(e) { clipDb = null; }
-        }
-        updateLevel(db);
-        trackUserSpeech(db, clipDb);
-        updateAvatarGlow(db);
-        micLevelRaf = requestAnimationFrame(tick);
-      };
-      micLevelRaf = requestAnimationFrame(tick);
-    } catch(e) {
-      dbg("MIC", "Level meter failed: " + (e && e.message ? e.message : e));
-    }
-  }
-  function stopMicLevelMeter(){
-    if (micLevelRaf) { try { cancelAnimationFrame(micLevelRaf); } catch(e) {} micLevelRaf = 0; }
-    if (micAnalyser) { try { micAnalyser.disconnect(); } catch(e) {} micAnalyser = null; }
-    micAnalyserData = null;
-    updateLevel(null);
-    setAvatarGlow(0);
-  }
-  function updateLevel(db){
-    if (db == null || !isFinite(db)) {
-      levelFill.style.width = "0%"; levelVal.textContent = "— dB";
-      setOrbScale(1);
-      return;
-    }
-    var pct = Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
-    levelFill.style.width = pct.toFixed(1) + "%";
-    levelVal.textContent = Math.round(db) + " dB";
-    setOrbScale(1 + Math.max(0, Math.min(0.22, (db + 45) / 160)));
-  }
-  function setOrbScale(s){
-    orb.style.transform = "scale(" + s.toFixed(3) + ")";
-    ring1.style.transform = "scale(" + (1 + (s - 1) * 1.6).toFixed(3) + ")";
-    ring2.style.transform = "scale(" + (1 + (s - 1) * 1.2).toFixed(3) + ")";
-    ring3.style.transform = "scale(" + (1 + (s - 1) * 0.8).toFixed(3) + ")";
-  }
-  // Barge-in guard (Dec 10, 2026 — the coach's own voice was cutting
-  // itself off mid-sentence: the phone speaker leaks into the mic above
-  // -38 dB, so raw energy alone cannot tell Freddy's voice from the
-  // clip's. The mic constraint already asks for echoCancellation, and
-  // it is not enough on iOS Safari — Freddy's screenshot proved it.)
-  // REVISED Dec 10, 2026 — the first guard still cut the coach off.
-  // Its leak baseline chased DOWN fast (20%/frame) during pauses and
-  // the 0.24s silence pad, then rose only 5%/frame, so a sentence onset
-  // after a pause looked like a new loud voice and tripped the 200ms
-  // sustain (a loud passage needs ~370ms to close a 25 dB gap at 5%/frame
-  // but the trip fires at 200ms). The streaming build made it routine:
-  // every segment boundary nulled the baseline mid-reply, and the pad
-  // started segment 1's learn window at the room floor. The new guard
-  // predicts the leak from the clip's OWN level (the clip analyser reads
-  // the same audio the speaker plays), so the clip alone can never trip
-  // it — only a voice ADDING power on top of the leak can. A peak-hold
-  // baseline (rises, never falls) covers the path when the clip analyser
-  // is not wired, and the baseline/coupling now survive segment
-  // boundaries inside one reply instead of resetting mid-sentence.
-  var BARGE_LEARN_MS = 500;     // first 500ms of a reply: learn the leak, never interrupt
-  var BARGE_MARGIN_DB = 8;      // fallback (no clip analyser): mic must exceed the held peak by this much
-  var BARGE_PREDICT_MARGIN_DB = 6; // clip-aware: mic must exceed the predicted leak by this much
-  var BARGE_SUSTAIN_TICKS = 12; // ...for ~200ms of meter frames
-  var BARGE_FLOOR_DB = -45;     // ...and be at least this loud outright
-  var BARGE_SEG_GAP_MS = 1500;  // silence shorter than this, same speak key, is the same reply continuing
-  var leakBaselineDb = null;    // PEAK-HOLD of the mic level while a clip plays: rises 5%/frame, never falls
-  var leakCouplingDb = null;    // mic dB minus clip dB, learned per reply (clip-aware prediction)
-  var leakCouplingSamples = []; // diffs collected during the learn window
-  var bargeCandidateTicks = 0;  // consecutive frames over threshold
-  var clipStartedAt = 0;        // when the current reply began sounding
-  var clipSilenceStartedAt = 0; // when the clip last went quiet (segment gap or reply end)
-  var bargeReplyKey = null;     // activeSpeakKey of the reply the leak state belongs to
-  var prevBotSpeaking = false;  // transition detector for clip start
-  function trackUserSpeech(db, clipDb){
-    if (!running) return;
-    var now = Date.now();
-    // A fresh reply restarts leak learning — volume and room may differ.
-    // A segment boundary inside the SAME reply does not: the voice,
-    // volume and room are unchanged, so the baseline and coupling carry
-    // across it. A gap under 1.5s with the same speak key is a segment
-    // boundary; anything else is a new reply.
-    if (botSpeaking && !prevBotSpeaking) {
-      var sameReply = (typeof activeSpeakKey !== "undefined" && activeSpeakKey && activeSpeakKey === bargeReplyKey) &&
-        clipSilenceStartedAt && (now - clipSilenceStartedAt < BARGE_SEG_GAP_MS);
-      if (!sameReply) {
-        clipStartedAt = now;
-        leakBaselineDb = null;
-        leakCouplingDb = null;
-        leakCouplingSamples = [];
-        bargeCandidateTicks = 0;
-        if (typeof activeSpeakKey !== "undefined") bargeReplyKey = activeSpeakKey;
-      } else {
-        bargeCandidateTicks = 0;
-      }
-    }
-    if (!botSpeaking && prevBotSpeaking) clipSilenceStartedAt = now;
-    prevBotSpeaking = botSpeaking;
-    if (botSpeaking) {
-      // Learning window: absorb the leak level and the mic/clip
-      // coupling, never interrupt. Coupling samples count only while
-      // the clip is actually sounding — the 0.24s silence pad reads
-      // -90 and must not teach the coupling that the leak is the room
-      // floor.
-      if (now - clipStartedAt < BARGE_LEARN_MS) {
-        if (leakBaselineDb == null) leakBaselineDb = db;
-        else leakBaselineDb += 0.3 * (db - leakBaselineDb);
-        if (clipDb != null && clipDb > -60 && db > -70) {
-          leakCouplingSamples.push(db - clipDb);
-          if (leakCouplingSamples.length > 30) leakCouplingSamples.shift();
-        }
-        if (leakCouplingSamples.length >= 3) {
-          var sorted = leakCouplingSamples.slice().sort(function(a, b){ return a - b; });
-          leakCouplingDb = sorted[Math.floor(sorted.length / 2)];
-        }
-        return;
-      }
-      // Predicted leak: the clip's own level plus the learned coupling.
-      // Never below the held peak — during a pause inside the clip the
-      // prediction would fall to the room floor and the room itself
-      // would trip it.
-      var predictedLeak = null;
-      if (leakCouplingDb != null && clipDb != null) {
-        predictedLeak = clipDb + leakCouplingDb;
-        if (leakBaselineDb != null && predictedLeak < leakBaselineDb) predictedLeak = leakBaselineDb;
-      }
-      var threshold = null;
-      if (predictedLeak != null) threshold = predictedLeak + BARGE_PREDICT_MARGIN_DB;
-      else if (leakBaselineDb != null) threshold = leakBaselineDb + BARGE_MARGIN_DB;
-      if (leakBaselineDb == null) leakBaselineDb = db;
-      if (threshold != null && db > threshold && db > BARGE_FLOOR_DB) {
-        bargeCandidateTicks++;
-        if (bargeCandidateTicks >= BARGE_SUSTAIN_TICKS) {
-          // Real interruption: Freddy is speaking over the coach.
-          bargeCandidateTicks = 0;
-          leakBaselineDb = null;
-          leakCouplingDb = null;
-          leakCouplingSamples = [];
-          userSpeaking = true; userSpeechStartedAt = now;
-          utteranceStartAt = now; energySamples = [db];
-          turnShapeSamples = [db];
-          lastLoudAt = now;
-          stopCoachAudio();
-          if (currentBotBubble) currentBotBubble = null;
-          thinking = false;
-          dbg("AUDIO", "Barge-in — user spoke over the coach, clip/speech stopped");
-        }
-        return;
-      }
-      // Not Freddy: just the leak. Peak-hold: the baseline rises
-      // toward a new loud passage (5%/frame) but NEVER falls — a pause
-      // must not lower the bar, or the next sentence onset looks like
-      // a new voice. (That fast-down was the self-cut.)
-      bargeCandidateTicks = 0;
-      if (db > leakBaselineDb) leakBaselineDb += 0.05 * (db - leakBaselineDb);
-      return;
-    }
-    // No clip playing. While a reply is still in flight (speakingNow)
-    // the mic hears the coach's tail between segments — that is
-    // neither the room nor Freddy, so it feeds no learner and starts
-    // no turn. Only genuine quiet feeds the room-floor learner.
-    if (typeof speakingNow !== "undefined" && speakingNow) {
-      bargeCandidateTicks = 0;
-      return;
-    }
-    // No clip playing: the leak is gone, so raw energy is Freddy again.
-    leakBaselineDb = null;
-    leakCouplingDb = null;
-    leakCouplingSamples = [];
-    bargeCandidateTicks = 0;
-    // Feed the room-floor learner on every frame while no clip plays
-    // (typeof guard: the echo gate extracts this function on its own).
-    if (typeof noteAmbientSample === "function") noteAmbientSample(db);
-    if (db > -38) {
-      if (!userSpeaking) {
-        userSpeaking = true; userSpeechStartedAt = now;
-        utteranceStartAt = now; energySamples = [];
-        turnShapeSamples = [];
-      }
-      lastLoudAt = now;
-      energySamples.push(db);
-      if (energySamples.length > 600) energySamples.shift();
-    } else if (userSpeaking && now - lastLoudAt > 800) {
-      userSpeaking = false;
-      // Accumulate how long the user has been talking in this turn:
-      // the adaptive hold (see finalizeTurn) scales with it.
-      turnSpeechTotalMs += Math.max(0, lastLoudAt - userSpeechStartedAt);
-      if (now - userSpeechStartedAt > 300) lastUserSpeechEndAt = lastLoudAt;
-    }
-    // Contour sampling: EVERY meter frame while the user is speaking,
-    // loud or quiet — the gaps between syllables are the evidence the
-    // background guard reads. (energySamples keeps only loud frames
-    // for the energy/whisper profile; it cannot see a gap at all.)
-    if (userSpeaking) {
-      turnShapeSamples.push(db);
-      if (turnShapeSamples.length > 600) turnShapeSamples.shift();
-    }
-    // No thinking trigger here any more: the recognition final result
-    // owns the turn. The meter only watches volume and barge-in.
-  }
-
-  // ---------- Hybrid engine: browser hearing + energy, server brain,
-  // voice clips ----------
-  // Speech recognition runs in the browser (Web Speech API). On iOS Safari
-  // `continuous` never returns final results, so recognition runs one
-  // utterance at a time and restarts while the session runs. Interim
-  // results fill the live bubble; final results drive the turn.
-  var MOOD_WORDS = {
-    upbeat: ["happy", "glad", "great", "excited", "amazing", "awesome", "good news", "win", "won", "proud", "brilliant"],
-    low: ["sad", "down", "tired", "exhausted", "awful", "terrible", "lonely", "hopeless", "depressed", "drained"],
-    tense: ["angry", "mad", "frustrated", "furious", "annoyed", "hate", "livid"],
-    anxious: ["worried", "anxious", "scared", "nervous", "stressed", "afraid", "panic", "overwhelmed"]
-  };
-  function moodFromWords(text){
-    var low = (text || "").toLowerCase();
-    var found = null;
-    var order = ["tense", "anxious", "low", "upbeat"];
-    for (var i = 0; i < order.length; i++) {
-      var words = MOOD_WORDS[order[i]];
-      for (var j = 0; j < words.length; j++) {
-        if (low.indexOf(words[j]) >= 0) { found = order[i]; break; }
-      }
-      if (found) break;
-    }
-    return found || "neutral";
-  }
-  // Energy profile for one utterance, from the AnalyserNode dB samples
-  // collected while the user spoke. Thresholds (mean dB over the
-  // utterance, same scale as the level meter): whisper < -42 dB, loud >
-  // -18 dB, else normal. Pace from words per minute: slow < 100, fast >
-  // 170, else normal. Mood is a keyword heuristic, not a diagnosis.
-  function computeEnergy(text){
-    var n = energySamples.length;
-    var sum = 0, peak = -90;
-    for (var i = 0; i < n; i++) { sum += energySamples[i]; if (energySamples[i] > peak) peak = energySamples[i]; }
-    var mean = n ? sum / n : -90;
-    var durSec = Math.max(0.5, (Date.now() - (utteranceStartAt || Date.now())) / 1000);
-    var words = (text || "").trim() ? (text || "").trim().split(/\s+/).length : 0;
-    var wpm = Math.round(words / durSec * 60);
-    var volume = mean < -42 ? "whisper" : mean > -18 ? "loud" : "normal";
-    var pace = wpm < 100 ? "slow" : wpm > 170 ? "fast" : "normal";
-    var mood = moodFromWords(text);
-    if (volume === "whisper" && pace === "slow") mood = "quiet";
-    if (volume === "loud" && (pace === "fast" || mood === "tense")) mood = "heated";
-    return {
-      volume: volume,
-      meanDb: Math.round(mean * 10) / 10,
-      peakDb: Math.round(peak * 10) / 10,
-      pace: pace,
-      wpm: wpm,
-      mood: mood
-      // NOTE: no Hyper Hear field — whisper is detected per turn after
-      // the background gate (see isWhisperTurn in armTurnHold) and
-      // attached as energy.whisper before the turn is sent.
-    };
-  }
-  // ---------- Ambient floor + background-audio rejection (Dec 10, 2026)
-  // Freddy: background audio must be thrown away, never sent to the
-  // brain. The meter learns the room while nobody is speaking and
-  // while no clip plays: it keeps the last ~5s of levels and, twice a
-  // second, moves the floor toward the quietest tenth of that window.
-  // A music drone or car noise BECOMES the floor, so the user voice
-  // has to clear it; a quiet room stays a quiet floor. The floor is a
-  // percentile, not an average, so Freddy own speech cannot drag it
-  // up to his voice level — the gaps between his words are the room.
-  // A held turn reaches the brain only if it is speech-like, judged on
-  // TWO kinds of evidence: the level CONTOUR (turnShapeSamples records
-  // every meter frame, loud and quiet — real speech has inter-syllable
-  // gaps 8+ dB below its peak at irregular intervals, music is steady
-  // or beat-regular) and the WORDS (textStableVsInterim: real speech
-  // grows from its interim into its final, music ASR churns different
-  // words for the same noise). The old gate read only loud frames
-  // (> -38 dB), so a turn's shape was one sample (range 0) and the
-  // peak-above-floor rule did all the work — any loud music passage
-  // cleared it, while a quiet "Hello" (peak just over -38, flat
-  // loud-only shape) was dropped. Whispers are quiet but close and
-  // syllabic, so the contour rule lets them through.
-  // A flat, continuous sound at the floor level is background and is
-  // dropped at the hold — no bubble, no turn, no brain call — and the
-  // drop is logged with its reason and levels. This is the always-on
-  // floor. Whisper-back reply styling is NOT a Hyper Hear on-state
-  // any more — it is automatic per turn (see isWhisperTurn): a
-  // confirmed whisper turn is answered softly whether or not any
-  // toggle ever existed.
-  var BG_CLEAR_DB = 10;       // rule 1: peak must clear the floor by this much
-  var BG_RANGE_DB = 12;       // rule 2: speech-like modulation, peak minus 10th percentile
-  var BG_RANGE_CLEAR_DB = 3;  // rule 2: peak must still clear the floor by this much
-  var BG_FLOOR_UP = 0.15;     // floor step toward a louder room (per ~0.5s window)
-  var BG_FLOOR_DOWN = 0.4;    // floor step toward a quieter room (per ~0.5s window)
-  var BG_DIP_DB = 8;          // a gap is a sample this far below the turn's peak
-  var BG_DIP_FRAC = 0.08;     // rule 2: at least this fraction of the turn must be gaps
-  var BG_DIP_RUNS = 2;        // rule 2: at least this many gap runs (>= BG_DIP_MIN_FRAMES each)
-  var BG_DIP_MIN_FRAMES = 3;  // a gap run must last this many meter frames (~50ms at 60fps)
-  var BG_DIP_CV = 0.35;       // rule 2: gap-interval irregularity (speech, not a beat grid)
-  var BG_SHORT_MS = 2500;     // rule 3: a "short" turn for the loud+stable allowance
-  function ambientP10(samples){
-    var n = samples ? samples.length : 0;
-    if (!n) return -90;
-    var sorted = samples.slice().sort(function(a, b){ return a - b; });
-    return sorted[Math.max(0, Math.floor(n * 0.1))];
-  }
-  function ambientFloorStep(floorDb, p10){
-    if (typeof p10 !== "number" || !isFinite(p10)) return floorDb;
-    if (floorDb == null) return p10;
-    var a = p10 < floorDb ? BG_FLOOR_DOWN : BG_FLOOR_UP;
-    return floorDb + a * (p10 - floorDb);
-  }
-  function noteAmbientSample(db){
-    if (typeof db !== "number" || !isFinite(db)) return;
-    ambientRecent.push(db);
-    if (ambientRecent.length > 300) ambientRecent.shift();
-    if (++ambientTickCount >= 30) {
-      ambientTickCount = 0;
-      var before = ambientFloorDb;
-      ambientFloorDb = ambientFloorStep(ambientFloorDb, ambientP10(ambientRecent));
-      if (before != null && Math.abs(ambientFloorDb - before) >= 10) dbg("MIC", "Room floor moved: " + Math.round(before) + " dB -> " + Math.round(ambientFloorDb) + " dB");
-      updateMicLabel();
-    }
-  }
-  function turnSpeechShape(samples){
-    var n = samples ? samples.length : 0;
-    if (!n) return { n: 0, mean: -90, peak: -90, p10: -90, range: 0, flatFrac: 0, dipFrac: 0, dipRuns: 0, dipIrregular: false };
-    var sum = 0, peak = -90;
-    for (var i = 0; i < n; i++) { sum += samples[i]; if (samples[i] > peak) peak = samples[i]; }
-    var mean = sum / n;
-    var p10 = ambientP10(samples);
-    var flat = 0, dips = 0;
-    var dipThresh = peak - BG_DIP_DB; // a real inter-syllable gap drops 8+ dB below the turn's peak
-    for (var j = 0; j < n; j++) {
-      if (Math.abs(samples[j] - mean) <= 3) flat++;
-      if (samples[j] <= dipThresh) dips++;
-    }
-    // Dip runs: maximal runs of dip samples lasting >= BG_DIP_MIN_FRAMES.
-    // Single-frame flicker is meter noise, not a gap. The trailing
-    // quiet after the last word counts as one run; a one-word burst has
-    // exactly that run, real speech has two or more.
-    var runStarts = [];
-    var k = 0;
-    while (k < n) {
-      if (samples[k] <= dipThresh) {
-        var start = k;
-        while (k < n && samples[k] <= dipThresh) k++;
-        if (k - start >= BG_DIP_MIN_FRAMES) runStarts.push(start);
-      } else k++;
-    }
-    // Dip irregularity: speech gaps land at irregular intervals
-    // (syllables are not a metronome); a beat grid spaces them evenly.
-    // Needs >= 3 runs (2 intervals) to judge; fewer runs fall back to
-    // text stability in the gate.
-    var dipIrregular = false;
-    if (runStarts.length >= 3) {
-      var gaps = [];
-      for (var g = 1; g < runStarts.length; g++) gaps.push(runStarts[g] - runStarts[g - 1]);
-      var gsum = 0;
-      for (var h = 0; h < gaps.length; h++) gsum += gaps[h];
-      var gmean = gsum / gaps.length;
-      var gvar = 0;
-      for (var m = 0; m < gaps.length; m++) gvar += (gaps[m] - gmean) * (gaps[m] - gmean);
-      var gstd = Math.sqrt(gvar / gaps.length);
-      dipIrregular = gmean > 0 && (gstd / gmean) >= BG_DIP_CV;
-    }
-    return { n: n, mean: Math.round(mean * 10) / 10, peak: Math.round(peak * 10) / 10, p10: Math.round(p10 * 10) / 10, range: Math.round((peak - p10) * 10) / 10, flatFrac: Math.round(flat / n * 100) / 100, dipFrac: Math.round(dips / n * 100) / 100, dipRuns: runStarts.length, dipIrregular: dipIrregular };
-  }
-  // The background gate. Runs at hold-fire, the one choke point before
-  // a turn reaches the brain. Returns {accept, reason}. Rules, in order:
-  //  1. No energy evidence at all (empty samples — a whisper too quiet
-  //     for the meter, or a turn with no meter running) -> accept; we
-  //     cannot judge what we cannot hear, and losing a real turn is
-  //     worse than answering a stray one. Logged as no-evidence.
-  //  2. Syllabic speech: the turn's level contour has real inter-
-  //     syllable gaps (dipFrac >= BG_DIP_FRAC, at least BG_DIP_RUNS gap
-  //     runs) and the gaps are irregular like speech, or the words
-  //     were stable (textStable) — and the peak clears the floor by
-  //     BG_RANGE_CLEAR_DB. This is the rule that lets a quiet "Hello"
-  //     or a whisper through: quiet but close and syllabic, with
-  //     stable words. Sustained music has no gaps; beat music has
-  //     regular gaps and churned words, so it fails both halves.
-  //  3. Short loud turn: the peak clears the floor by BG_CLEAR_DB,
-  //     the turn is short (under BG_SHORT_MS of speech — one crisp
-  //     burst, no measurable contour), and the words were stable.
-  //     A bare "yes" or "More patience" lands here when it has no
-  //     internal gaps.
-  //  Otherwise the turn never modulated like speech and its words
-  //  never settled: background (music, TV, a distant voice), discard.
-  //  The floor is only used once learned; until then rules 2/3 use -60
-  //  dB (a quiet room). KNOWN HOLE, stated plainly: a clearly-sung
-  //  lyric that the recognizer transcribes stably can still pass rule
-  //  2 — the floor adapting to the music and the 3 dB bar keep it
-  //  rare, and one Stop tap ends it. The gate is a filter, not a wall.
-  function backgroundGate(energy, shape, floorDb, textStable, talkMs){
-    var floor = (typeof floorDb === "number" && isFinite(floorDb)) ? floorDb : -60;
-    // Peak from the contour samples, not from energy: energy only sees
-    // loud frames (> -38 dB), so a whisper's energy peak is -90 and the
-    // gate would reject the very turns rule 2 exists for. shape.peak is
-    // the loudest frame actually heard, loud or quiet.
-    var peak = (shape && typeof shape.peak === "number" && shape.peak > -90) ? shape.peak : (energy && typeof energy.peakDb === "number" ? energy.peakDb : -90);
-    var dipFrac = shape && typeof shape.dipFrac === "number" ? shape.dipFrac : 0;
-    var dipRuns = shape && typeof shape.dipRuns === "number" ? shape.dipRuns : 0;
-    var dipIrregular = !!(shape && shape.dipIrregular);
-    var n = shape && typeof shape.n === "number" ? shape.n : 0;
-    var above = Math.round((peak - floor) * 10) / 10;
-    if (n === 0) return { accept: true, reason: "no energy evidence (meter silent) — passing through, logged" };
-    var syllabic = dipFrac >= BG_DIP_FRAC && dipRuns >= BG_DIP_RUNS && (dipIrregular || !!textStable);
-    if (syllabic && peak - floor >= BG_RANGE_CLEAR_DB) return { accept: true, reason: "syllabic speech (dips " + Math.round(dipFrac * 100) + "% of the turn, " + dipRuns + " gaps" + (dipIrregular ? ", irregular" : ", stable words") + "), peak " + above + " dB above floor" };
-    if (peak - floor >= BG_CLEAR_DB && !!textStable && (typeof talkMs !== "number" || talkMs < BG_SHORT_MS)) return { accept: true, reason: "short loud turn, stable words, peak " + above + " dB above floor" };
-    return { accept: false, reason: "background: no syllabic structure (dips " + Math.round(dipFrac * 100) + "%, " + dipRuns + " gaps" + (dipIrregular ? ", irregular" : "") + ", words " + (textStable ? "stable" : "unstable") + "), peak only " + above + " dB above the room floor (" + Math.round(floor) + " dB)" };
-  }
-  // AUTOMATIC WHISPER DETECTION (Dec 10, 2026 — Freddy: "the whisper
-  // should be automatic no need"). Thresholds settled here, in one
-  // place, so the page and the brain agree on what a whisper is:
-  //   WHISPER_MEAN_DB = -42 dB — the mean level must sit in the
-  //     whisper band, the same band the energy profile uses.
-  //   WHISPER_RANGE_DB = BG_RANGE_DB = 12 dB — the utterance must be
-  //     modulated like close syllabic speech (peak minus 10th
-  //     percentile). A flat low sound is background, not a whisper,
-  //     and the BG-GUARD already discards it; a turn with no meter
-  //     evidence at all (n = 0) is NOT a confirmed whisper — we cannot
-  //     tell a whisper from silence we never heard, so it is answered
-  //     at normal volume rather than guessed soft.
-  // Runs at hold-fire, after the background gate passes, so a whisper
-  // over background passes (modulation lets it through) while
-  // background alone is still discarded before the brain. The flag is
-  // per-turn and travels in the energy payload to the brain; the
-  // brain's speech block and the page fallback both key whisper-back
-  // styling off it. No state carries between turns, so a normal turn
-  // after a whisper always comes back at normal volume — a whisper
-  // can never stick.
-  function isWhisperTurn(energy, shape){
-    if (!energy || energy.volume !== "whisper") return false;
-    if (!shape || typeof shape.n !== "number" || shape.n === 0) return false;
-    return shape.range >= BG_RANGE_DB;
-  }
-  // Client-side mirror of api/coach-reply.ts speechForEnergy — used only
-  // when the endpoint omits the speech block. Same numbers, same clamps.
-  // The extra-soft whisper styling applies when the turn is a confirmed
-  // whisper (energy.whisper === true, set by isWhisperTurn) — never
-  // behind a toggle.
-  function speechParamsFor(e){
-    e = e || {};
-    var base = {
-      whisper: { rate: 0.85, pitch: 0.7, volume: 0.45 },
-      normal: { rate: 1.0, pitch: 1.0, volume: 1.0 },
-      loud: { rate: 1.1, pitch: 1.15, volume: 1.0 }
-    };
-    var s = base[e.volume] || base.normal;
-    var rate = s.rate, pitch = s.pitch, volume = s.volume;
-    if (e.pace === "slow") rate *= 0.9; else if (e.pace === "fast") rate *= 1.12;
-    if (e.mood === "low" || e.mood === "quiet") { rate *= 0.9; pitch *= 0.85; }
-    else if (e.mood === "upbeat") { rate *= 1.08; pitch *= 1.1; }
-    else if (e.mood === "tense" || e.mood === "heated") { rate *= 0.95; pitch *= 0.9; }
-    else if (e.mood === "anxious") { rate *= 0.95; pitch *= 0.95; }
-    if (e.volume === "whisper" && e.whisper === true) { volume = 0.4; pitch = Math.min(pitch, 0.65); }
-    rate = Math.max(0.6, Math.min(1.4, rate));
-    pitch = Math.max(0.6, Math.min(1.4, pitch));
-    volume = Math.max(0.3, Math.min(1.0, volume));
-    return { rate: Math.round(rate * 100) / 100, pitch: Math.round(pitch * 100) / 100, volume: Math.round(volume * 100) / 100 };
-  }
-  function getMicConstraints(deviceId){
-    var c = {
-      echoCancellation: true,
-      autoGainControl: true,
-      noiseSuppression: true, // always on — no Hyper Hear toggle any more; the BG-GUARD is the background defense
-      channelCount: 1
-    };
-    if (deviceId) c.deviceId = { exact: deviceId };
-    return { audio: c };
-  }
-  function startMic(deviceId){
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      return Promise.reject(new Error("This browser does not expose a microphone."));
-    }
-    return navigator.mediaDevices.getUserMedia(getMicConstraints(deviceId)).then(function(stream){
-      micStream = stream;
-      startMicLevelMeter();
-      wireMicDeviceChange();
-      refreshMicInputs();
-      dbg("MIC", "Mic opened (noiseSuppression on" + (deviceId ? ", deviceId exact requested" : "") + ")");
-      return stream;
-    });
-  }
-  function stopMic(){
-    if (micStream) {
-      try { micStream.getTracks().forEach(function(t){ t.stop(); }); } catch(e) {}
-      micStream = null;
-    }
-  }
-  function reacquireMic(deviceId){
-    stopMicLevelMeter();
-    stopMic();
-    return startMic(deviceId);
-  }
-  // ---------- Mic source discipline (Dec 10, 2026 — Freddy: the mic
-  // input must stay assigned to the proper microphone — the best
-  // quality, the loudest voice — and background audio must be thrown
-  // away.) PLATFORM LIMIT, stated plainly and enforced by the code
-  // below, not by a fake control: on iOS Safari the OS audio session
-  // owns the input route. When a Bluetooth HFP device (his car) is
-  // connected, the mic IS that device and the page cannot force the
-  // built-in phone mic — enumerateDevices usually lists a single
-  // input (the OS route), and a deviceId exact constraint is not a
-  // route guarantee on iOS (WebKit bug 228753; the call resolves and
-  // the track still lands on the Bluetooth device). What the page CAN
-  // do: enumerate after permission, attempt the best exposed input,
-  // fall back to the OS default on failure, and always report the live
-  // track label — the ground truth of which mic is actually live. The
-  // check is getSettings().deviceId against the requested id; a
-  // mismatch is logged, never hidden. The user-side option when the
-  // car mic is wrong: disconnect the car Bluetooth (or pick the phone
-  // in the car audio menu); the page re-reads the route on
-  // devicechange.
-  // pickBestMicInput: pure ranking over an enumerateDevices list. A
-  // named input beats "default"/unlabeled; among named inputs the
-  // first listed wins — the OS order is the only quality signal the
-  // browser exposes. Returns the device object or null.
-  function pickBestMicInput(devices){
-    if (!devices || !devices.length) return null;
-    var first = null;
-    for (var i = 0; i < devices.length; i++) {
-      var d = devices[i];
-      if (!d || d.kind !== "audioinput") continue;
-      if (!d.deviceId) continue;
-      if (!first) first = d;
-      if (d.label && d.label !== "default") return d;
-    }
-    return first;
-  }
-  function activeMicLabel(){
-    try {
-      if (micStream) { var t = micStream.getAudioTracks()[0]; if (t) return t.label || "(unlabeled)"; }
-    } catch(e) {}
-    return "(mic off)";
-  }
-  function activeMicDeviceId(){
-    try {
-      if (micStream) { var t = micStream.getAudioTracks()[0]; if (t && t.getSettings) { var s = t.getSettings(); if (s) return s.deviceId || ""; } }
-    } catch(e) {}
-    return "";
-  }
-  var lastMicRowText = "";
-  function updateMicLabel(){
-    if (!micName) return;
-    var label = activeMicLabel();
-    var text = label + (ambientFloorDb != null ? " · Room " + Math.round(ambientFloorDb) + " dB" : "");
-    if (text !== lastMicRowText) { lastMicRowText = text; micName.textContent = text; }
-  }
-  // One exact-device attempt: stop the old stream first (on iOS a
-  // second getUserMedia for the same type mutes the first track), then
-  // open with the id. On failure the OS default is restored, so the
-  // session never dies for a mic preference. Returns true when the
-  // requested id is the one actually live.
-  function acquireMicWithDevice(deviceId){
-    stopMicLevelMeter();
-    stopMic();
-    return startMic(deviceId).then(function(){
-      var honored = activeMicDeviceId() === deviceId;
-      if (!honored) {
-        dbg("MIC", "Exact open resolved but the OS kept its route (" + activeMicLabel() + ") — restoring the default mic");
-        stopMicLevelMeter();
-        stopMic();
-        return startMic().then(function(){ return false; });
-      }
-      return true;
-    }).catch(function(e){
-      dbg("MIC", "Exact-device open failed (" + (e && e.name ? e.name : e) + ") — falling back to the OS default mic");
-      return startMic().then(function(){ return false; }).catch(function(e2){
-        dbg("MIC", "Fallback mic open also failed: " + (e2 && e.message ? e2.message : e2));
-        return false;
-      });
-    });
-  }
-  function refreshMicInputs(){
-    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
-      dbg("MIC", "enumerateDevices unavailable in this browser — mic is whatever the OS routes");
-      updateMicLabel();
-      return Promise.resolve(null);
-    }
-    return navigator.mediaDevices.enumerateDevices().then(function(devices){
-      micInputs = [];
-      for (var i = 0; i < devices.length; i++) if (devices[i] && devices[i].kind === "audioinput") micInputs.push(devices[i]);
-      var names = [];
-      for (var j = 0; j < micInputs.length; j++) names.push(micInputs[j].label || "(unlabeled)");
-      dbg("MIC", "Inputs enumerated (" + micInputs.length + "): " + (names.length ? names.join(" | ") : "(none)"));
-      var best = pickBestMicInput(micInputs);
-      var currentId = activeMicDeviceId();
-      // A real choice exists only when the OS exposes 2+ inputs. With
-      // one input (the usual iOS case) the OS route is the only option
-      // — report it and move on, no churn. With 2+, attempt the best
-      // once per session; the guard below keeps it to one attempt.
-      if (best && !micSelectDone && micInputs.length >= 2 && best.deviceId && best.deviceId !== currentId && best.deviceId !== "default") {
-        micSelectDone = true;
-        micChosenId = best.deviceId;
-        dbg("MIC", "Attempting best exposed input with deviceId exact: " + (best.label || best.deviceId));
-        return acquireMicWithDevice(best.deviceId).then(function(ok){
-          if (ok) dbg("MIC", "Active mic now: " + activeMicLabel() + " (requested id honored)");
-          updateMicLabel();
-          return ok;
-        });
-      }
-      if (best) micChosenId = best.deviceId;
-      dbg("MIC", "Active mic: " + activeMicLabel() + (micChosenId ? " (chosen input id " + (activeMicDeviceId() === micChosenId ? "honored" : "not honored — OS route") + ")" : ""));
-      updateMicLabel();
-      return null;
-    }).catch(function(e){
-      dbg("MIC", "enumerateDevices failed: " + (e && e.message ? e.message : e) + " — mic stays on the OS route");
-      updateMicLabel();
-      return null;
-    });
-  }
-  function wireMicDeviceChange(){
-    if (micDeviceChangeWired) return;
-    if (!navigator.mediaDevices || !navigator.mediaDevices.addEventListener) return;
-    micDeviceChangeWired = true;
-    navigator.mediaDevices.addEventListener("devicechange", function(){
-      dbg("MIC", "devicechange — audio route may have moved, re-reading inputs");
-      refreshMicInputs();
-      try {
-        if (micStream) { var t = micStream.getAudioTracks()[0]; if (t && t.readyState === "ended") { dbg("MIC", "Mic track ended after devicechange — re-acquiring"); reacquireMic(); } }
-      } catch(e) {}
-    });
-  }
+  // ---------- Plain speech-to-text: the browser's recognition is the
+  // only listener (Dec 10, 2026 — Freddy: "strip it all, plain STT
+  // only"). No mic stream, no level meter, no background guard, no
+  // whisper detection, no energy profile, no barge-in meter. The
+  // recognition API opens the mic itself; finals drive the turn.
   function newRecognition(){
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) return null;
@@ -4720,20 +3989,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         } else {
           if (isSilenced()) { silencedUntil = 0; unmuteBotAudio(); dbg("SILENCE", "User spoke — silence mode off"); }
           if (reflectiveSilence) { reflectiveSilence = false; dbg("SILENCE", "User spoke again — reflective silence over"); }
-          var prevInterim = interimUserText;
           userInterim(interim);
-          // The user is still speaking mid-thought: a held turn waits
-          // for the real finish, so re-arm the adaptive hold instead
-          // of letting it fire on the pause. But only when the interim
-          // carries the conversation forward — music makes the
-          // recognizer churn the same audio into different words, and
-          // re-arming on churn lets background audio hold a real turn
-          // hostage forever (Dec 10 log: music kept the reply from
-          // ever sending). A churned interim does not re-arm.
-          if (pendingTurnTimer) {
-            if (interimContinues(interim, prevInterim)) armTurnHold();
-            else dbg("BG-GUARD", "Interim churn (background?) — hold not re-armed: \"" + interim.slice(0, 40) + "\"");
-          }
+          // The user is still speaking: new words reset the fixed
+          // silence timer, so a held turn waits for the real finish.
+          if (pendingTurnTimer) armTurnHold();
         }
       }
       if (finalText) finalizeTurn(finalText);
@@ -4801,14 +4060,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   // voice through the speaker and transcribed it as if he had said it,
   // and the coach answered itself: "Let's sit with that for a second."
   // came back as user turns "Let's sit with" / "With that"). The mic
-  // must never listen while a clip is playing. Barge-in does NOT need
-  // recognition — the energy meter (trackUserSpeech) stops the clip the
-  // moment the user actually speaks over it — so pausing recognition
-  // during playback costs nothing and closes the loop at the source.
+  // must never listen while a clip is playing. Voice barge-in is gone
+  // with the meter (Dec 10, 2026 — plain STT only): the Stop tap is
+  // the only interrupt now. Pausing recognition during playback costs
+  // nothing and closes the loop at the source.
   // Paused only while audio is sounding: pause is called from the clip
   // onplay handler, resume from finishSpeakNow, so a multi-chunk reply
-  // stays paused across its chunks and a barge-in resumes listening
-  // at once (the user is already talking).
+  // stays paused across its chunks.
   function pauseRecognitionForPlayback(){
     if (!recoPausedForPlayback) { recoPausedForPlayback = true; dbg("RECOG", "Recognition paused — clip playing"); }
     stopRecognition();
@@ -4901,160 +4159,39 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     speakReflectiveLine(pickShushLine(), { rate: 0.85, pitch: 0.8, volume: 0.5 }, lastSpeakingAgent || preferredAgent);
     dbg("SILENCE", "Stop requested (" + reason + ") — reflective line spoken in the last speaking voice (" + (lastSpeakingVoice ? voiceName(lastSpeakingVoice) : "no voice has spoken yet") + "), now truly silent until the user speaks");
   }
-  // Dynamic re-entry after a stop — and the general turn-taking rule.
-  // The coach never answers on a fixed clock. When a final transcript
-  // arrives, the turn is HELD for an adaptive silence window while the
-  // page keeps listening: if the user resumes (interim results, or
-  // another final), the new words merge into the same turn and the
-  // window re-arms. The window scales with how much the user has been
-  // talking in this turn — 1500ms base, +250ms per second of speech,
-  // capped at 8s, minus the quiet already observed (see holdWaitMs) —
-  // so a five- or ten-second pause mid-thought after a long stretch of
-  // talking is tolerated, while a short turn still answers without a
-  // long dead wait. The coach re-enters only when
-  // the user has actually finished, judged from the speech pattern,
-  // not from a timer.
-  // (Dec 9, 2026: Freddy — after a stop the agent listens and
-  // dynamically understands when to come back in; the wait scales
-  // with the amount the user is actually talking. Dec 9, 2026 6:44 PM,
-  // Freddy again: the coach kept interrupting him mid-reveal — the
-  // 6:45 PM debug log measured adaptive holds of only 1925–2508ms,
-  // so a pause between sentences or paragraphs fired the reply while
-  // he was still going. The old 1.5s base + 250ms/s, 10s cap was the
-  // interruption window; the floor is now 6s so a sentence pause or a
-  // thinking pause never ends the turn on its own.)
+  // Turn-taking, plain speech-to-text (Dec 10, 2026 — Freddy: "strip
+  // it all, plain STT only"). One fixed silence timer: when a final
+  // transcript arrives, the turn is held for TURN_SILENCE_MS while the
+  // page keeps listening. Any new interim or final resets the timer.
+  // When it fires, the merged text goes to the brain — one reply per
+  // user turn. A pause shorter than the timer never fires it; a longer
+  // pause does, even mid-thought — that is the accepted cost of plain
+  // STT, and the Stop tap is the only interrupt. No energy, no guard,
+  // no whisper, no pre-warm: the text is the turn.
+  var TURN_SILENCE_MS = 1500; // fixed silence after the last words heard before the turn sends
   var pendingTurnText = "";       // final transcripts held for the window, merged
-  var pendingTurnTextStable = false; // at least one final in this turn matched its interim (see textStableVsInterim) — the guard's text evidence
   var pendingTurnAfterStop = false; // the held turn is the first after a stop
-  var pendingTurnTimer = 0;       // the adaptive hold timer
+  var pendingTurnTimer = 0;       // the fixed silence timer
   var pendingTurnEndedAt = 0;     // when the last held final arrived
-  var turnSpeechTotalMs = 0;      // ms of user speech in this turn (see trackUserSpeech)
   var afterStopPending = false;   // set by requestStop, consumed by the next sent turn — interim results must not clear it (they clear reflectiveSilence, which is the silence flag, not the stop-over flag)
-  // TWO-TIER HOLD (Dec 10, 2026 — Freddy: "shortest response time
-  // possible", then Dec 10 6:52 PM: "she takes forever to respond").
-  // The old 6s floor was the biggest single slice of response time:
-  // a 2-word turn ("More patience", 3.7s of speech) sat 7834ms
-  // before the brain was even called, while the brain itself took
-  // ~1.8s and first audio ~1s. The floor is now 1500ms + 250ms per
-  // second of speech, capped at 8s — a short turn answers in ~2s, a
-  // 10s turn waits 4s, a 20s turn 6.5s. A finished sentence caps at
-  // the FAST tier (3s), but a short finished turn still takes the
-  // faster scaled value — the cap is a ceiling, not a floor. TRADEOFF,
-  // stated plainly: the Dec 9 misfires happened at 1.9–2.5s holds on
-  // LONG turns, and a 5s turn now holds 2750ms, just above that zone
-  // — a long thinking pause after a medium turn can still fire early,
-  // and the re-arm on resumed speech is the only protection. If
-  // interruptions come back, the one-line fix is raising the slope or
-  // the base; if Freddy wants it more aggressive, the quiet credit
-  // (see holdWaitMs) already spends the silence the browser waited.
-  // The fast tier is a cap, not a trigger: a one-word "yeah." ends in
-  // terminal punctuation, so turnEndsFinished calls it finished, but
-  // the scaled hold for a sub-second turn is already ~1600ms — below
-  // the cap — so the cap never slows a short turn down.
-  function turnHoldMs(){
-    return Math.min(8000, 1500 + Math.round(turnSpeechTotalMs * 0.25));
-  }
-  var FAST_HOLD_MS = 3000; // fast tier: a finished sentence waits this long at most, not the slow formula (see comment above)
-  function turnEndsFinished(t){
-    var s = String(t || "").replace(/\s+$/g, "");
-    if (!s) return false;
-    if (/\.\.\.|…$/.test(s)) return false; // trailing off is never finished
-    if (/\b(and|but|so|because|then|well|um|uh)$/i.test(s)) return false; // trailing conjunction/filler
-    // Terminal punctuation, allowing one trailing closer (quote/paren).
-    // Written with char tests, not a regex character class holding
-    // quote characters: the repo gates extract functions with a naive
-    // brace scanner that cannot see quotes inside a regex literal.
-    var last = s.charAt(s.length - 1);
-    if (last === "." || last === "?" || last === "!") return true;
-    if (last === '"' || last === "'" || last === "\u201d" || last === ")") {
-      var prev = s.charAt(s.length - 2);
-      return prev === "." || prev === "?" || prev === "!";
-    }
-    return false;
-  }
-  function holdMsFor(text){
-    // A finished sentence caps at the fast tier, but a short finished
-    // turn still takes the faster scaled value — the cap is a ceiling,
-    // not a floor.
-    if (turnEndsFinished(text)) return Math.min(FAST_HOLD_MS, turnHoldMs());
-    return turnHoldMs();
-  }
-  // QUIET CREDIT (Dec 10, 2026 — the hold must be measured from when
-  // the user STOPPED speaking, not from when the final arrived: the
-  // browser already waited its own utterance-end gap before delivering
-  // the final, and the meter marked the last loud frame 800ms+ earlier.
-  // Without the credit, a short turn waits the recognition gap AND the
-  // full hold (Dec 10 log: "More patience" sat 7834ms). The credit is
-  // the quiet already observed, capped at 1500ms, and the wait never
-  // drops below 600ms — a resumed final still has a beat to merge.
-  // lastLoudAt is the last frame the mic heard above -38 dB, whatever
-  // segment it belonged to; a stale value (> 10s old, or no loud frame
-  // at all this turn) earns no credit.
-  function holdWaitMs(text){
-    var baseMs = holdMsFor(text);
-    var quietCredit = 0;
-    if (lastLoudAt && Date.now() - lastLoudAt < 10000) {
-      quietCredit = Math.min(1500, Math.max(0, Date.now() - lastLoudAt));
-    }
-    return { waitMs: Math.max(600, baseMs - quietCredit), quietCredit: quietCredit, baseMs: baseMs };
-  }
   function armTurnHold(){
     if (pendingTurnTimer) clearTimeout(pendingTurnTimer);
-    var hold = holdWaitMs(pendingTurnText); // scaled hold minus the quiet already observed
-    var waitMs = hold.waitMs;
     pendingTurnTimer = setTimeout(function(){
       pendingTurnTimer = 0;
       if (!running) { pendingTurnText = ""; pendingTurnAfterStop = false; return; }
       var text = pendingTurnText; pendingTurnText = "";
-      var talkMs = turnSpeechTotalMs; // ms of user speech in this turn — read BEFORE the reset below
       var afterStop = pendingTurnAfterStop; pendingTurnAfterStop = false;
       var heldUserBubble = currentUserBubble;
       currentUserBubble = null;
       resetUserTurnText();
-      turnSpeechTotalMs = 0;
       lastUserSpeechEndAt = pendingTurnEndedAt || Date.now();
-      var energy = computeEnergy(text);
-      lastEnergy = energy;
-      dbg("ENERGY", "Turn energy: " + JSON.stringify(energy));
-      // BACKGROUND GUARD (Dec 10, 2026): the one choke point before a
-      // turn reaches the brain. Music, TV, or a distant voice that the
-      // recognizer transcribed is dropped here — no bubble, no turn,
-      // no brain call — and the drop is logged with its reason and
-      // levels. The bubble may already show the words, so it is taken
-      // down exactly like the self-echo net does.
-      var shape = turnSpeechShape(turnShapeSamples);
-      var gate = backgroundGate(energy, shape, ambientFloorDb, pendingTurnTextStable, talkMs);
-      dbg("BG-GUARD", "Turn shape: " + JSON.stringify(shape) + " | room floor: " + (ambientFloorDb == null ? "(still learning)" : Math.round(ambientFloorDb) + " dB") + " | text stable: " + pendingTurnTextStable + " | " + gate.reason);
-      if (!gate.accept) {
-        bgDroppedCount++;
-        pendingTurnTextStable = false;
-        specLogResetTurn(); // a dropped turn must not poison the next turn's pre-warm measurement with its candidates
-        dbg("BG-GUARD", "Dropped background turn (no brain call): \"" + text.slice(0, 60) + "\"");
-        if (heldUserBubble) {
-          try { heldUserBubble.wrap.parentNode.removeChild(heldUserBubble.wrap); } catch(e) {}
-          var bi = conversation.indexOf(heldUserBubble.record);
-          if (bi >= 0) conversation.splice(bi, 1);
-          saveSession();
-        }
-        return;
-      }
-      pendingTurnTextStable = false; // consumed by this turn's gate
-      // AUTOMATIC WHISPER: the turn passed the background gate, so it
-      // is speech, not background — now decide whether it was a
-      // whisper. The flag rides in the energy payload to the brain.
-      energy.whisper = isWhisperTurn(energy, shape);
-      if (energy.whisper) dbg("WHISPER", "Whisper turn detected (mean " + energy.meanDb + " dB, range " + shape.range + " dB) — reply will come back soft");
-      dbg("TURN", "User finished after a " + waitMs + "ms " + (turnEndsFinished(text) ? "fast" : "adaptive") + " hold (base " + hold.baseMs + "ms, quiet credit " + hold.quietCredit + "ms) — sending the turn");
-      specLogMeasureFinal(text); // SPEC-LOG: turn reached the brain — measure exact-match, then clear candidates
-      sendCoachTurn(text, energy, afterStop ? { afterStop: true } : {});
-    }, waitMs);
+      dbg("TURN", "User finished after a " + TURN_SILENCE_MS + "ms fixed silence — sending the turn");
+      sendCoachTurn(text, afterStop ? { afterStop: true } : {});
+    }, TURN_SILENCE_MS);
   }
   function cancelTurnHold(){
     if (pendingTurnTimer) { clearTimeout(pendingTurnTimer); pendingTurnTimer = 0; }
     pendingTurnText = ""; pendingTurnAfterStop = false;
-    pendingTurnTextStable = false;
-    specLogResetTurn(); // SPEC-LOG: abandoned hold — candidates do not count
-    turnSpeechTotalMs = 0;
     resetUserTurnText();
   }
   // SELF-ECHO SAFETY NET (Dec 10, 2026): even with recognition paused
@@ -5084,97 +4221,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
     return false;
   }
-  // SPEC-LOG (Dec 10, 2026): logging-only measurement for the
-  // Pre-Warm Protocol exact-match rate. Records, per turn, the text
-  // that WOULD have been speculated on at each candidate trigger
-  // point (design doc ~/workspace/mews2/speculative-brain-design.md
-  // §2), then at send time compares the final sent text against the
-  // last candidate and logs MATCH/MISS with a running tally. NO
-  // speculative brain calls, NO behavior change — log lines only.
-  // Only turns that actually reach the brain count: BG-GUARD drops
-  // and abandoned holds (Stop, barge-in, typing) reset without
-  // counting. The normalized compare trims, collapses whitespace,
-  // and ignores trailing punctuation, matching the design doc.
-  // Warm-up gate — CORRECTED OUT (Freddy, Dec 10, 2026 ~12:25 MST):
-  // a 5-minute warm-up delay was proposed and corrected out the same
-  // day. NO warm-up delay on pre-warm — it thinks from the first
-  // words. So this run logs session elapsed time on every SPEC-LOG
-  // line (useful for judging the match rate by session position),
-  // but there is NO warm-up threshold to enforce and NO pre/post
-  // warm-up split. Nothing is labeled pre-warm or warmed, and
-  // nothing is gated.
-  var SPEC_LOG_STABILITY_MS = 1500; // trigger (b): no new final for this long
-  var SPEC_LOG_MIN_GROWTH = 40;     // trigger (b): text grew this many chars since the last candidate
-  function specLogElapsedMs(){
-    // Session elapsed time from session start (the same clock as the
-    // on-screen timer), NOT turn count.
-    return sessionStartedAt ? (Date.now() - sessionStartedAt) : restoredElapsedMs;
-  }
-  var specLogCandidates = [];       // {text, trigger, at} this turn, in order
-  var specLogStableTimer = 0;       // 1500ms stability timer
-  var specLogMatches = 0;           // session totals: turns whose final text matched the last candidate
-  var specLogTurns = 0;             // session totals: turns measured (sent to the brain)
-  function specLogNorm(s){
-    // Normalized compare for the exact-match measurement: lowercase
-    // (ASR case drifts), trim, collapse whitespace, and ignore
-    // trailing terminal punctuation — except a trailing ellipsis,
-    // which means "trailing off, not finished" and must never match
-    // a finished candidate (same rule as turnEndsFinished).
-    var t = String(s || "").toLowerCase().replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "");
-    if (/\.\.\.|…$/.test(t)) return t;
-    return t.replace(/[.!?]+$/, "");
-  }
-  function specLogLastCandidateText(){
-    return specLogCandidates.length ? specLogCandidates[specLogCandidates.length - 1].text : "";
-  }
-  function specLogWordsDiffers(a, b){
-    // True when b has at least one word a does not have (word-set
-    // difference, case-insensitive). An empty a differs from any
-    // non-empty b, so the first candidate of a turn always records.
-    var aw = specLogNorm(a).toLowerCase().split(" ").filter(Boolean);
-    var bw = specLogNorm(b).toLowerCase().split(" ").filter(Boolean);
-    for (var i = 0; i < bw.length; i++) if (aw.indexOf(bw[i]) < 0) return true;
-    return false;
-  }
-  function specLogNoteCandidate(text, trigger){
-    var t = String(text || "");
-    if (!t) return;
-    if (specLogNorm(t) === specLogNorm(specLogLastCandidateText())) return; // same text, no new candidate
-    specLogCandidates.push({ text: t, trigger: trigger, at: Date.now() });
-    dbg("SPEC-LOG", "Candidate (" + trigger + ") [elapsed " + fmtTimer(specLogElapsedMs()) + "]: \"" + t.slice(0, 80) + "\"");
-  }
-  function specLogClearTimers(){
-    if (specLogStableTimer) { clearTimeout(specLogStableTimer); specLogStableTimer = 0; }
-  }
-  function specLogResetTurn(){
-    specLogClearTimers();
-    specLogCandidates = [];
-  }
-  function specLogArmStability(){
-    // Trigger (b): if the text has grown >=40 chars since the last
-    // candidate AND no new final arrives for 1500 ms, that text is a
-    // stability candidate. Re-armed on every new final, so it only
-    // fires while the user is pausing mid-thought.
-    specLogClearTimers();
-    specLogStableTimer = setTimeout(function(){
-      specLogStableTimer = 0;
-      if (!pendingTurnText) return;
-      if (pendingTurnText.length - specLogLastCandidateText().length >= SPEC_LOG_MIN_GROWTH) specLogNoteCandidate(pendingTurnText, "stability");
-    }, SPEC_LOG_STABILITY_MS);
-  }
-  function specLogMeasureFinal(text){
-    // Called at send time, after the BG-GUARD passes: the turn is
-    // really going to the brain, so it counts in the denominator.
-    specLogClearTimers();
-    var finalNorm = specLogNorm(text);
-    var last = specLogLastCandidateText();
-    var lastTrigger = specLogCandidates.length ? specLogCandidates[specLogCandidates.length - 1].trigger : "none";
-    var match = !!last && specLogNorm(last) === finalNorm;
-    specLogTurns++;
-    if (match) specLogMatches++;
-    dbg("SPEC-LOG", (match ? "MATCH" : "MISS") + " — final: \"" + String(text).slice(0, 80) + "\" | last candidate (" + lastTrigger + "): \"" + last.slice(0, 80) + "\" | exact-match " + specLogMatches + "/" + specLogTurns + " | elapsed " + fmtTimer(specLogElapsedMs()));
-    specLogCandidates = [];
-  }
   function finalizeTurn(finalText){
     if (!running) return;
     // Self-echo net: the coach's own voice transcribed as a user turn.
@@ -5194,10 +4240,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       resetUserTurnText();
       return;
     }
-    // Text evidence for the background guard: compare this final with
-    // the interim it came from BEFORE userTranscript clears the interim.
-    // OR-accumulated across the turn's finals; reset at hold-fire/cancel.
-    pendingTurnTextStable = pendingTurnTextStable || textStableVsInterim(finalText, interimUserText);
     userTranscript(finalText);
     if (isStopRequest(finalText)) {
       cancelTurnHold();
@@ -5219,11 +4261,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     pendingTurnText = mergeFinalText(pendingTurnText, finalText);
     pendingTurnAfterStop = pendingTurnAfterStop || afterStop;
     pendingTurnEndedAt = Date.now();
-    // SPEC-LOG (Dec 10, 2026): logging-only Pre-Warm measurement.
-    // Trigger (a) sentence boundary: the merged text ends finished
-    // and differs from the last candidate by at least one word.
-    if (turnEndsFinished(pendingTurnText) && specLogWordsDiffers(specLogLastCandidateText(), pendingTurnText)) specLogNoteCandidate(pendingTurnText, "sentence");
-    specLogArmStability();
     armTurnHold();
   }
   function coachHistory(){
@@ -5252,7 +4289,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   var speakDone = null;
   var speakingNow = false;
   var activeSpeakKey = null; // (agent|voice|text) of the reply currently speaking — the echo guard in speakReplyNow suppresses a racing duplicate speak of the same reply (Dec 10, 2026)
-  function sendCoachTurn(text, energy, opts){ opts = opts || {}; if (text !== "[session start]") postMemoryTurn("user", text); turnChain = turnChain.then(function(){ return runCoachTurn(text, energy, opts); }); return turnChain; }
+  function sendCoachTurn(text, opts){ opts = opts || {}; if (text !== "[session start]") postMemoryTurn("user", text); turnChain = turnChain.then(function(){ return runCoachTurn(text, opts); }); return turnChain; }
   // One brain call: POST the transcript + history, run one tool round
   // if the brain asks, and resolve to {reply, speech} — or null after
   // showing the matching sys bubble. Shared by the turn and by the
@@ -5425,9 +4462,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
     return [];
   }
-  function callBrain(transcript, energy){
-    var payload = { transcript: transcript, energy: energy || { volume: "normal", pace: "normal", mood: "neutral" }, history: coachHistory(), preferredAgent: preferredAgent, preferredVoice: preferredVoice, session_id: memorySessionId, profile_block: memoryProfileBlock };
-    dbg("COACH", "POST /api/coach-reply (" + transcript.length + " chars, energy " + JSON.stringify(payload.energy) + ", preferred=" + agentName(preferredAgent) + " / " + (preferredVoice ? voiceName(preferredVoice) : "(no preferred voice)") + ")");
+  // Plain speech-to-text: no energy profile any more, so the page-side
+  // fallback for a missing server speech block is plain normal volume.
+  var DEFAULT_SPEECH = { rate: 1, pitch: 1, volume: 1 };
+  function callBrain(transcript){
+    var payload = { transcript: transcript, history: coachHistory(), preferredAgent: preferredAgent, preferredVoice: preferredVoice, session_id: memorySessionId, profile_block: memoryProfileBlock };
+    dbg("COACH", "POST /api/coach-reply (" + transcript.length + " chars, preferred=" + agentName(preferredAgent) + " / " + (preferredVoice ? voiceName(preferredVoice) : "(no preferred voice)") + ")");
     return postBrain(payload).then(function(r){
       if (r.status === 503 && r.data && r.data.setup){
         showSetupBanner("coach brain key missing");
@@ -5445,19 +4485,19 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       if (r.data.tool_call){
         return handleCoachTool(r.data.tool_call.name, r.data.tool_call.args || {}).then(function(result){
           postMemoryTurn("tool", typeof result === "string" ? result : JSON.stringify(result));
-          return postBrain({ transcript: "", energy: payload.energy, history: coachHistory(), preferredAgent: preferredAgent, preferredVoice: preferredVoice, session_id: memorySessionId, profile_block: memoryProfileBlock, tool_result: typeof result === "string" ? result : JSON.stringify(result) });
+          return postBrain({ transcript: "", history: coachHistory(), preferredAgent: preferredAgent, preferredVoice: preferredVoice, session_id: memorySessionId, profile_block: memoryProfileBlock, tool_result: typeof result === "string" ? result : JSON.stringify(result) });
         }).then(function(r2){
           if (!r2 || r2.status !== 200 || !r2.data || !r2.data.ok || !turnsFromResponse(r2.data).length){
             addBubble("sys", "The tool ran, but the coach didn't answer after it. Try asking again.");
             return null;
           }
-          return { turns: turnsFromResponse(r2.data), speech: r2.data.speech || speechParamsFor(payload.energy) };
+          return { turns: turnsFromResponse(r2.data), speech: r2.data.speech || DEFAULT_SPEECH };
         });
       }
-      return { turns: turnsFromResponse(r.data), speech: r.data.speech || speechParamsFor(payload.energy) };
+      return { turns: turnsFromResponse(r.data), speech: r.data.speech || DEFAULT_SPEECH };
     });
   }
-  function runCoachTurn(text, energy, opts){
+  function runCoachTurn(text, opts){
     thinking = true;
     thinkingSince = Date.now();
     firstAudioPending = true;
@@ -5466,7 +4506,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     // "First reply audio 3283ms" for a turn whose clip errored
     // instantly). It is committed again only by the 'playing' event.
     lastFirstAudioMs = null;
-    if (opts.silent || (energy && energy.typed)) lastUserSpeechEndAt = 0;
+    if (opts.silent || opts.typed) lastUserSpeechEndAt = 0;
     coachTurnCount++;
     // First turn after a stop: tell the brain the stop is over, in the
     // payload only — the user's bubble keeps exactly what they typed.
@@ -5476,7 +4516,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     // question (verified live Dec 9, 2026).
     var brainTranscript = opts.afterStop ? text + AFTER_STOP_NOTE : text;
     if (opts.afterStop) dbg("COACH", "First turn after a stop — stop-over note attached to the brain payload");
-    return callBrain(brainTranscript, energy).then(function(out){
+    return callBrain(brainTranscript).then(function(out){
       if (!out) return;
       if (!out.turns || !out.turns.length){
         addBubble("sys", "The coach came back empty-handed just now — try that again.");
@@ -5493,7 +4533,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       var echoesShush = out.turns.some(function(t){ return isShushLine(t.text); });
       if (!reflectiveSilence && !isStopRequest(text) && echoesShush) {
         dbg("COACH", "Brain echoed the stop line to a normal question — re-asking once");
-        return callBrain(text + ECHO_REASK_NOTE, energy).then(function(out2){
+        return callBrain(text + ECHO_REASK_NOTE).then(function(out2){
           var use = (out2 && out2.turns && out2.turns.length) ? out2 : out;
           lastSpeechParams = use.speech;
           return speakTurnsAsync(use.turns, use.speech);
@@ -5510,7 +4550,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   }
     function sendGreeting(){
       thinking = true; thinkingSince = Date.now(); firstAudioPending = true;
-      sendCoachTurn("[session start]", { volume: "normal", pace: "normal", mood: "neutral" }, { silent: true });
+      sendCoachTurn("[session start]", { silent: true });
     }
   function speakTurnsAsync(turns, speech){
     // One or two turns, spoken in order, each in the voice the brain
@@ -5906,7 +4946,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   }
   function stopReminderChecker(){ if (reminderInt) { clearInterval(reminderInt); reminderInt = null; } }
 
-  // (handleCoachTool lives in the hybrid engine block above: the coach
+  // (handleCoachTool lives in the engine block above: the coach
   // brain returns a tool_call in its reply JSON, the page runs it, and
   // the result goes back to the brain for the spoken reply.)
 
@@ -6037,7 +5077,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     dbg("AUTO-LISTEN", "attempting auto-start (" + reason + ") — no mic tap");
     // Best effort without a gesture: declare the capture category and
     // create/resume the AudioContext now; on iOS these stay suspended
-    // until a real tap, and getUserMedia may refuse without one.
+    // until a real tap, and recognition may refuse without one.
     try { declareAudioSession("play-and-record", "auto-listen (" + reason + ")"); } catch(e) {}
     try { ensureAudioContextSync("auto-listen (" + reason + ")"); } catch(e) {}
     try { primeMediaElement(); } catch(e) {}
@@ -6060,7 +5100,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     running = true;
     refreshClipPointer(false); // live tunnel URL first, so a roll since the last visit never strands the session on a dead hardcoded URL
     setState("connecting", "Connecting…", "Checking the coach brain and opening the mic.");
-    dbg("SESSION", "startSession (" + reason + ") mic=" + withMic + " — whisper automatic");
+    dbg("SESSION", "startSession (" + reason + ") mic=" + withMic + " — plain speech-to-text");
 
     // 1) Probe the coach brain so the page never pretends it works.
     fetch(COACH_REPLY_URL, { method: "GET" }).then(function(res){ return res.json(); }).then(function(data){
@@ -6075,7 +5115,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }
       // 2) Mic (unless typed-only) + recognition.
       if (withMic && recognitionSupported) {
-        return startMic().then(function(){ startRecognition(); return true; });
+        startRecognition();
+        return true;
       }
       if (withMic && !recognitionSupported) {
         dbg("SESSION", "Speech recognition not supported in this browser — typed-only session");
@@ -6093,8 +5134,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       startStateTicker();
       startReminderChecker();
       setState("listening", "Listening — go ahead", "Speak naturally. Pause when you're done and it answers.");
-      dbg("SESSION", "Live. Hybrid session: recognition + energy in the browser, brain via /api/coach-reply, voice via twelve-agent voice clips (no device-voice fallback — a failed clip stays silent).");
-      dbg("SPEC-LOG", "SPEC warm-up: corrected out Dec 10, 2026 — no warm-up delay, pre-warm thinks from the first words; session elapsed is logged on every SPEC-LOG line");
+      dbg("SESSION", "Live. Plain speech-to-text session: recognition in the browser, brain via /api/coach-reply, voice via twelve-agent voice clips (no device-voice fallback — a failed clip stays silent).");
       var hadPending = !!pendingText;
       resumeMemory().then(function(resumed){
         if (pendingText) {
@@ -6150,11 +5190,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     running = false;
     starting = false;
     stopRecognition();
-    stopMic();
-    stopMicLevelMeter();
     live = false;
     thinking = false;
-    userSpeaking = false;
     botSpeaking = false;
     reflectiveSilence = false;
     afterStopPending = false;
@@ -6185,7 +5222,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     // Typing is re-engaging too: it ends a stop's reflective silence.
     var afterStop = false;
     if (reflectiveSilence || afterStopPending) { reflectiveSilence = false; afterStopPending = false; afterStop = true; dbg("SILENCE", "User typed again — reflective silence over"); }
-    sendCoachTurn(text, { volume: "normal", pace: "normal", mood: "neutral", typed: true }, afterStop ? { afterStop: true } : {});
+    sendCoachTurn(text, { typed: true, afterStop: afterStop });
   }
 
   // ---------- Tap handling: audio unlock is synchronous, before any await ----------
@@ -6193,7 +5230,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     dbg("UI", "Mic orb tapped — running(before)=" + running + " state=" + state);
     if (running) { requestStop("mic orb tapped"); return; }
     // Synchronously inside the tap: declare capture category, create +
-    // resume the AudioContext, prime media routing. The getUserMedia
+    // resume the AudioContext, prime media routing. The microphone
     // permission dialog does not count as a user gesture on iOS, so none
     // of this may wait for a promise.
     declareAudioSession("play-and-record", "mic tap — capture category before opening the microphone; replies stay media via Media Session");
@@ -6331,7 +5368,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     lines.push("=== DEBUG SNAPSHOT (" + reason + ") ===");
     lines.push("At: " + new Date().toISOString() + " (local: " + new Date().toLocaleString() + ")");
     lines.push("State: " + state + " | running=" + running + " live=" + live + " | coach turns: " + coachTurnCount + " | speaking: " + speakingNow + " | reflective silence: " + reflectiveSilence);
-    lines.push("Last turn energy: " + (lastEnergy ? JSON.stringify(lastEnergy) : "(none)") + " | last speech params: " + (lastSpeechParams ? JSON.stringify(lastSpeechParams) : "(none)"));
+    lines.push("Last speech params: " + (lastSpeechParams ? JSON.stringify(lastSpeechParams) : "(none)"));
     lines.push("Clip: " + lastClipStatus + " | brain configured: " + (brainConfigured === null ? "(not probed yet)" : brainConfigured ? "yes" : "NO"));
     lines.push("--- LAST EVENTS ---");
     debugEvents.slice(-15).forEach(function(l){ lines.push(l); });
@@ -6351,19 +5388,17 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     lines.push("--- BACKEND / SESSION ---");
     lines.push("Coach brain: POST /api/coach-reply (Nemotron 3.5 Lightning, NVIDIA free tier, key server-side only) — configured: " + (brainConfigured === null ? "(not probed yet — tap the mic)" : brainConfigured ? "yes" : "NO — NVIDIA_API_KEY missing on the server"));
     lines.push("Agents: twelve coaches — five female (" + agentsOfSex("female").map(function(v){ return v[1] + " " + v[0]; }).join(", ") + ") and seven male (" + agentsOfSex("male").map(function(v){ return v[1] + " " + v[0]; }).join(", ") + "); preferred agent: " + preferredAgent + ", preferred voice: " + (preferredVoice ? voiceName(preferredVoice) : "(none — the flow decides)") + "; speaking voice: " + (speakingVoice ? voiceName(speakingVoice) : "(none)") + " — the brain names the agent each turn, the preference is a lean for ambiguous turns");
-    lines.push("Whisper: automatic — a whisper turn is detected per turn from energy + shape and answered softly; no toggle (last turn: " + (lastEnergy && lastEnergy.whisper ? "whisper" : "normal") + ")");
+    lines.push("Whisper: off — plain speech-to-text only (Dec 10, 2026): the user's voice is not measured, so replies always answer at normal volume.");
     lines.push("Auto-listen: starts listening on page load once signed in, no mic tap (attempted: " + (autoListenAttempted ? "yes" : "no") + ", blocked awaiting a tap: " + (autoListenBlocked ? "yes" : "no") + ", first tap anywhere retries)");
     lines.push("Background: app is active only while the page is visible — background " + (bgAllowed ? "allowed (switch on: keeps trying, iOS may still suspend it)" : "not allowed (switch off)") + " | paused by backgrounding: " + (bgPaused ? "yes" : "no"));
-    lines.push("Pre-Warm exact-match (logging only — no speculative calls, nothing spoken early): " + specLogMatches + "/" + specLogTurns + " turns matched their last candidate" + (specLogTurns ? " — judge the rate after 10+ turns (see SPEC-LOG lines below)" : " — no turns measured yet"));
-    lines.push("Pre-Warm warm-up gate: corrected out Dec 10, 2026 — no warm-up delay, pre-warm thinks from the first words; session elapsed is printed on every SPEC-LOG line so the match rate can be judged by session position");
-    lines.push("System instruction: server-side (api/coach-reply.ts) — Master Life Coach Prompt v2.0 distillation; boundary, redirect scripts and scope limits unchanged; tone rules: vary openings, match the client's register, lead confidently, first session is discovery. Twelve agents: five female (Aria, Myrtle, Lily, Melody, Marisol) and seven male (Helio, Ronan, Miles, Chip, Briggs, Vincent, Casper); replies are turns (one or two, the first agent then the second), never both by default; the preferred agent leads ambiguous turns. Turn-taking is dynamic: the silence threshold grows with the length of the user's turn, and the coach re-enters only when the user has actually finished. Clips: /api/clip proxy with 60s cooldown after a 504/502, chunk prefetches tunnel-only, clip watchdog ends a stalled or overrun clip so the page always returns to Listening.");
+    lines.push("System instruction: server-side (api/coach-reply.ts) — Master Life Coach Prompt v2.0 distillation; boundary, redirect scripts and scope limits unchanged; tone rules: vary openings, match the client's register, lead confidently, first session is discovery. Twelve agents: five female (Aria, Myrtle, Lily, Melody, Marisol) and seven male (Helio, Ronan, Miles, Chip, Briggs, Vincent, Casper); replies are turns (one or two, the first agent then the second), never both by default; the preferred agent leads ambiguous turns. Turn-taking is simple: a fixed 1.5s silence timer after the last words heard; any new words reset it. One reply per user turn. Clips: /api/clip proxy with 60s cooldown after a 504/502, chunk prefetches tunnel-only, clip watchdog ends a stalled or overrun clip so the page always returns to Listening.");
     lines.push("State now: " + state + " | running=" + running + " live=" + live);
     lines.push("Session started: " + (sessionStartedAt ? new Date(sessionStartedAt).toISOString() + " (" + fmtTimer(Date.now() - sessionStartedAt) + " ago)" : "(not live)"));
-    lines.push("Last turn energy: " + (lastEnergy ? JSON.stringify(lastEnergy) : "(no spoken turn yet)") + " | last speech params: " + (lastSpeechParams ? JSON.stringify(lastSpeechParams) : "(none)"));
+    lines.push("Last speech params: " + (lastSpeechParams ? JSON.stringify(lastSpeechParams) : "(none)"));
     lines.push("First-audio time (last turn, end of your speech -> first reply audio): " + (lastFirstAudioMs != null ? lastFirstAudioMs + "ms" : "(no spoken turn measured yet)"));
-    lines.push("Coach voices: twelve agent voices as clips from " + CLIP_ENDPOINTS.join(", ") + " (45s timeout each), no device-voice fallback — a failed clip stays silent, speaking now=" + botSpeaking + ", speaking voice=" + (speakingVoice || "(none)") + ", speaking agent=" + (speakingAgent || "(none)") + ", muted=" + botMuted);
+    lines.push("Coach voices: twelve agent voices as clips from " + (clipPointerEndpoints.length ? clipPointerEndpoints.join(", ") + " (live pointer)" : CLIP_ENDPOINTS.join(", ") + " (hardcoded fallback — pointer not fetched yet)") + " (45s timeout each), no device-voice fallback — a failed clip stays silent, speaking now=" + botSpeaking + ", speaking voice=" + (speakingVoice || "(none)") + ", speaking agent=" + (speakingAgent || "(none)") + ", muted=" + botMuted);
     lines.push("");
-    lines.push("--- HYBRID LOOP (browser hearing + energy, server brain, twelve-agent voice clips) ---");
+    lines.push("--- SPEECH LOOP (plain speech-to-text, server brain, twelve-agent voice clips) ---");
     lines.push("Speech recognition: " + (recognitionSupported ? "supported (" + (window.SpeechRecognition ? "SpeechRecognition" : "webkitSpeechRecognition") + "), continuous off (iOS-safe), restarts while running" : "NOT supported in this browser — typed input only"));
     lines.push("Recognition restarts: " + recognitionRestarts + " | coach turns: " + coachTurnCount + " | speaking: " + speakingNow + " | reflective silence: " + reflectiveSilence);
     if (recognitionErrors.length) recognitionErrors.forEach(function(l){ lines.push("  " + l); });
@@ -6371,26 +5406,16 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     lines.push("");
     lines.push("--- SPEECH (BROWSER) ---");
     lines.push("Recognition: Web Speech API in the browser (Apple dictation service on Safari, Google on Chrome) — audio goes to the browser vendor's service, no key, no bill.");
-    lines.push("Energy bands (mean dB over the utterance): whisper < -42, loud > -18, else normal. Pace: slow < 100 wpm, fast > 170 wpm. Mood is a keyword heuristic, not a diagnosis.");
-    lines.push("Speech params come from /api/coach-reply; the page falls back to the same mapping when the endpoint omits them.");
+    lines.push("Plain speech-to-text only: the browser turns your words into text. Nothing about your voice is measured, recorded, or analyzed — no levels, no energy, no whisper detection.");
+    lines.push("Speech params come from /api/coach-reply; when the endpoint omits them the page uses normal rate, pitch, and volume.");
     lines.push("");
     lines.push("--- ENVIRONMENT ---");
     lines.push("User-Agent (raw): " + navigator.userAgent);
     lines.push("Platform: " + (navigator.platform || "?") + " | language: " + navigator.language +
       " | secureContext=" + window.isSecureContext + " | online=" + navigator.onLine + " | visibility=" + document.visibilityState);
     lines.push("Viewport: " + window.innerWidth + "x" + window.innerHeight + " | devicePixelRatio=" + window.devicePixelRatio);
-    lines.push("getUserMedia available: " + !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia));
-    lines.push("AudioContext: " + (audioCtx ? "state=" + audioCtx.state + " sampleRate=" + audioCtx.sampleRate : "(not created yet — created synchronously inside the mic tap)"));
-    var micLabel = "(mic off)";
-    try { if (micStream) { var mt = micStream.getAudioTracks()[0]; if (mt) micLabel = mt.label || "(unlabeled)"; } } catch(e) {}
-    lines.push("Mic track (getUserMedia): " + micLabel);
-    var micInputNames = [];
-    for (var mi = 0; mi < micInputs.length; mi++) micInputNames.push(micInputs[mi].label || "(unlabeled)");
-    lines.push("Mic inputs enumerated: " + (micInputs.length ? micInputNames.join(" | ") : "(not enumerated yet — tap the mic first)") + (micChosenId ? " | chosen input id " + (activeMicDeviceId() === micChosenId ? "honored by the OS" : "NOT honored — the OS kept its route") : ""));
-    lines.push("Ambient floor (learned room level): " + (ambientFloorDb == null ? "(still learning)" : Math.round(ambientFloorDb) + " dB") + " | background turns dropped this session: " + bgDroppedCount);
-    lines.push("Mic route limit: on iOS Safari the OS audio session owns the input route — the page cannot force the built-in mic over a connected Bluetooth device (deviceId is not a route guarantee on iOS). The label above is the mic actually live. To use the phone mic, disconnect the car Bluetooth.");
-    lines.push("Mic constraints requested: echoCancellation on, autoGain on, noiseSuppression on, channelCount 1.");
-    lines.push("");
+    lines.push("AudioContext: " + (audioCtx ? "state=" + audioCtx.state + " sampleRate=" + audioCtx.sampleRate : "(not created yet — created inside a tap)"));
+    lines.push("Microphone: the browser's speech recognition opens the mic itself — the page holds no mic stream, measures no levels, and picks no input (plain speech-to-text, Dec 10, 2026). The OS owns the audio route; to use the phone mic, disconnect the car Bluetooth.");
     lines.push("--- AUDIO ROUTE (media vs phone call) ---");
     lines.push("navigator.audioSession: supported=" + !!navigator.audioSession + " type now=" + audioSessionType() +
       " (\"play-and-record\" while capturing — \"playback\" cannot capture and iOS throws InvalidStateError)");
@@ -6496,8 +5521,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   });
 
   // ---------- Boot ----------
-  dbg("ENV", "Page loaded. Hybrid voice build: brain=POST /api/coach-reply (Nemotron, NVIDIA free tier) agents=12 (5 female + 7 male), preferred=" + preferredAgent + " / " + (preferredVoice ? voiceName(preferredVoice) : "(no preferred voice — flow decides)") +
-    " (browser recognition + energy, server brain, twelve-agent voice clips) signedIn=" + (!!authSession));
+  dbg("ENV", "Page loaded. Plain speech-to-text build: brain=POST /api/coach-reply (Nemotron, NVIDIA free tier) agents=12 (5 female + 7 male), preferred=" + preferredAgent + " / " + (preferredVoice ? voiceName(preferredVoice) : "(no preferred voice — flow decides)") +
+    " (browser speech-to-text, server brain, twelve-agent voice clips) signedIn=" + (!!authSession));
   dbg("ENV", "UA=" + navigator.userAgent);
   dbg("ENV", "secureContext=" + window.isSecureContext + " online=" + navigator.onLine +
     " audioSessionSupported=" + !!navigator.audioSession + " mediaSessionSupported=" + !!navigator.mediaSession);
