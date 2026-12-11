@@ -1662,7 +1662,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   var recoPausedForPlayback = false; // recognition held while a clip plays (Dec 10, 2026 self-echo fix)
   var lastSpeakEndAt = 0;        // when the coach's voice last stopped — the echo net's window
   var recognitionRestarts = 0, recognitionErrors = [];
-  var energySamples = [];       // dB samples for the current utterance
+  var energySamples = [];       // dB samples for the current utterance (loud frames only, > -38 dB — feeds computeEnergy / whisper)
+  var turnShapeSamples = [];    // EVERY meter frame during the utterance, loud and quiet — the background guard reads the level CONTOUR (bursts and gaps) from this, not from the loud-only set
   var utteranceStartAt = 0;
   var lastEnergy = null, lastSpeechParams = null;
   var coachTurnCount = 0; // completed coach turns (debug log only)
@@ -2160,6 +2161,53 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     currentUserBubble.record.text = shown;
     saveSession();
     followChat(false);
+  }
+  // TEXT STABILITY (Dec 10, 2026 — the mic hears car music and the
+  // recognizer transcribes it, so the background guard needs a second
+  // opinion from the WORDS, not just the level). Real speech is stable:
+  // the interim grows into the final, most interim words survive. Music
+  // ASR churns: each restart guesses different words for the same
+  // noise, so the interim and the final share few words. Pure functions
+  // of strings — no page state — so the gate can extract them alone.
+  function normStableWords(s){
+    return String(s || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "").split(" ").filter(function(w){ return !!w; });
+  }
+  var STABLE_ONE_WORDS = ["yes", "no", "okay", "ok", "hello", "hi", "stop", "sure", "yeah", "yep", "nope", "thanks", "please"];
+  function textStableVsInterim(finalText, interimText){
+    var fw = normStableWords(finalText);
+    if (!fw.length) return false;
+    // Repeated filler ("la la la", "yeah yeah yeah") is ASR garbage
+    // guessing at a repeated sound, never a real turn.
+    if (fw.length >= 3) {
+      var same = true;
+      for (var i = 1; i < fw.length; i++) if (fw[i] !== fw[0]) { same = false; break; }
+      if (same) return false;
+    }
+    if (fw.length === 1) return STABLE_ONE_WORDS.indexOf(fw[0]) >= 0;
+    var iw = normStableWords(interimText);
+    if (!iw.length) return true; // no interim to compare: two-plus real words, cold final
+    var common = 0;
+    for (var j = 0; j < iw.length; j++) if (fw.indexOf(iw[j]) >= 0) common++;
+    return common / iw.length >= 0.5;
+  }
+  // Interim continuation check (same idea, interim vs interim): the
+  // hold re-arms only when the new interim carries the conversation
+  // forward — old words mostly kept AND a new word added, or no
+  // previous interim at all. A churned interim (old words gone, or
+  // the same words re-delivered with nothing new) does not re-arm:
+  // music kept re-arming the hold forever, so a real turn never sent.
+  function interimContinues(next, prev){
+    var nw = normStableWords(next), pw = normStableWords(prev);
+    if (!pw.length) return true;
+    if (!nw.length) return false;
+    var kept = 0;
+    for (var j = 0; j < pw.length; j++) if (nw.indexOf(pw[j]) >= 0) kept++;
+    if (kept / pw.length < 0.5) return false;
+    if (nw.length <= pw.length) {
+      for (var k = 0; k < nw.length; k++) if (pw.indexOf(nw[k]) < 0) return true; // a word changed: refinement, re-arm
+      return false; // same words, nothing new: re-delivery, not new speech
+    }
+    return true; // grew with old words kept: continuation
   }
   function userInterim(fragment){
     if (!fragment) return;
@@ -4168,6 +4216,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           leakCouplingSamples = [];
           userSpeaking = true; userSpeechStartedAt = now;
           utteranceStartAt = now; energySamples = [db];
+          turnShapeSamples = [db];
           lastLoudAt = now;
           stopCoachAudio();
           if (currentBotBubble) currentBotBubble = null;
@@ -4204,6 +4253,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       if (!userSpeaking) {
         userSpeaking = true; userSpeechStartedAt = now;
         utteranceStartAt = now; energySamples = [];
+        turnShapeSamples = [];
       }
       lastLoudAt = now;
       energySamples.push(db);
@@ -4214,6 +4264,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       // the adaptive hold (see finalizeTurn) scales with it.
       turnSpeechTotalMs += Math.max(0, lastLoudAt - userSpeechStartedAt);
       if (now - userSpeechStartedAt > 300) lastUserSpeechEndAt = lastLoudAt;
+    }
+    // Contour sampling: EVERY meter frame while the user is speaking,
+    // loud or quiet — the gaps between syllables are the evidence the
+    // background guard reads. (energySamples keeps only loud frames
+    // for the energy/whisper profile; it cannot see a gap at all.)
+    if (userSpeaking) {
+      turnShapeSamples.push(db);
+      if (turnShapeSamples.length > 600) turnShapeSamples.shift();
     }
     // No thinking trigger here any more: the recognition final result
     // owns the turn. The meter only watches volume and barge-in.
@@ -4283,9 +4341,18 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   // has to clear it; a quiet room stays a quiet floor. The floor is a
   // percentile, not an average, so Freddy own speech cannot drag it
   // up to his voice level — the gaps between his words are the room.
-  // A held turn reaches the brain only if it is speech-like: clearly
-  // above the floor, or strongly modulated like syllables. Whispers
-  // are quiet but close and syllabic, so modulation lets them through.
+  // A held turn reaches the brain only if it is speech-like, judged on
+  // TWO kinds of evidence: the level CONTOUR (turnShapeSamples records
+  // every meter frame, loud and quiet — real speech has inter-syllable
+  // gaps 8+ dB below its peak at irregular intervals, music is steady
+  // or beat-regular) and the WORDS (textStableVsInterim: real speech
+  // grows from its interim into its final, music ASR churns different
+  // words for the same noise). The old gate read only loud frames
+  // (> -38 dB), so a turn's shape was one sample (range 0) and the
+  // peak-above-floor rule did all the work — any loud music passage
+  // cleared it, while a quiet "Hello" (peak just over -38, flat
+  // loud-only shape) was dropped. Whispers are quiet but close and
+  // syllabic, so the contour rule lets them through.
   // A flat, continuous sound at the floor level is background and is
   // dropped at the hold — no bubble, no turn, no brain call — and the
   // drop is logged with its reason and levels. This is the always-on
@@ -4298,6 +4365,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   var BG_RANGE_CLEAR_DB = 3;  // rule 2: peak must still clear the floor by this much
   var BG_FLOOR_UP = 0.15;     // floor step toward a louder room (per ~0.5s window)
   var BG_FLOOR_DOWN = 0.4;    // floor step toward a quieter room (per ~0.5s window)
+  var BG_DIP_DB = 8;          // a gap is a sample this far below the turn's peak
+  var BG_DIP_FRAC = 0.08;     // rule 2: at least this fraction of the turn must be gaps
+  var BG_DIP_RUNS = 2;        // rule 2: at least this many gap runs (>= BG_DIP_MIN_FRAMES each)
+  var BG_DIP_MIN_FRAMES = 3;  // a gap run must last this many meter frames (~50ms at 60fps)
+  var BG_DIP_CV = 0.35;       // rule 2: gap-interval irregularity (speech, not a beat grid)
+  var BG_SHORT_MS = 2500;     // rule 3: a "short" turn for the loud+stable allowance
   function ambientP10(samples){
     var n = samples ? samples.length : 0;
     if (!n) return -90;
@@ -4324,39 +4397,91 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   }
   function turnSpeechShape(samples){
     var n = samples ? samples.length : 0;
-    if (!n) return { n: 0, mean: -90, peak: -90, p10: -90, range: 0, flatFrac: 0 };
+    if (!n) return { n: 0, mean: -90, peak: -90, p10: -90, range: 0, flatFrac: 0, dipFrac: 0, dipRuns: 0, dipIrregular: false };
     var sum = 0, peak = -90;
     for (var i = 0; i < n; i++) { sum += samples[i]; if (samples[i] > peak) peak = samples[i]; }
     var mean = sum / n;
     var p10 = ambientP10(samples);
-    var flat = 0;
-    for (var j = 0; j < n; j++) if (Math.abs(samples[j] - mean) <= 3) flat++;
-    return { n: n, mean: Math.round(mean * 10) / 10, peak: Math.round(peak * 10) / 10, p10: Math.round(p10 * 10) / 10, range: Math.round((peak - p10) * 10) / 10, flatFrac: Math.round(flat / n * 100) / 100 };
+    var flat = 0, dips = 0;
+    var dipThresh = peak - BG_DIP_DB; // a real inter-syllable gap drops 8+ dB below the turn's peak
+    for (var j = 0; j < n; j++) {
+      if (Math.abs(samples[j] - mean) <= 3) flat++;
+      if (samples[j] <= dipThresh) dips++;
+    }
+    // Dip runs: maximal runs of dip samples lasting >= BG_DIP_MIN_FRAMES.
+    // Single-frame flicker is meter noise, not a gap. The trailing
+    // quiet after the last word counts as one run; a one-word burst has
+    // exactly that run, real speech has two or more.
+    var runStarts = [];
+    var k = 0;
+    while (k < n) {
+      if (samples[k] <= dipThresh) {
+        var start = k;
+        while (k < n && samples[k] <= dipThresh) k++;
+        if (k - start >= BG_DIP_MIN_FRAMES) runStarts.push(start);
+      } else k++;
+    }
+    // Dip irregularity: speech gaps land at irregular intervals
+    // (syllables are not a metronome); a beat grid spaces them evenly.
+    // Needs >= 3 runs (2 intervals) to judge; fewer runs fall back to
+    // text stability in the gate.
+    var dipIrregular = false;
+    if (runStarts.length >= 3) {
+      var gaps = [];
+      for (var g = 1; g < runStarts.length; g++) gaps.push(runStarts[g] - runStarts[g - 1]);
+      var gsum = 0;
+      for (var h = 0; h < gaps.length; h++) gsum += gaps[h];
+      var gmean = gsum / gaps.length;
+      var gvar = 0;
+      for (var m = 0; m < gaps.length; m++) gvar += (gaps[m] - gmean) * (gaps[m] - gmean);
+      var gstd = Math.sqrt(gvar / gaps.length);
+      dipIrregular = gmean > 0 && (gstd / gmean) >= BG_DIP_CV;
+    }
+    return { n: n, mean: Math.round(mean * 10) / 10, peak: Math.round(peak * 10) / 10, p10: Math.round(p10 * 10) / 10, range: Math.round((peak - p10) * 10) / 10, flatFrac: Math.round(flat / n * 100) / 100, dipFrac: Math.round(dips / n * 100) / 100, dipRuns: runStarts.length, dipIrregular: dipIrregular };
   }
   // The background gate. Runs at hold-fire, the one choke point before
   // a turn reaches the brain. Returns {accept, reason}. Rules, in order:
-  //  1. Peak clears the learned floor by BG_CLEAR_DB -> speech, accept.
-  //  2. Strong syllabic modulation (range >= BG_RANGE_DB) and the peak
-  //     still clears the floor by BG_RANGE_CLEAR_DB -> close speech or
-  //     a whisper over background, accept.
-  //  3. No energy evidence at all (empty samples — a whisper too quiet
+  //  1. No energy evidence at all (empty samples — a whisper too quiet
   //     for the meter, or a turn with no meter running) -> accept; we
   //     cannot judge what we cannot hear, and losing a real turn is
   //     worse than answering a stray one. Logged as no-evidence.
-  //  Otherwise the turn never rose above the room and never modulated
-  //  like speech: background (music, TV, a distant voice), discard.
-  //  The floor is only used once learned; until then rule 1 uses -60
-  //  dB (a quiet room) so early turns are judged on modulation alone.
-  function backgroundGate(energy, shape, floorDb){
+  //  2. Syllabic speech: the turn's level contour has real inter-
+  //     syllable gaps (dipFrac >= BG_DIP_FRAC, at least BG_DIP_RUNS gap
+  //     runs) and the gaps are irregular like speech, or the words
+  //     were stable (textStable) — and the peak clears the floor by
+  //     BG_RANGE_CLEAR_DB. This is the rule that lets a quiet "Hello"
+  //     or a whisper through: quiet but close and syllabic, with
+  //     stable words. Sustained music has no gaps; beat music has
+  //     regular gaps and churned words, so it fails both halves.
+  //  3. Short loud turn: the peak clears the floor by BG_CLEAR_DB,
+  //     the turn is short (under BG_SHORT_MS of speech — one crisp
+  //     burst, no measurable contour), and the words were stable.
+  //     A bare "yes" or "More patience" lands here when it has no
+  //     internal gaps.
+  //  Otherwise the turn never modulated like speech and its words
+  //  never settled: background (music, TV, a distant voice), discard.
+  //  The floor is only used once learned; until then rules 2/3 use -60
+  //  dB (a quiet room). KNOWN HOLE, stated plainly: a clearly-sung
+  //  lyric that the recognizer transcribes stably can still pass rule
+  //  2 — the floor adapting to the music and the 3 dB bar keep it
+  //  rare, and one Stop tap ends it. The gate is a filter, not a wall.
+  function backgroundGate(energy, shape, floorDb, textStable, talkMs){
     var floor = (typeof floorDb === "number" && isFinite(floorDb)) ? floorDb : -60;
-    var peak = energy && typeof energy.peakDb === "number" ? energy.peakDb : -90;
-    var range = shape && typeof shape.range === "number" ? shape.range : 0;
+    // Peak from the contour samples, not from energy: energy only sees
+    // loud frames (> -38 dB), so a whisper's energy peak is -90 and the
+    // gate would reject the very turns rule 2 exists for. shape.peak is
+    // the loudest frame actually heard, loud or quiet.
+    var peak = (shape && typeof shape.peak === "number" && shape.peak > -90) ? shape.peak : (energy && typeof energy.peakDb === "number" ? energy.peakDb : -90);
+    var dipFrac = shape && typeof shape.dipFrac === "number" ? shape.dipFrac : 0;
+    var dipRuns = shape && typeof shape.dipRuns === "number" ? shape.dipRuns : 0;
+    var dipIrregular = !!(shape && shape.dipIrregular);
     var n = shape && typeof shape.n === "number" ? shape.n : 0;
     var above = Math.round((peak - floor) * 10) / 10;
     if (n === 0) return { accept: true, reason: "no energy evidence (meter silent) — passing through, logged" };
-    if (peak - floor >= BG_CLEAR_DB) return { accept: true, reason: "peak " + above + " dB above the room floor (" + Math.round(floor) + " dB)" };
-    if (range >= BG_RANGE_DB && peak - floor >= BG_RANGE_CLEAR_DB) return { accept: true, reason: "speech-like modulation (range " + range + " dB), peak " + above + " dB above floor" };
-    return { accept: false, reason: "background: peak only " + above + " dB above the room floor (" + Math.round(floor) + " dB), flat (range " + range + " dB, " + Math.round((shape.flatFrac || 0) * 100) + "% of samples near the mean)" };
+    var syllabic = dipFrac >= BG_DIP_FRAC && dipRuns >= BG_DIP_RUNS && (dipIrregular || !!textStable);
+    if (syllabic && peak - floor >= BG_RANGE_CLEAR_DB) return { accept: true, reason: "syllabic speech (dips " + Math.round(dipFrac * 100) + "% of the turn, " + dipRuns + " gaps" + (dipIrregular ? ", irregular" : ", stable words") + "), peak " + above + " dB above floor" };
+    if (peak - floor >= BG_CLEAR_DB && !!textStable && (typeof talkMs !== "number" || talkMs < BG_SHORT_MS)) return { accept: true, reason: "short loud turn, stable words, peak " + above + " dB above floor" };
+    return { accept: false, reason: "background: no syllabic structure (dips " + Math.round(dipFrac * 100) + "%, " + dipRuns + " gaps" + (dipIrregular ? ", irregular" : "") + ", words " + (textStable ? "stable" : "unstable") + "), peak only " + above + " dB above the room floor (" + Math.round(floor) + " dB)" };
   }
   // AUTOMATIC WHISPER DETECTION (Dec 10, 2026 — Freddy: "the whisper
   // should be automatic no need"). Thresholds settled here, in one
@@ -4595,11 +4720,20 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         } else {
           if (isSilenced()) { silencedUntil = 0; unmuteBotAudio(); dbg("SILENCE", "User spoke — silence mode off"); }
           if (reflectiveSilence) { reflectiveSilence = false; dbg("SILENCE", "User spoke again — reflective silence over"); }
+          var prevInterim = interimUserText;
           userInterim(interim);
           // The user is still speaking mid-thought: a held turn waits
           // for the real finish, so re-arm the adaptive hold instead
-          // of letting it fire on the pause.
-          if (pendingTurnTimer) armTurnHold();
+          // of letting it fire on the pause. But only when the interim
+          // carries the conversation forward — music makes the
+          // recognizer churn the same audio into different words, and
+          // re-arming on churn lets background audio hold a real turn
+          // hostage forever (Dec 10 log: music kept the reply from
+          // ever sending). A churned interim does not re-arm.
+          if (pendingTurnTimer) {
+            if (interimContinues(interim, prevInterim)) armTurnHold();
+            else dbg("BG-GUARD", "Interim churn (background?) — hold not re-armed: \"" + interim.slice(0, 40) + "\"");
+          }
         }
       }
       if (finalText) finalizeTurn(finalText);
@@ -4773,10 +4907,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   // page keeps listening: if the user resumes (interim results, or
   // another final), the new words merge into the same turn and the
   // window re-arms. The window scales with how much the user has been
-  // talking in this turn — 6s base, +500ms per second of speech,
-  // capped at 15s — so a five- or ten-second pause mid-thought after a
-  // long stretch of talking is tolerated, while a short turn still
-  // answers without a long dead wait. The coach re-enters only when
+  // talking in this turn — 1500ms base, +250ms per second of speech,
+  // capped at 8s, minus the quiet already observed (see holdWaitMs) —
+  // so a five- or ten-second pause mid-thought after a long stretch of
+  // talking is tolerated, while a short turn still answers without a
+  // long dead wait. The coach re-enters only when
   // the user has actually finished, judged from the speech pattern,
   // not from a timer.
   // (Dec 9, 2026: Freddy — after a stop the agent listens and
@@ -4789,32 +4924,37 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   // interruption window; the floor is now 6s so a sentence pause or a
   // thinking pause never ends the turn on its own.)
   var pendingTurnText = "";       // final transcripts held for the window, merged
+  var pendingTurnTextStable = false; // at least one final in this turn matched its interim (see textStableVsInterim) — the guard's text evidence
   var pendingTurnAfterStop = false; // the held turn is the first after a stop
   var pendingTurnTimer = 0;       // the adaptive hold timer
   var pendingTurnEndedAt = 0;     // when the last held final arrived
   var turnSpeechTotalMs = 0;      // ms of user speech in this turn (see trackUserSpeech)
   var afterStopPending = false;   // set by requestStop, consumed by the next sent turn — interim results must not clear it (they clear reflectiveSilence, which is the silence flag, not the stop-over flag)
   // TWO-TIER HOLD (Dec 10, 2026 — Freddy: "shortest response time
-  // possible"). The 6s floor is the biggest single slice of
-  // response time (measured: hold 6–15s vs brain ~1.3s, first clip
-  // ~4–7s). A turn whose merged text ends with terminal punctuation
-  // (. ? !, not an ellipsis) is a finished sentence, so it takes the
-  // FAST tier (3s) instead of the slow formula. TRADEOFF, stated
-  // plainly: a pause over 3s after a finished sentence WILL send the
-  // turn, so a long thinking pause between sentences can still get
-  // interrupted — the Dec 9 misfires happened at 1.9–2.5s holds, and
-  // 3s sits just above that measured pause zone, it does not clear
-  // it by a mile. Anything without terminal punctuation (trailing
-  // off, "and...", "so...") keeps the slow tier, and a resumed final
-  // or interim re-arms the hold either way. If interruptions come
-  // back, the one-line fix is raising FAST_HOLD_MS; if Freddy wants
-  // it more aggressive, 1500ms is the floor the Dec 9 data warns
-  // against. The fast tier never fires on a one-word turn: a bare
-  // "yeah." is not a finished thought.
+  // possible", then Dec 10 6:52 PM: "she takes forever to respond").
+  // The old 6s floor was the biggest single slice of response time:
+  // a 2-word turn ("More patience", 3.7s of speech) sat 7834ms
+  // before the brain was even called, while the brain itself took
+  // ~1.8s and first audio ~1s. The floor is now 1500ms + 250ms per
+  // second of speech, capped at 8s — a short turn answers in ~2s, a
+  // 10s turn waits 4s, a 20s turn 6.5s. A finished sentence caps at
+  // the FAST tier (3s), but a short finished turn still takes the
+  // faster scaled value — the cap is a ceiling, not a floor. TRADEOFF,
+  // stated plainly: the Dec 9 misfires happened at 1.9–2.5s holds on
+  // LONG turns, and a 5s turn now holds 2750ms, just above that zone
+  // — a long thinking pause after a medium turn can still fire early,
+  // and the re-arm on resumed speech is the only protection. If
+  // interruptions come back, the one-line fix is raising the slope or
+  // the base; if Freddy wants it more aggressive, the quiet credit
+  // (see holdWaitMs) already spends the silence the browser waited.
+  // The fast tier is a cap, not a trigger: a one-word "yeah." ends in
+  // terminal punctuation, so turnEndsFinished calls it finished, but
+  // the scaled hold for a sub-second turn is already ~1600ms — below
+  // the cap — so the cap never slows a short turn down.
   function turnHoldMs(){
-    return Math.min(15000, 6000 + Math.round(turnSpeechTotalMs * 0.5));
+    return Math.min(8000, 1500 + Math.round(turnSpeechTotalMs * 0.25));
   }
-  var FAST_HOLD_MS = 3000; // fast tier: a finished sentence waits this long, not the slow formula (see comment above)
+  var FAST_HOLD_MS = 3000; // fast tier: a finished sentence waits this long at most, not the slow formula (see comment above)
   function turnEndsFinished(t){
     var s = String(t || "").replace(/\s+$/g, "");
     if (!s) return false;
@@ -4833,16 +4973,40 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     return false;
   }
   function holdMsFor(text){
-    if (turnEndsFinished(text)) return FAST_HOLD_MS;
+    // A finished sentence caps at the fast tier, but a short finished
+    // turn still takes the faster scaled value — the cap is a ceiling,
+    // not a floor.
+    if (turnEndsFinished(text)) return Math.min(FAST_HOLD_MS, turnHoldMs());
     return turnHoldMs();
+  }
+  // QUIET CREDIT (Dec 10, 2026 — the hold must be measured from when
+  // the user STOPPED speaking, not from when the final arrived: the
+  // browser already waited its own utterance-end gap before delivering
+  // the final, and the meter marked the last loud frame 800ms+ earlier.
+  // Without the credit, a short turn waits the recognition gap AND the
+  // full hold (Dec 10 log: "More patience" sat 7834ms). The credit is
+  // the quiet already observed, capped at 1500ms, and the wait never
+  // drops below 600ms — a resumed final still has a beat to merge.
+  // lastLoudAt is the last frame the mic heard above -38 dB, whatever
+  // segment it belonged to; a stale value (> 10s old, or no loud frame
+  // at all this turn) earns no credit.
+  function holdWaitMs(text){
+    var baseMs = holdMsFor(text);
+    var quietCredit = 0;
+    if (lastLoudAt && Date.now() - lastLoudAt < 10000) {
+      quietCredit = Math.min(1500, Math.max(0, Date.now() - lastLoudAt));
+    }
+    return { waitMs: Math.max(600, baseMs - quietCredit), quietCredit: quietCredit, baseMs: baseMs };
   }
   function armTurnHold(){
     if (pendingTurnTimer) clearTimeout(pendingTurnTimer);
-    var waitMs = holdMsFor(pendingTurnText); // fast tier on a finished sentence, slow tier otherwise
+    var hold = holdWaitMs(pendingTurnText); // scaled hold minus the quiet already observed
+    var waitMs = hold.waitMs;
     pendingTurnTimer = setTimeout(function(){
       pendingTurnTimer = 0;
       if (!running) { pendingTurnText = ""; pendingTurnAfterStop = false; return; }
       var text = pendingTurnText; pendingTurnText = "";
+      var talkMs = turnSpeechTotalMs; // ms of user speech in this turn — read BEFORE the reset below
       var afterStop = pendingTurnAfterStop; pendingTurnAfterStop = false;
       var heldUserBubble = currentUserBubble;
       currentUserBubble = null;
@@ -4858,11 +5022,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       // no brain call — and the drop is logged with its reason and
       // levels. The bubble may already show the words, so it is taken
       // down exactly like the self-echo net does.
-      var shape = turnSpeechShape(energySamples);
-      var gate = backgroundGate(energy, shape, ambientFloorDb);
-      dbg("BG-GUARD", "Turn shape: " + JSON.stringify(shape) + " | room floor: " + (ambientFloorDb == null ? "(still learning)" : Math.round(ambientFloorDb) + " dB") + " | " + gate.reason);
+      var shape = turnSpeechShape(turnShapeSamples);
+      var gate = backgroundGate(energy, shape, ambientFloorDb, pendingTurnTextStable, talkMs);
+      dbg("BG-GUARD", "Turn shape: " + JSON.stringify(shape) + " | room floor: " + (ambientFloorDb == null ? "(still learning)" : Math.round(ambientFloorDb) + " dB") + " | text stable: " + pendingTurnTextStable + " | " + gate.reason);
       if (!gate.accept) {
         bgDroppedCount++;
+        pendingTurnTextStable = false;
+        specLogResetTurn(); // a dropped turn must not poison the next turn's pre-warm measurement with its candidates
         dbg("BG-GUARD", "Dropped background turn (no brain call): \"" + text.slice(0, 60) + "\"");
         if (heldUserBubble) {
           try { heldUserBubble.wrap.parentNode.removeChild(heldUserBubble.wrap); } catch(e) {}
@@ -4872,12 +5038,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         }
         return;
       }
+      pendingTurnTextStable = false; // consumed by this turn's gate
       // AUTOMATIC WHISPER: the turn passed the background gate, so it
       // is speech, not background — now decide whether it was a
       // whisper. The flag rides in the energy payload to the brain.
       energy.whisper = isWhisperTurn(energy, shape);
       if (energy.whisper) dbg("WHISPER", "Whisper turn detected (mean " + energy.meanDb + " dB, range " + shape.range + " dB) — reply will come back soft");
-      dbg("TURN", "User finished after a " + waitMs + "ms " + (waitMs === FAST_HOLD_MS ? "fast" : "adaptive") + " hold — sending the turn");
+      dbg("TURN", "User finished after a " + waitMs + "ms " + (turnEndsFinished(text) ? "fast" : "adaptive") + " hold (base " + hold.baseMs + "ms, quiet credit " + hold.quietCredit + "ms) — sending the turn");
       specLogMeasureFinal(text); // SPEC-LOG: turn reached the brain — measure exact-match, then clear candidates
       sendCoachTurn(text, energy, afterStop ? { afterStop: true } : {});
     }, waitMs);
@@ -4885,6 +5052,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   function cancelTurnHold(){
     if (pendingTurnTimer) { clearTimeout(pendingTurnTimer); pendingTurnTimer = 0; }
     pendingTurnText = ""; pendingTurnAfterStop = false;
+    pendingTurnTextStable = false;
     specLogResetTurn(); // SPEC-LOG: abandoned hold — candidates do not count
     turnSpeechTotalMs = 0;
     resetUserTurnText();
@@ -5026,6 +5194,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       resetUserTurnText();
       return;
     }
+    // Text evidence for the background guard: compare this final with
+    // the interim it came from BEFORE userTranscript clears the interim.
+    // OR-accumulated across the turn's finals; reset at hold-fire/cancel.
+    pendingTurnTextStable = pendingTurnTextStable || textStableVsInterim(finalText, interimUserText);
     userTranscript(finalText);
     if (isStopRequest(finalText)) {
       cancelTurnHold();
