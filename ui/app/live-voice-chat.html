@@ -2338,6 +2338,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     audioUnlocked = true;
     dbg("AUDIO-ROUTE", "Audio unlocked (" + reason + ") — clips can play");
     retryPendingLockedClip();
+    if (typeof startRouteKeepAlive === "function") { try { startRouteKeepAlive(); } catch(e) {} }
   }
   function unlockAudioFromTap(reason){
     try { declareAudioSession("play-and-record", reason); } catch(e) {}
@@ -2858,6 +2859,148 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
     return list;
   }
+  // ---------- Fast-start stream + first-word pad + route keep-alive (Dec 10, 2026) ----------
+  // DIAGNOSIS: ManagedMediaSource never opened on iOS — it is built
+  // around HLS segments, not raw MP3 chunks, so every reply waited
+  // for the whole file. The fast-start path plays the first ~2s of
+  // the stream as a plain <audio> blob the moment enough bytes
+  // arrive, then the remainder as a second blob when the first ends.
+  // Plain <audio> + blob URLs are the proven path on Freddy's iPhone;
+  // no MediaSource is involved at all.
+  // FIRST WORD: the audio route (speaker/Bluetooth) takes a fraction
+  // of a second to activate after silence, and the first word of a
+  // clip was being cut. Two guards: (1) a looping silent WAV holds
+  // the route open once sound is unlocked, and (2) every clip is
+  // padded with ~0.24s of silence so the cut eats silence instead
+  // of the first word.
+  var MP3_BR = { 3: [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], 2: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160], 0: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160] }; // kbps by MPEG version (3=MPEG-1, 2=MPEG-2, 0=MPEG-2.5), Layer III
+  var MP3_SR = { 3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000] }; // Hz by MPEG version
+  function mp3FrameInfo(b, o){
+    // One MP3 frame header at offset o of a Uint8Array: { len, bitrate, samplerate } or null.
+    // The clip service renders MPEG-2 Layer III, 128 kbps, 24 kHz (frame 384 bytes) — but the
+    // parser reads the header, never assumes it, so a render at other parameters still slices cleanly.
+    if (!b || o + 4 > b.length) return null;
+    if (b[o] !== 0xFF || (b[o + 1] & 0xE0) !== 0xE0) return null;
+    var ver = (b[o + 1] >> 3) & 0x3;
+    var layer = (b[o + 1] >> 1) & 0x3;
+    var brIdx = (b[o + 2] >> 4) & 0xF;
+    var srIdx = (b[o + 2] >> 2) & 0x3;
+    var pad = (b[o + 2] >> 1) & 0x1;
+    if (ver === 1 || layer !== 1 || brIdx === 0 || brIdx === 15 || srIdx === 3) return null;
+    var br = MP3_BR[ver][brIdx] * 1000;
+    var sr = MP3_SR[ver][srIdx];
+    var len = ((ver === 3 ? 144 : 72) * br / sr) + pad;
+    if (len <= 0) return null;
+    return { len: len, bitrate: br, samplerate: sr };
+  }
+  function mp3SkipId3(b){
+    if (b && b.length >= 10 && b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) {
+      return 10 + (((b[6] & 0x7F) << 21) | ((b[7] & 0x7F) << 14) | ((b[8] & 0x7F) << 7) | (b[9] & 0x7F));
+    }
+    return 0;
+  }
+  function mp3FirstFrameInfo(bytes){
+    if (!bytes || !bytes.length) return null;
+    return mp3FrameInfo(bytes, mp3SkipId3(bytes));
+  }
+  function lastCompleteFrameBoundary(bytes, end){
+    // Offset of the last complete MP3 frame ending at or before end
+    // (0 when no complete frame fits). The fast-start path slices
+    // segment 1 here, so a <audio> blob never starts or ends
+    // mid-frame — a truncated frame decodes as a click or an error.
+    if (!bytes || !bytes.length) return 0;
+    var o = mp3SkipId3(bytes);
+    if (o >= end) return 0;
+    var last = 0;
+    while (o + 4 <= end) {
+      var f = mp3FrameInfo(bytes, o);
+      if (!f) break;
+      if (o + f.len > end) break;
+      o += f.len;
+      last = o;
+    }
+    return last;
+  }
+  function base64ToBytes(s){
+    var bin = atob(s);
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  // ~0.24s of digital silence, 10 MP3 frames at 128 kbps / 24 kHz
+  // (the clip service's render parameters), generated with ffmpeg
+  // from anullsrc. Prepended to every clip so a route-activation cut
+  // eats silence instead of the first word. Verified: decodes as
+  // -91 dB (the 16-bit floor) and adds 0.216s to a clip's duration.
+  var PAD_SILENCE_128K24K = "//PEwAAAAAAAAAAAAEluZm8AAAAPAAAALAAAQ4AACwsRERYWHBwcIiInJy0tMzMzODg+PkRESUlJT09VVVtbW2BgZmZsbHFxcXd3fX2CgoiIiI6Ok5OZmZmfn6SkqqqwsLC2tru7wcHHx8fMzNLS2NjY3d3j4+np7u7u9PT6+v//AAAAAExhdmM2Mi4yOAAAAAAAAAAAAAAAACQDAAAAAAAAAEOA6js2NAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//PExAAAAANIAAAAAExBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//PExAAAAANIAAAAAExBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//PExAAAAANIAAAAAExBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//PExAAAAANIAAAAAExBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//PExAAAAANIAAAAAExBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//PExAAAAANIAAAAAExBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//PExAAAAANIAAAAAExBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//PExAAAAANIAAAAAExBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//PExAAAAANIAAAAAExBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV";
+  function padClipSrc(src){
+    // Promise<string>: the clip's bytes with the silence pad
+    // prepended, as a fresh blob URL — or the original src when
+    // anything about the pad fails. Never rejects, never silences
+    // a reply over a pad.
+    return new Promise(function(resolve){
+      try {
+        if (typeof fetch !== "function" || typeof Blob !== "function" || typeof URL === "undefined" || !URL.createObjectURL) { resolve(src); return; }
+        fetch(src).then(function(r){ return r.arrayBuffer(); }).then(function(ab){
+          var bytes = new Uint8Array(ab);
+          if (!mp3FirstFrameInfo(bytes)) { resolve(src); return; }
+          var pad = base64ToBytes(PAD_SILENCE_128K24K);
+          var out = new Uint8Array(pad.length + bytes.length);
+          out.set(pad, 0);
+          out.set(bytes, pad.length);
+          resolve(URL.createObjectURL(new Blob([out], { type: "audio/mpeg" })));
+        }, function(){ resolve(src); });
+      } catch(e) { resolve(src); }
+    });
+  }
+  // Route keep-alive: 1s of silence (8 kHz mono 8-bit PCM WAV,
+  // ffmpeg anullsrc) looped on its own <audio> element. Started the
+  // moment sound unlocks and at every clip fetch, stopped 3s after
+  // a turn ends (or at once on session stop / page hide). Holding
+  // the audio session open means the route is already live when a
+  // clip starts, so the first word is not lost to activation.
+  // Never wired to the analyser or MediaSession; silent by content.
+  var KEEPALIVE_WAV = "data:audio/wav;base64,UklGRoYfAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgATElTVBoAAABJTkZPSVNGVA4AAABMYXZmNjIuMTIuMTAyAGRhdGFAHwAAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIA=";
+  var routeKeepAlive = null;
+  var routeKeepAliveTimer = 0;
+  function ensureRouteKeepAlive(){
+    if (routeKeepAlive) return routeKeepAlive;
+    routeKeepAlive = document.createElement("audio");
+    routeKeepAlive.setAttribute("playsinline", "");
+    routeKeepAlive.loop = true;
+    routeKeepAlive.preload = "auto";
+    routeKeepAlive.src = KEEPALIVE_WAV;
+    routeKeepAlive.volume = 1;
+    try { routeKeepAlive.disableRemotePlayback = true; } catch(e) {}
+    routeKeepAlive.style.cssText = "position:absolute;width:1px;height:1px;opacity:0;pointer-events:none";
+    routeKeepAlive.setAttribute("aria-hidden", "true");
+    document.body.appendChild(routeKeepAlive);
+    return routeKeepAlive;
+  }
+  function startRouteKeepAlive(){
+    try {
+      if (typeof audioUnlocked === "undefined" || !audioUnlocked) return;
+      if (routeKeepAliveTimer) { clearTimeout(routeKeepAliveTimer); routeKeepAliveTimer = 0; }
+      ensureRouteKeepAlive();
+      if (routeKeepAlive.paused) { var p = routeKeepAlive.play(); if (p && p.catch) p.catch(function(){}); }
+    } catch(e) {}
+  }
+  function stopRouteKeepAlive(){
+    try {
+      if (routeKeepAliveTimer) { clearTimeout(routeKeepAliveTimer); routeKeepAliveTimer = 0; }
+      if (routeKeepAlive && !routeKeepAlive.paused) routeKeepAlive.pause();
+    } catch(e) {}
+  }
+  function scheduleRouteKeepAliveStop(){
+    try {
+      if (routeKeepAliveTimer) clearTimeout(routeKeepAliveTimer);
+      routeKeepAliveTimer = setTimeout(function(){
+        routeKeepAliveTimer = 0;
+        if (typeof clipAudio !== "undefined" && clipAudio && !clipAudio.paused) return; // a clip is sounding — keep the route
+        stopRouteKeepAlive();
+      }, 3000);
+    } catch(e) {}
+  }
   function fetchClipStream(text, voiceId, opts){
     // Streaming fetch: returns a Promise of { reader, firstChunk,
     // ctrl, timer, url } once the FIRST byte is in hand, or null when
@@ -2890,9 +3033,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         var reader = res.body.getReader();
         // First-byte wait: the fetch resolves at headers, but a hung
         // render holds the body open with no bytes. If no chunk lands
-        // in STREAM_FIRST_BYTE_MS, abort and try the next endpoint.
+        // in the first-byte budget (opts.firstByteMs, or
+        // STREAM_FIRST_BYTE_MS), abort and try the next endpoint.
         return new Promise(function(resolve, reject){
-          firstByteTimer = setTimeout(function(){ if (ctrl) ctrl.abort(); reject(new Error("first byte timeout")); }, STREAM_FIRST_BYTE_MS);
+          var firstByteMs = (opts && opts.firstByteMs) || STREAM_FIRST_BYTE_MS;
+          firstByteTimer = setTimeout(function(){ if (ctrl) ctrl.abort(); reject(new Error("first byte timeout")); }, firstByteMs);
           reader.read().then(function(result){
             if (firstByteTimer) clearTimeout(firstByteTimer);
             if (result.done) { reject(new Error("empty stream")); return; }
@@ -3379,18 +3524,200 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       streamClipFailed("streamed clip never started");
     }, 10000);
   }
+  function playStreamedFastStart(chunkText, voiceId, speech, bubbleObj, myToken, opts){
+    // FAST-START STREAM (Dec 10, 2026): plays the first ~2s of a
+    // streamed clip as a plain <audio> blob the moment enough bytes
+    // arrive, then the remainder as a second blob when the first
+    // ends. First audio lands ~1s after the brain answers on a warm
+    // chain (first byte ~0.5s + ~0.35s to buffer 2s of audio),
+    // instead of waiting for the whole file (~3-7s through the
+    // tunnel). The whole-file blob is the fallback for any stream
+    // failure before the first byte — never a silent reply when the
+    // bytes could arrive another way. Chunks 2+ rarely reach this:
+    // playChunkNow plays their prefetched blob instead.
+    opts = opts || {};
+    var cacheKey = (voiceId || "") + "\n" + chunkText;
+    var seg1RevealFrac = (opts.revealFrom != null) ? opts.revealFrom : 0;
+    function tokenDead(){ return myToken !== speakToken; }
+    function playWholeFileFallback(){
+      if (tokenDead()) return;
+      if (typeof fetchClipBlob !== "function") { if (opts.onClipFail) opts.onClipFail("clip fetch failed"); else failClipSilently(opts.fullText || chunkText, bubbleObj, myToken, "clip fetch failed"); return; }
+      fetchClipBlob(chunkText, voiceId).then(function(blob){
+        if (tokenDead()) return;
+        if (blob) { clipAudioUrl = URL.createObjectURL(blob); playClipSource(clipAudioUrl, true, chunkText, speech, bubbleObj, myToken, opts); }
+        else if (opts.onClipFail) opts.onClipFail("clip fetch failed");
+        else failClipSilently(opts.fullText || chunkText, bubbleObj, myToken, "clip fetch failed");
+      }, function(){
+        if (tokenDead()) return;
+        if (opts.onClipFail) opts.onClipFail("clip fetch failed");
+        else failClipSilently(opts.fullText || chunkText, bubbleObj, myToken, "clip fetch failed");
+      });
+    }
+    function startStream(){
+      if (typeof fetchClipStream !== "function") { playWholeFileFallback(); return; }
+      // Fast-start: a stream that will not start in 3s is a dead
+      // endpoint — fall back to the whole file instead of waiting
+      // the 15s first-byte budget.
+      fetchClipStream(chunkText, voiceId, { firstByteMs: 3000 }).then(function(s){
+        if (tokenDead()) { if (s && s.ctrl) { try { s.ctrl.abort(); } catch(e) {} } if (s && s.timer) { try { clearTimeout(s.timer); } catch(e) {} } return; }
+        if (!s || !s.firstChunk) { playWholeFileFallback(); return; }
+        runStream(s);
+      }, function(){ if (tokenDead()) return; playWholeFileFallback(); });
+    }
+    function runStream(s){
+      streamAbortCtrl = s.ctrl || null;
+      var parts = [s.firstChunk];
+      var bytesPerSec = 16000; // 128 kbps render; corrected from the first frame below
+      var firstInfo = null;
+      try { firstInfo = mp3FirstFrameInfo(s.firstChunk instanceof Uint8Array ? s.firstChunk : new Uint8Array(s.firstChunk)); } catch(e) {}
+      if (firstInfo && firstInfo.bitrate) bytesPerSec = firstInfo.bitrate / 8;
+      // Segment 1 holds ~2s of audio: long enough that the stream
+      // (which renders ~4x real-time locally) almost always finishes
+      // before segment 1 ends, short enough that first audio stays
+      // near a second. A longer first sentence on a slow tunnel can
+      // still gap — segment 2 then plays the moment the stream
+      // completes, and the whole-file path would have been slower.
+      var seg1Target = Math.max(16384, Math.min(65536, Math.ceil(bytesPerSec * 2)));
+      var seg1Played = false;
+      var seg1Done = false;
+      var seg2Played = false;
+      var seg1Cut = 0;
+      var streamDone = false;
+      var streamFailed = false;
+      var settled = false;
+      function bytesSoFar(){ var t = 0; for (var i = 0; i < parts.length; i++) t += (parts[i].byteLength || parts[i].length || 0); return t; }
+      function concatParts(){
+        var total = bytesSoFar();
+        var out = new Uint8Array(total);
+        var off = 0;
+        for (var i = 0; i < parts.length; i++) { var p = parts[i] instanceof Uint8Array ? parts[i] : new Uint8Array(parts[i]); out.set(p, off); off += p.length; }
+        return out;
+      }
+      function clearStreamState(){
+        if (settled) return;
+        settled = true;
+        if (s.timer) { try { clearTimeout(s.timer); } catch(e) {} }
+        if (streamAbortCtrl === s.ctrl) streamAbortCtrl = null;
+      }
+      function abortStream(){
+        clearStreamState();
+        if (s.ctrl) { try { s.ctrl.abort(); } catch(e) {} }
+      }
+      function cacheStreamBytes(){
+        try {
+          if (typeof fetchClipBlob === "undefined" || !fetchClipBlob._blobs) return;
+          var all = concatParts();
+          if (!all.length) return;
+          var blob = new Blob([all], { type: "audio/mpeg" });
+          fetchClipBlob._blobs[cacheKey] = blob;
+          fetchClipBlob._cache = fetchClipBlob._cache || {};
+          fetchClipBlob._cache[cacheKey] = Promise.resolve(blob);
+          fetchClipBlob._order = fetchClipBlob._order || [];
+          if (fetchClipBlob._order.indexOf(cacheKey) < 0) fetchClipBlob._order.push(cacheKey);
+        } catch(e) {}
+      }
+      function advanceChunk(){
+        // Segment 2 is empty (the stream ended inside segment 1):
+        // the chunk ends exactly as a whole-file clip would.
+        if (tokenDead()) { fillBubbleText(bubbleObj, opts.fullText || chunkText); return; }
+        if (opts.onClipEnd) { opts.onClipEnd(); return; }
+        if (typeof finishReveal === "function") finishReveal();
+        if (typeof finishSpeakNow === "function") finishSpeakNow();
+      }
+      function playSeg2(){
+        if (seg2Played) return;
+        seg2Played = true;
+        clearStreamState();
+        if (tokenDead()) return;
+        var all = concatParts();
+        var rest = all.slice(seg1Cut);
+        if (!rest.length) { advanceChunk(); return; }
+        // Continuation segment: no pad (mid-sentence, route live),
+        // reveal continues where segment 1 left off.
+        var seg2Opts = {
+          revealFrom: seg1RevealFrac, revealTo: (opts.revealTo != null) ? opts.revealTo : 1, fullText: opts.fullText || chunkText,
+          onClipEnd: opts.onClipEnd || null, onClipFail: opts.onClipFail || null, noPad: true
+        };
+        clipAudioUrl = URL.createObjectURL(new Blob([rest], { type: "audio/mpeg" }));
+        playClipSource(clipAudioUrl, true, chunkText, speech, bubbleObj, myToken, seg2Opts);
+      }
+      function playSeg1(isWhole){
+        if (seg1Played) return;
+        var all = concatParts();
+        var cut = isWhole ? all.length : lastCompleteFrameBoundary(all, all.length);
+        if (cut <= 0) {
+          if (!isWhole && !streamDone && !streamFailed) return; // no complete frame yet — keep reading, pump retries
+          cut = all.length;
+        }
+        seg1Played = true;
+        seg1Cut = cut;
+        var seg1 = all.slice(0, cut);
+        // Reveal paces with the spoken words: segment 1 reveals its
+        // share of the chunk (audio seconds / estimated seconds).
+        var seg1Secs = seg1.length / bytesPerSec;
+        var estimatedSecs = Math.max(3, chunkText.length / 12.5);
+        var from = (opts.revealFrom != null) ? opts.revealFrom : 0;
+        var to = (opts.revealTo != null) ? opts.revealTo : 1;
+        seg1RevealFrac = from + (to - from) * Math.min(1, seg1Secs / estimatedSecs);
+        var seg1Opts = {
+          revealFrom: from, revealTo: seg1RevealFrac, fullText: opts.fullText || chunkText,
+          onClipEnd: function(){
+            seg1Done = true;
+            if (streamDone || streamFailed) playSeg2();
+            // Else segment 2 plays when the stream completes (pump's done/error path).
+          },
+          onClipFail: function(r){
+            clearStreamState();
+            if (tokenDead()) return;
+            playWholeFileFallback();
+          }
+        };
+        clipAudioUrl = URL.createObjectURL(new Blob([seg1], { type: "audio/mpeg" }));
+        playClipSource(clipAudioUrl, true, chunkText, speech, bubbleObj, myToken, seg1Opts);
+      }
+      function pump(){
+        if (tokenDead()) { abortStream(); return; }
+        s.reader.read().then(function(res){
+          if (tokenDead()) { abortStream(); return; }
+          if (res.done) {
+            streamDone = true;
+            cacheStreamBytes();
+            if (!seg1Played) playSeg1(true);
+            else if (seg1Done) playSeg2();
+            else clearStreamState(); // segment 2 plays on segment 1's end
+            return;
+          }
+          var v = res.value;
+          if (v && v.byteLength) parts.push(v);
+          if (!seg1Played && bytesSoFar() >= seg1Target) playSeg1(false);
+          if (!streamDone && !streamFailed) pump();
+        }, function(){
+          streamFailed = true;
+          if (!seg1Played) { clearStreamState(); playWholeFileFallback(); }
+          else if (seg1Done) playSeg2();
+          else clearStreamState(); // segment 2 plays on segment 1's end, from the bytes collected so far
+        });
+      }
+      pump();
+    }
+    startStream();
+  }
   function playChunkNow(chunkText, voiceId, speech, bubbleObj, myToken, opts){
     // Chooses streaming vs whole-file for ONE chunk and plays it.
     // opts is the playClipSource shape (revealFrom/revealTo/fullText/
     // onClipEnd/onClipFail). A completed blob (prefetched, or a
     // finished stream) wins over both — no re-render. Otherwise the
-    // stream plays when the device can play one; the whole-file fetch
-    // is the fallback when streaming is unavailable OR fails before
-    // the first byte. The reflective shush line and voice samples do
+    // stream plays: the fast-start path speaks the first ~2s as a
+    // plain <audio> blob while the rest streams in; the whole-file
+    // fetch is the fallback when streaming fails before the first
+    // byte. The reflective shush line and voice samples do
     // not use this: they keep the whole-file path.
     opts = opts || {};
     opts.voiceId = voiceId;
     var key = (voiceId || "") + "\n" + chunkText;
+    // ROUTE KEEP-ALIVE: the clip fetch starts here — open the audio
+    // route now so it is live ~1s before the first clip sounds.
+    if (typeof startRouteKeepAlive === "function") { try { startRouteKeepAlive(); } catch(e) {} }
     if (typeof fetchClipBlob !== "undefined" && fetchClipBlob._blobs && fetchClipBlob._blobs[key]) {
       var blob = fetchClipBlob._blobs[key];
       clipAudioUrl = URL.createObjectURL(blob);
@@ -3398,37 +3725,33 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       playClipSource(clipAudioUrl, true, chunkText, speech, bubbleObj, myToken, opts);
       return;
     }
-    // Dec 10, 2026 — Freddy's iPhone: ManagedMediaSource playback
-    // failed on every turn (onplay, then audio error + play()
-    // rejected), while the whole-file blob path is proven. Once a
-    // stream has failed to PLAY on this device, later turns skip the
-    // managed source entirely and go straight to the blob: retrying
-    // a broken player every turn would waste a render slot and ~2s
-    // per turn. A reload re-probes (the flag is session-scoped).
-    if (!streamBrokenThisSession && typeof streamPlaybackSupported === "function" && streamPlaybackSupported()) {
-      fetchClipStream(chunkText, voiceId).then(function(stream){
-        if (myToken !== speakToken) {
-          // The turn moved on while the stream was opening: free its
-          // render slot instead of leaving it running into a dead turn.
-          if (stream && stream.ctrl) { try { stream.ctrl.abort(); } catch(e) {} }
-          if (stream && stream.timer) { try { clearTimeout(stream.timer); } catch(e) {} }
-          fillBubbleText(bubbleObj, opts.fullText || chunkText);
-          return;
-        }
-        if (!stream) {
-          // Streaming failed before the first byte on every endpoint:
-          // fall through to the whole-file fetch rather than silencing
-          // the chunk.
-          fetchClipBlob(chunkText, voiceId).then(function(blob2){
-            if (myToken !== speakToken) { fillBubbleText(bubbleObj, opts.fullText || chunkText); return; }
-            if (!blob2) { if (opts.onClipFail) { opts.onClipFail("stream and blob fetch failed"); } else { failClipSilently(opts.fullText || chunkText, bubbleObj, myToken); } return; }
-            clipAudioUrl = URL.createObjectURL(blob2);
-            playClipSource(clipAudioUrl, true, chunkText, speech, bubbleObj, myToken, opts);
-          });
-          return;
-        }
-        playStreamClipSource(stream, chunkText, speech, bubbleObj, myToken, opts);
+    // An in-flight whole-file prefetch owns this chunk (chunk N+1 is
+    // prefetched while chunk N plays): wait for it and play the blob
+    // instead of starting a second render of the same chunk.
+    if (typeof fetchClipBlob !== "undefined" && fetchClipBlob._cache && fetchClipBlob._cache[key]) {
+      fetchClipBlob._cache[key].then(function(blob2){
+        if (myToken !== speakToken) { fillBubbleText(bubbleObj, opts.fullText || chunkText); return; }
+        if (!blob2) { if (opts.onClipFail) { opts.onClipFail("clip fetch failed"); } else { failClipSilently(opts.fullText || chunkText, bubbleObj, myToken); } return; }
+        clipAudioUrl = URL.createObjectURL(blob2);
+        playClipSource(clipAudioUrl, true, chunkText, speech, bubbleObj, myToken, opts);
+      }, function(){
+        if (myToken !== speakToken) { fillBubbleText(bubbleObj, opts.fullText || chunkText); return; }
+        if (opts.onClipFail) { opts.onClipFail("clip fetch failed"); } else { failClipSilently(opts.fullText || chunkText, bubbleObj, myToken); }
       });
+      return;
+    }
+    // Dec 10, 2026 — Freddy's iPhone: ManagedMediaSource playback
+    // failed on every turn (it never opened — MMS is HLS-oriented,
+    // not raw-MP3-chunk oriented), while the whole-file blob path is
+    // proven. The fast-start stream below retires MMS from the hot
+    // path: it plays the first ~2s of the stream as a plain <audio>
+    // blob the moment enough bytes arrive, then the remainder as a
+    // second blob. playStreamClipSource (the MMS player) stays
+    // defined but is no longer called from here. The stream needs no
+    // MediaSource at all, so this is not gated on
+    // streamPlaybackSupported().
+    if (typeof playStreamedFastStart === "function") {
+      playStreamedFastStart(chunkText, voiceId, speech, bubbleObj, myToken, opts);
       return;
     }
     fetchClipBlob(chunkText, voiceId).then(function(blob){
@@ -3585,18 +3908,40 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
     clipAudio.onended = function(){ endClip(); };
     clipAudio.onerror = function(){ clipPlaybackFailed("audio error"); };
-    var played = null;
-    try { played = clipAudio.play(); } catch(e) { clipPlaybackFailed("play() threw"); return; }
-    if (played && played.catch) played.catch(function(){ clipPlaybackFailed("play() rejected"); });
-    // Play-start watchdog: if onplay never fires, the turn would wait
-    // forever with speakingNow set and no audio. End it silently instead.
-    // (A stale timeout is a no-op: the clip already started or ended.)
-    setTimeout(function(){
-      if (clipStarted || clipEnded) return;
-      if (myToken !== speakToken) return;
-      dbg("CLIP", "Clip watchdog — play() never started the clip in 10s, ending the turn silently");
-      clipPlaybackFailed("clip never started");
-    }, 10000);
+    function startClipPlay(){
+      var played = null;
+      try { played = clipAudio.play(); } catch(e) { clipPlaybackFailed("play() threw"); return; }
+      if (played && played.catch) played.catch(function(){ clipPlaybackFailed("play() rejected"); });
+      // Play-start watchdog: if onplay never fires, the turn would wait
+      // forever with speakingNow set and no audio. End it silently instead.
+      // (A stale timeout is a no-op: the clip already started or ended.)
+      setTimeout(function(){
+        if (clipStarted || clipEnded) return;
+        if (myToken !== speakToken) return;
+        dbg("CLIP", "Clip watchdog — play() never started the clip in 10s, ending the turn silently");
+        clipPlaybackFailed("clip never started");
+      }, 10000);
+    }
+    // FIRST-WORD PAD (Dec 10, 2026): the audio route takes a fraction
+    // of a second to activate after silence, and the first word of a
+    // clip was being cut. Pad the clip with ~0.24s of silence so the
+    // cut eats silence instead of the first word. Continuation
+    // segments (opts.noPad) skip it — they start mid-sentence, and
+    // the route is already live by then. A pad failure plays the
+    // unpadded clip: never silence a reply over a pad.
+    if (!opts.noPad && typeof padClipSrc === "function") {
+      padClipSrc(src).then(function(padded){
+        if (myToken !== speakToken || clipEnded) return;
+        if (padded && padded !== src) {
+          if (isBlobUrl && clipAudioUrl) { try { URL.revokeObjectURL(clipAudioUrl); } catch(e) {} }
+          clipAudioUrl = padded; isBlobUrl = true;
+          clipAudio.src = padded;
+        }
+        startClipPlay();
+      }, function(){ if (myToken !== speakToken || clipEnded) return; startClipPlay(); });
+    } else {
+      startClipPlay();
+    }
   }
   function failClipSilently(fullText, bubbleObj, myToken, reason){
     // Dec 9, 2026 (Freddy): NO device-voice fallback, ever. If no clip
@@ -4647,7 +4992,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
     return out.slice(-10);
   }
-  function finishSpeakNow(){ var cb = speakDone; speakDone = null; speakingNow = false; speakingAgent = null; speakingVoice = null; setAgentDisc(preferredAgent, true); activeSpeakKey = null; lastSpeakEndAt = Date.now(); if (typeof resumeRecognitionAfterPlayback === "function") { try { resumeRecognitionAfterPlayback(); } catch(e) {} } if (cb) { try { cb(); } catch(e) {} } }
+  function finishSpeakNow(){ var cb = speakDone; speakDone = null; speakingNow = false; speakingAgent = null; speakingVoice = null; setAgentDisc(preferredAgent, true); activeSpeakKey = null; lastSpeakEndAt = Date.now(); if (typeof resumeRecognitionAfterPlayback === "function") { try { resumeRecognitionAfterPlayback(); } catch(e) {} } if (cb) { try { cb(); } catch(e) {} } if (typeof scheduleRouteKeepAliveStop === "function") { try { scheduleRouteKeepAliveStop(); } catch(e) {} } }
   var turnChain = Promise.resolve();
   var speakDone = null;
   var speakingNow = false;
@@ -5353,6 +5698,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   function onVisibilityChange(){
     if (document.hidden) {
       dbg("FOREGROUND", "Page hidden — background " + (bgAllowed ? "allowed: keeping session and recognition going as far as the browser allows" : "not allowed: pausing (recognition off, no new turns; a playing clip finishes)"));
+      if (typeof stopRouteKeepAlive === "function") { try { stopRouteKeepAlive(); } catch(e) {} }
       if (!bgAllowed && running) {
         bgPaused = true;
         cancelTurnHold(); // stop sending turns; held words are dropped, never sent half-formed
@@ -5361,6 +5707,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       return;
     }
     dbg("FOREGROUND", "Page visible again — background " + (bgAllowed ? "allowed" : "not allowed"));
+    if (typeof startRouteKeepAlive === "function") { try { startRouteKeepAlive(); } catch(e) {} }
     if (autoListenWaitingVisible && !running && !starting) { autoListenWaitingVisible = false; attemptAutoListen("became visible"); }
     if (bgPaused && running) {
       bgPaused = false;
@@ -5565,6 +5912,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     pendingLockedClip = null; // a queued reply dies with the session — its token is dead anyway
     unmuteBotAudio();
     stopCoachAudio();
+    if (typeof stopRouteKeepAlive === "function") { try { stopRouteKeepAlive(); } catch(e) {} }
     stopStateTicker();
     stopTimer();
     if (sessionStartedAt) { restoredElapsedMs = Date.now() - sessionStartedAt; sessionStartedAt = 0; }
