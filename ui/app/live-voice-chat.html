@@ -966,7 +966,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (/invalid.*(code|otp|token)|verification failed|incorrect/i.test(lower))
       return "That code is not right. Check your authenticator app and try again.";
     if (/expired/i.test(lower))
-      return "That setup expired. Tap 'Set up authenticator app' again for a fresh code.";
+      return "That window closed. Type the code showing now and tap Verify again.";
     return msg || "Authenticator setup failed. Try again.";
   }
   function totpShowSetup(show){
@@ -1227,15 +1227,15 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       totpShowSetup(true);
       var codeEl = document.getElementById("authTotpCode");
       if (codeEl) codeEl.focus();
-      return authClient.auth.mfa.challenge({ factorId: authTotpFactorId });
-    }).then(function(res){
-      if (!res) return { error: "enroll failed" };
-      if (res.error) return res; // enroll step already showed this error
-      if (!res.data || !res.data.id) {
-        authShowError(totpErrorText(res.error));
-        return { error: (res.error && res.error.message) || "challenge failed" };
-      }
-      authTotpChallengeId = res.data.id;
+      // Dec 11 2026, Freddy: do NOT create the MFA challenge here.
+      // The challenge lives only a few minutes, so creating it at
+      // enroll time started the clock before he had scanned the QR,
+      // and a correct current code failed as "expired" — then the
+      // error copy sent him back to setup, which hit the duplicate
+      // wall. The challenge is now created fresh on every Verify
+      // tap (see verifyTotpCode), so the window opens when he is
+      // ready and can never strand him.
+      authTotpChallengeId = null;
       authShowNotice("Code ready — scan it or open it in your app, then enter the 6-digit code.");
       return {};
     }).catch(function(err){
@@ -1246,27 +1246,40 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     });
   }
   function verifyTotpCode(code){
-    if (!authTotpFactorId || !authTotpChallengeId) {
+    if (!authTotpFactorId) {
       authShowError("Tap 'Set up authenticator app' first so there is a code to check.");
-      return Promise.resolve({ error: "no challenge" });
+      return Promise.resolve({ error: "no factor" });
     }
     var btn = document.getElementById("authTotpVerifyBtn");
     if (btn) { btn.disabled = true; btn.textContent = "Checking…"; }
-    return authClient.auth.mfa.verify({
-      factorId: authTotpFactorId,
-      challengeId: authTotpChallengeId,
-      code: code
-    }).then(function(res){
-      if (btn) { btn.disabled = false; btn.textContent = "Verify code"; }
-      if (res.error) { authShowError(totpErrorText(res.error)); return { error: res.error.message || "verify failed" }; }
-      authTotpExistingFactorId = authTotpFactorId;
-      authTotpFactorId = null;
-      authTotpChallengeId = null;
-      totpShowDone();
-      totpShowReset(true);
-      authShowNotice("Authenticator added — your account has a second way to sign in.");
-      setTimeout(hideAuthGate, 1200);
-      return {};
+    // Dec 11 2026, Freddy: open a fresh challenge window on every
+    // Verify tap, then check the code against it. The window can
+    // never be stale when he taps, so a correct code cannot fail
+    // as "expired" the way it did when the challenge was created
+    // at enroll time.
+    return authClient.auth.mfa.challenge({ factorId: authTotpFactorId }).then(function(ch){
+      if (ch.error || !ch.data || !ch.data.id) {
+        if (btn) { btn.disabled = false; btn.textContent = "Verify code"; }
+        authShowError(totpErrorText(ch.error));
+        return { error: (ch.error && ch.error.message) || "challenge failed" };
+      }
+      authTotpChallengeId = ch.data.id;
+      return authClient.auth.mfa.verify({
+        factorId: authTotpFactorId,
+        challengeId: authTotpChallengeId,
+        code: code
+      }).then(function(res){
+        if (btn) { btn.disabled = false; btn.textContent = "Verify code"; }
+        if (res.error) { authShowError(totpErrorText(res.error)); return { error: res.error.message || "verify failed" }; }
+        authTotpExistingFactorId = authTotpFactorId;
+        authTotpFactorId = null;
+        authTotpChallengeId = null;
+        totpShowDone();
+        totpShowReset(true);
+        authShowNotice("Authenticator added — your account has a second way to sign in.");
+        setTimeout(hideAuthGate, 1200);
+        return {};
+      });
     }).catch(function(err){
       if (btn) { btn.disabled = false; btn.textContent = "Verify code"; }
       authShowError(totpErrorText(err));
