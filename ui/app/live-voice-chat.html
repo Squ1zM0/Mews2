@@ -2589,7 +2589,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         // renders one clip at a time.
         dbg("CLIP", "Playing voice clip chunk " + (i + 1) + "/" + chunks.length + " (" + chunks[i].length + " chars)");
         playChunkNow(chunks[i], voiceId, speech, bubbleObj, myToken, chunkOpts);
-        if (i + 1 < chunks.length) fetchChunk(i + 1, { tunnelOnly: true }); // prefetch while this one plays — tunnel only, never the proxy: a prefetch queues behind the chunk still rendering and would 504 in the proxy's 9s window (see fetchClipBlob)
+        if (i + 1 < chunks.length) { if (typeof startStreamPrefetch === "function") startStreamPrefetch(chunks[i + 1], voiceId, myToken); else fetchChunk(i + 1, { tunnelOnly: true }); } // prefetch the NEXT chunk's stream while this one plays — its first bytes are buffered by the time this chunk ends, so the next chunk starts with no render gap (see startStreamPrefetch). Tunnel only, never the proxy: a prefetch queues behind the chunk still rendering and would 504 in the proxy's 9s window (see fetchClipBlob)
         return;
       }
       var thisFetch = fetchChunk(i); // start this chunk first — the
@@ -3040,6 +3040,56 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       });
     }
     return attempt();
+  }
+  // STREAM PREFETCH (Dec 10, 2026 — Freddy's 19:11 log: the next
+  // chunk's whole-file prefetch queues behind the current chunk's
+  // render on the serial service, so it is never ready when the
+  // current chunk ends — 1.36s / 4.3s of silence mid-reply). The
+  // prefetch starts the NEXT chunk's STREAM while the current chunk
+  // plays, so its first bytes are already buffered when the current
+  // chunk ends and the fast-start player chains straight into them.
+  // Tunnel-only, like the old whole-file prefetch: a prefetch queues
+  // behind the chunk still rendering and would 504 in the proxy's 9s
+  // window. One prefetch per (voice, chunk text); a failed prefetch
+  // stays failed (the player falls back to the whole file). A
+  // prefetch whose reply died (barge-in / stop) aborts on its next
+  // pump step so it cannot hold the render slot hostage for the next
+  // turn — its token is the reply's token.
+  var streamPrefetchByKey = {};
+  var streamPrefetchOrder = [];
+  function startStreamPrefetch(text, voiceId, token){
+    var key = (voiceId || "") + "\n" + text;
+    if (streamPrefetchByKey[key]) return streamPrefetchByKey[key];
+    var pf = { key: key, parts: [], done: false, failed: false, onData: null, reader: null, ctrl: null, timer: null, token: (token != null ? token : null) };
+    streamPrefetchByKey[key] = pf;
+    streamPrefetchOrder.push(key);
+    while (streamPrefetchOrder.length > 8) { var oldKey = streamPrefetchOrder.shift(); if (oldKey !== key) delete streamPrefetchByKey[oldKey]; }
+    if (typeof fetchClipStream !== "function") { pf.failed = true; return pf; }
+    function tokenAlive(){ return pf.token == null || typeof speakToken === "undefined" || pf.token === speakToken; }
+    function abortPrefetch(){
+      pf.failed = true;
+      if (pf.ctrl) { try { pf.ctrl.abort(); } catch(e) {} }
+      if (pf.timer) { try { clearTimeout(pf.timer); } catch(e) {} }
+      if (pf.onData) pf.onData();
+    }
+    fetchClipStream(text, voiceId, { tunnelOnly: true }).then(function(s){
+      if (!tokenAlive()) { abortPrefetch(); return; }
+      if (!s || !s.firstChunk) { pf.failed = true; if (pf.onData) pf.onData(); return; }
+      pf.reader = s.reader; pf.ctrl = s.ctrl; pf.timer = s.timer;
+      pf.parts.push(s.firstChunk);
+      if (pf.onData) pf.onData();
+      (function pumpPrefetch(){
+        if (pf.done || pf.failed) return;
+        if (!tokenAlive()) { abortPrefetch(); return; }
+        s.reader.read().then(function(res){
+          if (res.done) { pf.done = true; if (pf.timer) { try { clearTimeout(pf.timer); } catch(e) {} } if (pf.onData) pf.onData(); return; }
+          if (res.value && res.value.byteLength) pf.parts.push(res.value);
+          if (pf.onData) pf.onData();
+          pumpPrefetch();
+        }, function(){ pf.failed = true; if (pf.onData) pf.onData(); });
+      })();
+    }, function(){ pf.failed = true; if (pf.onData) pf.onData(); });
+    return pf;
   }
   function playStreamClipSource(stream, text, speech, bubbleObj, myToken, opts){
     // Plays a streamed clip (from fetchClipStream) through a
@@ -3496,19 +3546,20 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }, 10000);
   }
   function playStreamedFastStart(chunkText, voiceId, speech, bubbleObj, myToken, opts){
-    // FAST-START STREAM (Dec 10, 2026): plays the first ~2s of a
-    // streamed clip as a plain <audio> blob the moment enough bytes
-    // arrive, then the remainder as a second blob when the first
-    // ends. First audio lands ~1s after the brain answers on a warm
-    // chain (first byte ~0.5s + ~0.35s to buffer 2s of audio),
-    // instead of waiting for the whole file (~3-7s through the
-    // tunnel). The whole-file blob is the fallback for any stream
+    // FAST-START STREAM (Dec 10, 2026): plays a streamed clip as a
+    // chain of ~2s segments (first ~1.25s), each a plain <audio> blob
+    // the moment enough bytes arrive — the next starts the instant
+    // the current one ends, so there is no mid-reply silence while
+    // the rest renders. First audio lands ~1s after the brain answers
+    // on a warm chain (first byte ~0.5s + buffering the first
+    // segment), instead of waiting for the whole file (~3-7s through
+    // the tunnel). The whole-file blob is the fallback for any stream
     // failure before the first byte — never a silent reply when the
-    // bytes could arrive another way. Chunks 2+ rarely reach this:
-    // playChunkNow plays their prefetched blob instead.
+    // bytes could arrive another way. Chunks 2+ reach this from a
+    // stream prefetch (see startStreamPrefetch) or their prefetched
+    // blob instead of a fresh render.
     opts = opts || {};
     var cacheKey = (voiceId || "") + "\n" + chunkText;
-    var seg1RevealFrac = (opts.revealFrom != null) ? opts.revealFrom : 0;
     function tokenDead(){ return myToken !== speakToken; }
     function playWholeFileFallback(){
       if (tokenDead()) return;
@@ -3525,6 +3576,16 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       });
     }
     function startStream(){
+      if (opts.existingPrefetch) {
+        // This chunk was prefetched as a stream while the previous
+        // chunk played: its bytes are already buffered and its reader
+        // is still pumping. Take it over instead of starting a second
+        // render of the same chunk (see startStreamPrefetch).
+        var pf0 = opts.existingPrefetch;
+        if (pf0.failed && (!pf0.parts || !pf0.parts.length)) { playWholeFileFallback(); return; }
+        runStream({ reader: pf0.reader, firstChunk: (pf0.parts && pf0.parts.length ? pf0.parts[0] : new Uint8Array(0)), ctrl: pf0.ctrl, timer: pf0.timer }, pf0);
+        return;
+      }
       if (typeof fetchClipStream !== "function") { playWholeFileFallback(); return; }
       // Fast-start: a stream that will not start in 3s is a dead
       // endpoint — fall back to the whole file instead of waiting
@@ -3535,27 +3596,43 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         runStream(s);
       }, function(){ if (tokenDead()) return; playWholeFileFallback(); });
     }
-    function runStream(s){
-      streamAbortCtrl = s.ctrl || null;
-      var parts = [s.firstChunk];
+    function runStream(s, pf){
+      // SEGMENT CHAIN (Dec 10, 2026 — Freddy's 19:11 log: 1.36s of
+      // silence mid-reply on a 303-char reply, 4.3s on a 497-char
+      // one). The old two-segment scheme played segment 2 only when
+      // the stream COMPLETED, so a reply's tail waited on the whole
+      // render while segment 1 (2s of audio) had already ended. The
+      // chain plays ~2s segments back to back: each plays the moment
+      // enough bytes are buffered, and the next starts the instant the
+      // current one ends — the stream stays ahead of playback because
+      // it renders ~4-5x real-time, so there is no mid-reply gap.
+      // Segment 1 is ~1.25s of audio (was 2s) so first audio lands
+      // sooner after the brain answers. pf is a stream prefetch
+      // (startStreamPrefetch): its parts are already buffered and its
+      // pump keeps feeding them; this function subscribes for new
+      // arrivals instead of pumping the reader itself.
+      var handle = pf || s; // {reader, firstChunk, ctrl, timer} (+ parts/done/failed/onData for a prefetch)
+      streamAbortCtrl = handle.ctrl || null;
+      var parts = pf ? pf.parts : [s.firstChunk];
       var bytesPerSec = 16000; // 128 kbps render; corrected from the first frame below
       var firstInfo = null;
       try { firstInfo = mp3FirstFrameInfo(s.firstChunk instanceof Uint8Array ? s.firstChunk : new Uint8Array(s.firstChunk)); } catch(e) {}
       if (firstInfo && firstInfo.bitrate) bytesPerSec = firstInfo.bitrate / 8;
-      // Segment 1 holds ~2s of audio: long enough that the stream
-      // (which renders ~4x real-time locally) almost always finishes
-      // before segment 1 ends, short enough that first audio stays
-      // near a second. A longer first sentence on a slow tunnel can
-      // still gap — segment 2 then plays the moment the stream
-      // completes, and the whole-file path would have been slower.
-      var seg1Target = Math.max(16384, Math.min(65536, Math.ceil(bytesPerSec * 2)));
-      var seg1Played = false;
-      var seg1Done = false;
-      var seg2Played = false;
-      var seg1Cut = 0;
+      var segFirstTarget = Math.max(8192, Math.min(32768, Math.ceil(bytesPerSec * 1.25)));
+      var segTarget = Math.max(16384, Math.min(65536, Math.ceil(bytesPerSec * 2)));
+      var playedCut = 0;       // stream bytes already handed to a segment
+      var segPlaying = false;  // a segment <audio> is sounding now
+      var segCount = 0;        // segments played (the first one gets the pad)
       var streamDone = false;
       var streamFailed = false;
       var settled = false;
+      var cacheDone = false;
+      var estimatedSecs = Math.max(3, chunkText.length / 12.5);
+      var revealPos = 0;       // estimated audio-seconds revealed so far
+      var revealBaseFrom = (opts.revealFrom != null) ? opts.revealFrom : 0;
+      var revealBaseTo = (opts.revealTo != null) ? opts.revealTo : 1;
+      function isFinal(){ return pf ? (pf.done || pf.failed) : (streamDone || streamFailed); }
+      function isComplete(){ return pf ? !!pf.done : streamDone; }
       function bytesSoFar(){ var t = 0; for (var i = 0; i < parts.length; i++) t += (parts[i].byteLength || parts[i].length || 0); return t; }
       function concatParts(){
         var total = bytesSoFar();
@@ -3567,12 +3644,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       function clearStreamState(){
         if (settled) return;
         settled = true;
-        if (s.timer) { try { clearTimeout(s.timer); } catch(e) {} }
-        if (streamAbortCtrl === s.ctrl) streamAbortCtrl = null;
+        if (handle.timer) { try { clearTimeout(handle.timer); } catch(e) {} }
+        if (streamAbortCtrl === handle.ctrl) streamAbortCtrl = null;
       }
       function abortStream(){
         clearStreamState();
-        if (s.ctrl) { try { s.ctrl.abort(); } catch(e) {} }
+        if (handle.ctrl) { try { handle.ctrl.abort(); } catch(e) {} }
       }
       function cacheStreamBytes(){
         try {
@@ -3588,63 +3665,74 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         } catch(e) {}
       }
       function advanceChunk(){
-        // Segment 2 is empty (the stream ended inside segment 1):
-        // the chunk ends exactly as a whole-file clip would.
+        // Nothing left to play: the chunk ends exactly as a
+        // whole-file clip would.
+        if (pf) pf.onData = null;
+        clearStreamState();
         if (tokenDead()) { fillBubbleText(bubbleObj, opts.fullText || chunkText); return; }
         if (opts.onClipEnd) { opts.onClipEnd(); return; }
         if (typeof finishReveal === "function") finishReveal();
         if (typeof finishSpeakNow === "function") finishSpeakNow();
       }
-      function playSeg2(){
-        if (seg2Played) return;
-        seg2Played = true;
-        clearStreamState();
-        if (tokenDead()) return;
+      function tryPlayNextSegment(){
+        // The single place a segment starts: on every pump read, on
+        // every segment end, and when the stream completes or fails.
+        // A segment plays only when enough bytes are buffered (or the
+        // stream is finished, when the rest plays as the final
+        // segment) — so a segment can never be skipped or doubled,
+        // and the next one starts the instant the current one ends.
+        if (tokenDead()) { if (pf) pf.onData = null; fillBubbleText(bubbleObj, opts.fullText || chunkText); return; }
+        if (segPlaying) return;
+        var final = isFinal();
+        if (final && isComplete() && !cacheDone) { cacheDone = true; cacheStreamBytes(); }
         var all = concatParts();
-        var rest = all.slice(seg1Cut);
-        if (!rest.length) { advanceChunk(); return; }
-        // Continuation segment: no pad (mid-sentence, route live),
-        // reveal continues where segment 1 left off.
-        var seg2Opts = {
-          revealFrom: seg1RevealFrac, revealTo: (opts.revealTo != null) ? opts.revealTo : 1, fullText: opts.fullText || chunkText,
-          onClipEnd: opts.onClipEnd || null, onClipFail: opts.onClipFail || null, noPad: true
-        };
-        clipAudioUrl = URL.createObjectURL(new Blob([rest], { type: "audio/mpeg" }));
-        playClipSource(clipAudioUrl, true, chunkText, speech, bubbleObj, myToken, seg2Opts);
-      }
-      function playSeg1(isWhole){
-        if (seg1Played) return;
-        var all = concatParts();
-        var cut = isWhole ? all.length : lastCompleteFrameBoundary(all, all.length);
-        if (cut <= 0) {
-          if (!isWhole && !streamDone && !streamFailed) return; // no complete frame yet — keep reading, pump retries
-          cut = all.length;
+        var avail = all.length - playedCut;
+        if (avail <= 0) {
+          if (!final) return; // waiting on the pump / prefetch for more bytes
+          if (segCount === 0) { if (pf) pf.onData = null; clearStreamState(); playWholeFileFallback(); return; }
+          advanceChunk();
+          return;
         }
-        seg1Played = true;
-        seg1Cut = cut;
-        var seg1 = all.slice(0, cut);
-        // Reveal paces with the spoken words: segment 1 reveals its
-        // share of the chunk (audio seconds / estimated seconds).
-        var seg1Secs = seg1.length / bytesPerSec;
-        var estimatedSecs = Math.max(3, chunkText.length / 12.5);
-        var from = (opts.revealFrom != null) ? opts.revealFrom : 0;
-        var to = (opts.revealTo != null) ? opts.revealTo : 1;
-        seg1RevealFrac = from + (to - from) * Math.min(1, seg1Secs / estimatedSecs);
-        var seg1Opts = {
-          revealFrom: from, revealTo: seg1RevealFrac, fullText: opts.fullText || chunkText,
+        // A stream that FAILED (not completed) before any segment
+        // played falls back to the whole file instead of a truncated
+        // blip; a completed stream plays its bytes out.
+        if (segCount === 0 && final && !isComplete()) { if (pf) pf.onData = null; clearStreamState(); playWholeFileFallback(); return; }
+        var target = (segCount === 0) ? segFirstTarget : segTarget;
+        var cut;
+        if (final) cut = all.length;
+        else {
+          if (avail < target) return; // not enough buffered yet — the next read retries
+          cut = lastCompleteFrameBoundary(all, playedCut + target);
+          if (cut <= playedCut) return; // no complete frame in the window yet
+        }
+        playSegment(all.slice(playedCut, cut), cut);
+      }
+      function playSegment(bytes, cut){
+        segPlaying = true;
+        playedCut = cut;
+        var isFinalSeg = isFinal() && cut >= bytesSoFar();
+        if (isFinalSeg) clearStreamState();
+        var segSecs = bytes.length / bytesPerSec;
+        var fromFrac = revealBaseFrom + (revealBaseTo - revealBaseFrom) * Math.min(1, revealPos / estimatedSecs);
+        revealPos += segSecs;
+        var toFrac = isFinalSeg ? revealBaseTo : revealBaseFrom + (revealBaseTo - revealBaseFrom) * Math.min(1, revealPos / estimatedSecs);
+        var firstSeg = (segCount === 0);
+        var segOpts = {
+          revealFrom: fromFrac, revealTo: toFrac, fullText: opts.fullText || chunkText,
           onClipEnd: function(){
-            seg1Done = true;
-            if (streamDone || streamFailed) playSeg2();
-            // Else segment 2 plays when the stream completes (pump's done/error path).
+            segPlaying = false;
+            tryPlayNextSegment();
           },
-          onClipFail: function(r){
+          onClipFail: firstSeg ? function(r){
             clearStreamState();
             if (tokenDead()) return;
             playWholeFileFallback();
-          }
+          } : (opts.onClipFail || null),
+          noPad: !firstSeg
         };
-        clipAudioUrl = URL.createObjectURL(new Blob([seg1], { type: "audio/mpeg" }));
-        playClipSource(clipAudioUrl, true, chunkText, speech, bubbleObj, myToken, seg1Opts);
+        segCount++;
+        clipAudioUrl = URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }));
+        playClipSource(clipAudioUrl, true, chunkText, speech, bubbleObj, myToken, segOpts);
       }
       function pump(){
         if (tokenDead()) { abortStream(); return; }
@@ -3652,25 +3740,30 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           if (tokenDead()) { abortStream(); return; }
           if (res.done) {
             streamDone = true;
-            cacheStreamBytes();
-            if (!seg1Played) playSeg1(true);
-            else if (seg1Done) playSeg2();
-            else clearStreamState(); // segment 2 plays on segment 1's end
+            tryPlayNextSegment();
             return;
           }
           var v = res.value;
           if (v && v.byteLength) parts.push(v);
-          if (!seg1Played && bytesSoFar() >= seg1Target) playSeg1(false);
+          tryPlayNextSegment();
           if (!streamDone && !streamFailed) pump();
         }, function(){
           streamFailed = true;
-          if (!seg1Played) { clearStreamState(); playWholeFileFallback(); }
-          else if (seg1Done) playSeg2();
-          else clearStreamState(); // segment 2 plays on segment 1's end, from the bytes collected so far
+          if (segCount === 0) { clearStreamState(); playWholeFileFallback(); }
+          else tryPlayNextSegment();
         });
       }
-      pump();
+      if (pf) {
+        // Prefetch mode: its pump owns the reader and keeps appending
+        // to pf.parts; subscribe for arrivals and try the first
+        // segment from what's already buffered.
+        pf.onData = function(){ tryPlayNextSegment(); };
+        tryPlayNextSegment();
+      } else {
+        pump();
+      }
     }
+
     startStream();
   }
   function playChunkNow(chunkText, voiceId, speech, bubbleObj, myToken, opts){
@@ -3689,6 +3782,19 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     // ROUTE KEEP-ALIVE: the clip fetch starts here — open the audio
     // route now so it is live ~1s before the first clip sounds.
     if (typeof startRouteKeepAlive === "function") { try { startRouteKeepAlive(); } catch(e) {} }
+    // A streaming prefetch for this chunk (started while the previous
+    // chunk played — see startStreamPrefetch): play from its buffered
+    // segments instead of waiting for a whole file. Checked before the
+    // blob cache: the prefetch owns this chunk's render.
+    if (typeof streamPrefetchByKey !== "undefined" && streamPrefetchByKey && streamPrefetchByKey[key]) {
+      var pf0 = streamPrefetchByKey[key];
+      delete streamPrefetchByKey[key];
+      var pfOpts = {};
+      for (var k0 in opts) pfOpts[k0] = opts[k0];
+      pfOpts.existingPrefetch = pf0;
+      if (typeof playStreamedFastStart === "function") { playStreamedFastStart(chunkText, voiceId, speech, bubbleObj, myToken, pfOpts); return; }
+      // No fast-start player: fall through to the blob path below.
+    }
     if (typeof fetchClipBlob !== "undefined" && fetchClipBlob._blobs && fetchClipBlob._blobs[key]) {
       var blob = fetchClipBlob._blobs[key];
       clipAudioUrl = URL.createObjectURL(blob);
