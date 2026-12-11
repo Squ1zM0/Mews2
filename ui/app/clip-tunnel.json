@@ -1,10 +1,10 @@
 {
-  "clip": "https://paqyt-2606-54c1-1-230--417-1f.run.pinggy-free.link/clip",
-  "health": "https://paqyt-2606-54c1-1-230--417-1f.run.pinggy-free.link/health",
-  "twin": "https://pdrtq-2606-54c1-1-230--417-1f.free.pinggy.net/clip",
+  "clip": "https://qkpgb-2606-54c1-1-cd8--281-33.run.pinggy-free.link/clip",
+  "health": "https://qkpgb-2606-54c1-1-cd8--281-33.run.pinggy-free.link/health",
+  "twin": "https://wdhkd-2606-54c1-1-cd8--281-33.free.pinggy.net/clip",
   "endpoints": [
     {
-      "url": "https://paqyt-2606-54c1-1-230--417-1f.run.pinggy-free.link/clip",
+      "url": "https://qkpgb-2606-54c1-1-cd8--281-33.run.pinggy-free.link/clip",
       "provider": "pinggy"
     },
     {
@@ -12,5 +12,5 @@
       "provider": "pinggy2"
     }
   ],
-  "updated_at": "2026-12-11T05:24:54Z"
+  "updated_at": "2026-12-11T06:24:58Z"
 }
