@@ -4017,8 +4017,26 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         }
         var rms = Math.sqrt(sum / micAnalyserData.length);
         var db = rms > 0 ? 20 * Math.log10(rms) : -90;
+        // Clip level for the barge-in guard: the clip analyser reads
+        // the same audio the speaker plays, so the guard can predict
+        // the speaker leak instead of guessing it from the mic alone.
+        // Null when no clip is sounding (or the analyser was never
+        // wired) — the guard falls back to the peak-hold baseline.
+        var clipDb = null;
+        if (clipAnalyser && botSpeaking) {
+          try {
+            clipAnalyser.getByteTimeDomainData(clipAnalyserData);
+            var csum = 0;
+            for (var i = 0; i < clipAnalyserData.length; i++) {
+              var cv = (clipAnalyserData[i] - 128) / 128;
+              csum += cv * cv;
+            }
+            var crms = Math.sqrt(csum / clipAnalyserData.length);
+            clipDb = crms > 0 ? 20 * Math.log10(crms) : -90;
+          } catch(e) { clipDb = null; }
+        }
         updateLevel(db);
-        trackUserSpeech(db);
+        trackUserSpeech(db, clipDb);
         updateAvatarGlow(db);
         micLevelRaf = requestAnimationFrame(tick);
       };
@@ -4056,43 +4074,98 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   // -38 dB, so raw energy alone cannot tell Freddy's voice from the
   // clip's. The mic constraint already asks for echoCancellation, and
   // it is not enough on iOS Safari — Freddy's screenshot proved it.)
-  // While a clip plays, the meter first learns the speaker-leak level,
-  // then only treats the mic as Freddy when it clearly exceeds that
-  // leak. Freddy's voice adds on top of the leak; the clip alone does
-  // not. Until a real interruption is confirmed, the leak starts no
-  // turn and touches no energy sample.
-  var BARGE_LEARN_MS = 500;     // first 500ms of a clip: learn the leak, never interrupt
-  var BARGE_MARGIN_DB = 8;      // mic must exceed the leak baseline by this much
+  // REVISED Dec 10, 2026 — the first guard still cut the coach off.
+  // Its leak baseline chased DOWN fast (20%/frame) during pauses and
+  // the 0.24s silence pad, then rose only 5%/frame, so a sentence onset
+  // after a pause looked like a new loud voice and tripped the 200ms
+  // sustain (a loud passage needs ~370ms to close a 25 dB gap at 5%/frame
+  // but the trip fires at 200ms). The streaming build made it routine:
+  // every segment boundary nulled the baseline mid-reply, and the pad
+  // started segment 1's learn window at the room floor. The new guard
+  // predicts the leak from the clip's OWN level (the clip analyser reads
+  // the same audio the speaker plays), so the clip alone can never trip
+  // it — only a voice ADDING power on top of the leak can. A peak-hold
+  // baseline (rises, never falls) covers the path when the clip analyser
+  // is not wired, and the baseline/coupling now survive segment
+  // boundaries inside one reply instead of resetting mid-sentence.
+  var BARGE_LEARN_MS = 500;     // first 500ms of a reply: learn the leak, never interrupt
+  var BARGE_MARGIN_DB = 8;      // fallback (no clip analyser): mic must exceed the held peak by this much
+  var BARGE_PREDICT_MARGIN_DB = 6; // clip-aware: mic must exceed the predicted leak by this much
   var BARGE_SUSTAIN_TICKS = 12; // ...for ~200ms of meter frames
   var BARGE_FLOOR_DB = -45;     // ...and be at least this loud outright
-  var leakBaselineDb = null;    // EMA of the mic level while a clip plays
-  var bargeCandidateTicks = 0;  // consecutive frames over baseline+margin
-  var clipStartedAt = 0;        // when the current clip began sounding
+  var BARGE_SEG_GAP_MS = 1500;  // silence shorter than this, same speak key, is the same reply continuing
+  var leakBaselineDb = null;    // PEAK-HOLD of the mic level while a clip plays: rises 5%/frame, never falls
+  var leakCouplingDb = null;    // mic dB minus clip dB, learned per reply (clip-aware prediction)
+  var leakCouplingSamples = []; // diffs collected during the learn window
+  var bargeCandidateTicks = 0;  // consecutive frames over threshold
+  var clipStartedAt = 0;        // when the current reply began sounding
+  var clipSilenceStartedAt = 0; // when the clip last went quiet (segment gap or reply end)
+  var bargeReplyKey = null;     // activeSpeakKey of the reply the leak state belongs to
   var prevBotSpeaking = false;  // transition detector for clip start
-  function trackUserSpeech(db){
+  function trackUserSpeech(db, clipDb){
     if (!running) return;
     var now = Date.now();
-    // A fresh clip restarts leak learning — volume and room may differ.
+    // A fresh reply restarts leak learning — volume and room may differ.
+    // A segment boundary inside the SAME reply does not: the voice,
+    // volume and room are unchanged, so the baseline and coupling carry
+    // across it. A gap under 1.5s with the same speak key is a segment
+    // boundary; anything else is a new reply.
     if (botSpeaking && !prevBotSpeaking) {
-      clipStartedAt = now;
-      leakBaselineDb = null;
-      bargeCandidateTicks = 0;
+      var sameReply = (typeof activeSpeakKey !== "undefined" && activeSpeakKey && activeSpeakKey === bargeReplyKey) &&
+        clipSilenceStartedAt && (now - clipSilenceStartedAt < BARGE_SEG_GAP_MS);
+      if (!sameReply) {
+        clipStartedAt = now;
+        leakBaselineDb = null;
+        leakCouplingDb = null;
+        leakCouplingSamples = [];
+        bargeCandidateTicks = 0;
+        if (typeof activeSpeakKey !== "undefined") bargeReplyKey = activeSpeakKey;
+      } else {
+        bargeCandidateTicks = 0;
+      }
     }
+    if (!botSpeaking && prevBotSpeaking) clipSilenceStartedAt = now;
     prevBotSpeaking = botSpeaking;
     if (botSpeaking) {
-      // Learning window: absorb the leak level, never interrupt.
+      // Learning window: absorb the leak level and the mic/clip
+      // coupling, never interrupt. Coupling samples count only while
+      // the clip is actually sounding — the 0.24s silence pad reads
+      // -90 and must not teach the coupling that the leak is the room
+      // floor.
       if (now - clipStartedAt < BARGE_LEARN_MS) {
         if (leakBaselineDb == null) leakBaselineDb = db;
         else leakBaselineDb += 0.3 * (db - leakBaselineDb);
+        if (clipDb != null && clipDb > -60 && db > -70) {
+          leakCouplingSamples.push(db - clipDb);
+          if (leakCouplingSamples.length > 30) leakCouplingSamples.shift();
+        }
+        if (leakCouplingSamples.length >= 3) {
+          var sorted = leakCouplingSamples.slice().sort(function(a, b){ return a - b; });
+          leakCouplingDb = sorted[Math.floor(sorted.length / 2)];
+        }
         return;
       }
+      // Predicted leak: the clip's own level plus the learned coupling.
+      // Never below the held peak — during a pause inside the clip the
+      // prediction would fall to the room floor and the room itself
+      // would trip it.
+      var predictedLeak = null;
+      if (leakCouplingDb != null && clipDb != null) {
+        predictedLeak = clipDb + leakCouplingDb;
+        if (leakBaselineDb != null && predictedLeak < leakBaselineDb) predictedLeak = leakBaselineDb;
+      }
+      var threshold = null;
+      if (predictedLeak != null) threshold = predictedLeak + BARGE_PREDICT_MARGIN_DB;
+      else if (leakBaselineDb != null) threshold = leakBaselineDb + BARGE_MARGIN_DB;
       if (leakBaselineDb == null) leakBaselineDb = db;
-      if (db > leakBaselineDb + BARGE_MARGIN_DB && db > BARGE_FLOOR_DB) {
+      if (threshold != null && db > threshold && db > BARGE_FLOOR_DB) {
         bargeCandidateTicks++;
         if (bargeCandidateTicks >= BARGE_SUSTAIN_TICKS) {
           // Real interruption: Freddy is speaking over the coach.
           bargeCandidateTicks = 0;
           leakBaselineDb = null;
+          leakCouplingDb = null;
+          leakCouplingSamples = [];
           userSpeaking = true; userSpeechStartedAt = now;
           utteranceStartAt = now; energySamples = [db];
           lastLoudAt = now;
@@ -4103,16 +4176,26 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         }
         return;
       }
-      // Not Freddy: just the leak. Track it (fast down, slow up) so a
-      // quiet passage lowers the bar and a loud passage never absorbs
-      // a real voice into the baseline.
+      // Not Freddy: just the leak. Peak-hold: the baseline rises
+      // toward a new loud passage (5%/frame) but NEVER falls — a pause
+      // must not lower the bar, or the next sentence onset looks like
+      // a new voice. (That fast-down was the self-cut.)
       bargeCandidateTicks = 0;
-      if (db < leakBaselineDb) leakBaselineDb += 0.2 * (db - leakBaselineDb);
-      else leakBaselineDb += 0.05 * (db - leakBaselineDb);
+      if (db > leakBaselineDb) leakBaselineDb += 0.05 * (db - leakBaselineDb);
+      return;
+    }
+    // No clip playing. While a reply is still in flight (speakingNow)
+    // the mic hears the coach's tail between segments — that is
+    // neither the room nor Freddy, so it feeds no learner and starts
+    // no turn. Only genuine quiet feeds the room-floor learner.
+    if (typeof speakingNow !== "undefined" && speakingNow) {
+      bargeCandidateTicks = 0;
       return;
     }
     // No clip playing: the leak is gone, so raw energy is Freddy again.
     leakBaselineDb = null;
+    leakCouplingDb = null;
+    leakCouplingSamples = [];
     bargeCandidateTicks = 0;
     // Feed the room-floor learner on every frame while no clip plays
     // (typeof guard: the echo gate extracts this function on its own).
