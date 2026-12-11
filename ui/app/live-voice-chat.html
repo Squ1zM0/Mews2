@@ -7,6 +7,12 @@
 <link rel="icon" href="data:," />
 <title>Life Coach — Live Voice Chat</title>
 <style>
+  /* Dec 11 2026, Freddy: [hidden] must win over class display rules.
+     .authrow/.authbar set display:flex, which silently overrode the
+     hidden attribute — the authenticator setup/reset rows and the
+     auth bar never actually hid, so setup stayed tappable after
+     activation and hit the duplicate error. One guard, page-wide. */
+  [hidden]{display:none!important}
   :root{
     --bg:#f4f5f1; --panel:#ffffff; --panel2:#f7f8f4;
     --ink:#12140f; --ink2:#3d4238; --muted:#6b7163;
@@ -283,6 +289,17 @@
                 <button class="smallbtn authwide" type="submit" id="authTotpVerifyBtn">Verify code</button>
               </form>
             </div>
+            <div id="authTotpResetConfirm" hidden>
+              <p class="voicenote">Your authenticator is active. To remove it, enter the 6-digit code from your app.</p>
+              <form id="authTotpResetForm">
+                <label class="sr-only" for="authTotpResetCode">6-digit code from your authenticator app</label>
+                <input type="text" id="authTotpResetCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="000000">
+                <button class="smallbtn authwide" type="submit" id="authTotpResetConfirmBtn">Remove authenticator</button>
+              </form>
+              <div class="authrow">
+                <button class="smallbtn" id="authTotpResetCancelBtn" type="button">Keep it</button>
+              </div>
+            </div>
             <p class="voicenote" id="authTotpDone" hidden>Authenticator app added — your account has a second way to sign in.</p>
           </div>
         </div>
@@ -320,9 +337,9 @@
 
     <div class="orbwrap">
       <div class="duo-avatars" id="duoAvatars" role="group" aria-label="Speaking coach">
-        <button type="button" class="duo-avatar duo-active" id="agentAvatarBtn" aria-pressed="true" aria-label="Aria avatar — tap to choose a coach">
-          <span class="duo-avatar-disc" id="agentAvatarDisc" style="--glow:0"><span class="duo-avatar-letter" id="agentAvatarLetter">A</span></span>
-          <span class="duo-avatar-name" id="agentAvatarName">ARIA</span>
+        <button type="button" class="duo-avatar duo-active" id="agentAvatarBtn" aria-pressed="true" aria-label="Coach avatar — tap to choose a coach">
+          <span class="duo-avatar-disc" id="agentAvatarDisc" style="--glow:0"><span class="duo-avatar-letter" id="agentAvatarLetter">C</span></span>
+          <span class="duo-avatar-name" id="agentAvatarName">COACH</span>
         </button>
       </div>
       <div class="orb-stage">
@@ -950,6 +967,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   var authTotpFactorId = null;
   var authTotpChallengeId = null;
   var authTotpExistingFactorId = null;
+  var authTotpResetTargets = null;
 
   function totpAvailable(){
     return !!(authClient && authClient.auth && authClient.auth.mfa &&
@@ -965,6 +983,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       return "Authenticator sign-in isn't turned on for this project yet. Turn on TOTP under Authentication > MFA in the Supabase Dashboard, then try again.";
     if (/invalid.*(code|otp|token)|verification failed|incorrect/i.test(lower))
       return "That code is not right. Check your authenticator app and try again.";
+    if (/aal2/i.test(lower))
+      return "Your authenticator is active. Enter a code from your app to remove it.";
     if (/expired/i.test(lower))
       return "That window closed. Type the code showing now and tap Verify again.";
     return msg || "Authenticator setup failed. Try again.";
@@ -973,17 +993,29 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var s = document.getElementById("authTotpSetup");
     var r = document.getElementById("authTotpStartRow");
     var d = document.getElementById("authTotpDone");
+    var c = document.getElementById("authTotpResetConfirm");
     if (s) s.hidden = !show;
     if (r) r.hidden = show;
     if (d) d.hidden = true;
+    if (c) c.hidden = true;
   }
   function totpShowDone(){
     var s = document.getElementById("authTotpSetup");
     var r = document.getElementById("authTotpStartRow");
     var d = document.getElementById("authTotpDone");
+    var c = document.getElementById("authTotpResetConfirm");
     if (s) s.hidden = true;
     if (r) r.hidden = true;
     if (d) d.hidden = false;
+    if (c) c.hidden = true;
+  }
+  function totpShowResetConfirm(show){
+    var c = document.getElementById("authTotpResetConfirm");
+    if (c) c.hidden = !show;
+    if (show) {
+      var codeEl = document.getElementById("authTotpResetCode");
+      if (codeEl) { codeEl.value = ""; codeEl.focus(); }
+    }
   }
   // Factor listing, Dec 10 2026, Freddy: auth-js 2.116.0 _listFactors
   // puts UNVERIFIED factors only in data.all — data.totp gets only
@@ -1108,37 +1140,98 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         authShowNotice("No authenticator to remove — tap 'Set up authenticator app' for a fresh code.");
         return {};
       }
-      var chain = Promise.resolve(null);
-      targets.forEach(function(t){
-        chain = chain.then(function(prev){
-          if (prev && prev.error) return prev;
-          return authClient.auth.mfa.unenroll({ factorId: t.id }).then(function(r){
-            // Already gone (a second Reset tap, or a race): that is
-            // the goal state, not a failure.
-            if (r && r.error && /not found/i.test(r.error.message || "")) return { data: {}, error: null };
-            return r;
-          });
-        });
-      });
-      return chain.then(function(r2){
+      // Dec 11 2026, Freddy: a VERIFIED factor cannot be unenrolled
+      // from a plain email session — GoTrue demands AAL2 ("AAL2
+      // required to unenroll verified factor"), which is the raw
+      // error he hit. Step up first: ask for a code from the app,
+      // challenge + verify (session becomes AAL2), then unenroll.
+      // Unverified leftovers from abandoned setups need no step-up
+      // and still remove directly.
+      var hasVerified = targets.some(function(t){ return t && t.status === "verified"; });
+      if (hasVerified) {
         if (btn) { btn.disabled = false; btn.textContent = "Reset authenticator"; }
-        if (r2 && r2.error) {
-          authShowError(totpErrorText(r2.error));
-          return { error: (r2.error && r2.error.message) || "unenroll failed" };
-        }
-        authTotpExistingFactorId = null;
-        authTotpFactorId = null;
-        authTotpChallengeId = null;
-        totpShowReset(false);
-        totpShowSetup(false);
-        authShowNotice("Authenticator removed — tap 'Set up authenticator app' for a fresh code, labeled Mews2.");
-        return {};
-      });
+        authTotpResetTargets = targets;
+        totpShowResetConfirm(true);
+        return { stepUp: true };
+      }
+      return unenrollTotpTargets(targets, btn);
     }).catch(function(err){
       if (btn) { btn.disabled = false; btn.textContent = "Reset authenticator"; }
       authShowError(totpErrorText(err));
       return { error: (err && err.message) || "reset failed" };
     });
+  }
+  function unenrollTotpTargets(targets, btn){
+    var chain = Promise.resolve(null);
+    targets.forEach(function(t){
+      chain = chain.then(function(prev){
+        if (prev && prev.error) return prev;
+        return authClient.auth.mfa.unenroll({ factorId: t.id }).then(function(r){
+          // Already gone (a second Reset tap, or a race): that is
+          // the goal state, not a failure.
+          if (r && r.error && /not found/i.test(r.error.message || "")) return { data: {}, error: null };
+          return r;
+        });
+      });
+    });
+    return chain.then(function(r2){
+      if (btn) { btn.disabled = false; btn.textContent = "Reset authenticator"; }
+      if (r2 && r2.error) {
+        authShowError(totpErrorText(r2.error));
+        return { error: (r2.error && r2.error.message) || "unenroll failed" };
+      }
+      authTotpExistingFactorId = null;
+      authTotpFactorId = null;
+      authTotpChallengeId = null;
+      authTotpResetTargets = null;
+      totpShowResetConfirm(false);
+      totpShowReset(false);
+      totpShowSetup(false);
+      authShowNotice("Authenticator removed — tap 'Set up authenticator app' for a fresh code, labeled Mews2.");
+      return {};
+    });
+  }
+  // Step-up half of Reset: fresh challenge on every Remove tap (same
+  // rule as enrollment verify), check the code, then unenroll. A
+  // wrong code keeps the authenticator and the confirm block open.
+  function confirmResetTotp(code){
+    var targets = authTotpResetTargets;
+    var verified = targets && targets.filter(function(t){ return t && t.status === "verified"; })[0];
+    if (!verified) {
+      authShowError("Tap 'Reset authenticator' first.");
+      return Promise.resolve({ error: "no reset pending" });
+    }
+    var btn = document.getElementById("authTotpResetConfirmBtn");
+    if (btn) { btn.disabled = true; btn.textContent = "Removing…"; }
+    return authClient.auth.mfa.challenge({ factorId: verified.id }).then(function(ch){
+      if (ch.error || !ch.data || !ch.data.id) {
+        if (btn) { btn.disabled = false; btn.textContent = "Remove authenticator"; }
+        authShowError(totpErrorText(ch.error));
+        return { error: (ch.error && ch.error.message) || "challenge failed" };
+      }
+      return authClient.auth.mfa.verify({
+        factorId: verified.id,
+        challengeId: ch.data.id,
+        code: code
+      }).then(function(res){
+        if (res.error) {
+          if (btn) { btn.disabled = false; btn.textContent = "Remove authenticator"; }
+          authShowError(totpErrorText(res.error));
+          return { error: res.error.message || "verify failed" };
+        }
+        if (btn) { btn.disabled = false; btn.textContent = "Remove authenticator"; }
+        return unenrollTotpTargets(targets, document.getElementById("authTotpResetBtn"));
+      });
+    }).catch(function(err){
+      if (btn) { btn.disabled = false; btn.textContent = "Remove authenticator"; }
+      authShowError(totpErrorText(err));
+      return { error: (err && err.message) || "reset failed" };
+    });
+  }
+  function cancelResetTotp(){
+    authTotpResetTargets = null;
+    totpShowResetConfirm(false);
+    authShowError("");
   }
   // TOTP label, Dec 10 2026, Freddy: the otpauth URI Supabase hands
   // back labels the token with just the account email, so in Google
@@ -1451,6 +1544,16 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       if (code.length !== 6) { authShowError("Enter the 6-digit code from your authenticator app."); return; }
       verifyTotpCode(code);
     });
+    document.getElementById("authTotpResetForm").addEventListener("submit", function(e){
+      e.preventDefault();
+      var code = (document.getElementById("authTotpResetCode").value || "").replace(/\D/g, "").slice(0, 6);
+      if (code.length !== 6) { authShowError("Enter the 6-digit code from your authenticator app."); return; }
+      authShowError("");
+      confirmResetTotp(code);
+    });
+    document.getElementById("authTotpResetCancelBtn").addEventListener("click", function(){
+      cancelResetTotp();
+    });
     // Persistent auth bar (signed-in state).
     document.getElementById("authBarPasskeyBtn").addEventListener("click", function(){
       var btn = document.getElementById("authBarPasskeyBtn");
@@ -1556,7 +1659,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   // turn names no valid voice and that sex has not spoken yet in this
   // session. A fallback, never a fixed voice.
   function voiceIdForAgent(a){ var info = agentInfo(a); return info ? info.id : AGENTS[0][0]; }
-  var preferredAgent = "Aria"; // the agent the client picked; "Aria" is the default (first female agent)
+  var preferredAgent = null; // the agent the client picked, or null: no default agent (Freddy, Dec 11, 2026) — the flow picks freely among the twelve
   var preferredVoice = null; // the voice id the client picked, or null (no lean — the flow decides)
   var speakingAgent = null; // the agent speaking right now (a name, e.g. "Lily"), cleared when the turn finishes
   var speakingVoice = null; // the voice id speaking right now, cleared when the turn finishes
@@ -1564,7 +1667,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   var lastSpeakingVoice = null; // the voice id that spoke most recently — the shush line answers in this voice
   var lastVoiceBySex = { female: null, male: null }; // most recent voice per sex, for turn continuity
   var VOICES = []; // [agent name, voice name, voice id, description, sex] for the coach picker, filled at boot
-  function agentName(a){ var info = agentInfo(a); return info ? info.name : "Aria"; }
+  function agentName(a){ var info = agentInfo(a); return info ? info.name : "Coach"; }
   // Resolve a brain turn to the voice that speaks it. Mirrors
   // resolveTurnVoice() in api/coach-reply.ts: a valid pool voice wins
   // and the agent follows the voice (the agent IS the voice); a turn
@@ -1706,12 +1809,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     // 13-voice name like "Cobalt") is not a pool voice and resets to no
     // lean: the flow decides.
     VOICES = CLIP_VOICES.slice();
-    if (!agentInfo(preferredAgent)) preferredAgent = "Aria";
+    if (!agentInfo(preferredAgent)) preferredAgent = null;
     if (preferredVoice && !agentInfo(preferredVoice)) preferredVoice = null;
     if (preferredVoice) { var pv0 = agentInfo(preferredVoice); if (pv0) preferredAgent = pv0.name; }
     setAgentDisc(preferredAgent);
     renderVoicePicker();
-    dbg("VOICE", "Twelve agents: female (" + agentsOfSex("female").map(function(v){ return v[1]; }).join(", ") + ") and male (" + agentsOfSex("male").map(function(v){ return v[1]; }).join(", ") + "); preferred agent=" + preferredAgent + ", preferred voice=" + (preferredVoice ? voiceName(preferredVoice) : "(none — the flow decides)"));
+    dbg("VOICE", "Twelve agents: female (" + agentsOfSex("female").map(function(v){ return v[1]; }).join(", ") + ") and male (" + agentsOfSex("male").map(function(v){ return v[1]; }).join(", ") + "); preferred agent=" + (preferredAgent || "(none — the flow decides)") + ", preferred voice=" + (preferredVoice ? voiceName(preferredVoice) : "(none — the flow decides)"));
   }
   var sampleAudio = null, sampleAudioUrl = "";
   function stopSample(){
@@ -1801,7 +1904,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         voiceGrid.appendChild(card);
       });
     });
-    if (voiceSummary) voiceSummary.textContent = preferredAgent + " · flow decides";
+    if (voiceSummary) voiceSummary.textContent = (preferredAgent || "No default") + " · flow decides";
   }
   // Resolve a voice request — from the brain's change_voice tool — to an
   // agent. "random" is a random agent from the twelve; "next" is the
@@ -1967,7 +2070,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     // when it finishes (back to the preferred agent). Logs only on
     // preference changes, not on every turn.
     var info = agentInfo(name);
-    agentDiscName = info ? info.name : "Aria";
+    agentDiscName = info ? info.name : "Coach";
     if (agentAvatarLetter) agentAvatarLetter.textContent = agentDiscName.charAt(0);
     if (agentAvatarName) agentAvatarName.textContent = agentDiscName.toUpperCase();
     if (agentAvatarBtn) agentAvatarBtn.setAttribute("aria-label", agentDiscName + " avatar — tap to choose a coach");
@@ -4587,7 +4690,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   var DEFAULT_SPEECH = { rate: 1, pitch: 1, volume: 1 };
   function callBrain(transcript){
     var payload = { transcript: transcript, history: coachHistory(), preferredAgent: preferredAgent, preferredVoice: preferredVoice, session_id: memorySessionId, profile_block: memoryProfileBlock };
-    dbg("COACH", "POST /api/coach-reply (" + transcript.length + " chars, preferred=" + agentName(preferredAgent) + " / " + (preferredVoice ? voiceName(preferredVoice) : "(no preferred voice)") + ")");
+    dbg("COACH", "POST /api/coach-reply (" + transcript.length + " chars, preferred=" + (preferredAgent ? agentName(preferredAgent) : "(no preferred agent)") + " / " + (preferredVoice ? voiceName(preferredVoice) : "(no preferred voice)") + ")");
     return postBrain(payload).then(function(r){
       if (r.status === 503 && r.data && r.data.setup){
         showSetupBanner("coach brain key missing");
@@ -5147,7 +5250,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         return;
       }
       if (isPlaying()) {
-        if (state !== "speaking") setState("speaking", "Speaking — interrupt any time", "Just start talking and it will stop and listen.");
+        if (state !== "speaking") setState("speaking", "Speaking", "Tap the mic or Stop to interrupt.");
       } else if (thinking && Date.now() - thinkingSince < 20000) {
         if (state !== "thinking") setState("thinking", "Thinking…", "The coach heard you and is answering.");
       } else {
@@ -5507,7 +5610,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     lines.push("");
     lines.push("--- BACKEND / SESSION ---");
     lines.push("Coach brain: POST /api/coach-reply (Nemotron 3.5 Lightning, NVIDIA free tier, key server-side only) — configured: " + (brainConfigured === null ? "(not probed yet — tap the mic)" : brainConfigured ? "yes" : "NO — NVIDIA_API_KEY missing on the server"));
-    lines.push("Agents: twelve coaches — five female (" + agentsOfSex("female").map(function(v){ return v[1] + " " + v[0]; }).join(", ") + ") and seven male (" + agentsOfSex("male").map(function(v){ return v[1] + " " + v[0]; }).join(", ") + "); preferred agent: " + preferredAgent + ", preferred voice: " + (preferredVoice ? voiceName(preferredVoice) : "(none — the flow decides)") + "; speaking voice: " + (speakingVoice ? voiceName(speakingVoice) : "(none)") + " — the brain names the agent each turn, the preference is a lean for ambiguous turns");
+    lines.push("Agents: twelve coaches — five female (" + agentsOfSex("female").map(function(v){ return v[1] + " " + v[0]; }).join(", ") + ") and seven male (" + agentsOfSex("male").map(function(v){ return v[1] + " " + v[0]; }).join(", ") + "); preferred agent: " + (preferredAgent || "(none — the flow decides)") + ", preferred voice: " + (preferredVoice ? voiceName(preferredVoice) : "(none — the flow decides)") + "; speaking voice: " + (speakingVoice ? voiceName(speakingVoice) : "(none)") + " — the brain names the agent each turn, the preference is a lean for ambiguous turns");
     lines.push("Whisper: off — plain speech-to-text only (Dec 10, 2026): the user's voice is not measured, so replies always answer at normal volume.");
     lines.push("Auto-listen: starts listening on page load once signed in, no mic tap (attempted: " + (autoListenAttempted ? "yes" : "no") + ", blocked awaiting a tap: " + (autoListenBlocked ? "yes" : "no") + ", first tap anywhere retries)");
     lines.push("Background: app is active only while the page is visible — background " + (bgAllowed ? "allowed (switch on: keeps trying, iOS may still suspend it)" : "not allowed (switch off)") + " | paused by backgrounding: " + (bgPaused ? "yes" : "no"));
@@ -5641,7 +5744,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   });
 
   // ---------- Boot ----------
-  dbg("ENV", "Page loaded. Plain speech-to-text build: brain=POST /api/coach-reply (Nemotron, NVIDIA free tier) agents=12 (5 female + 7 male), preferred=" + preferredAgent + " / " + (preferredVoice ? voiceName(preferredVoice) : "(no preferred voice — flow decides)") +
+  dbg("ENV", "Page loaded. Plain speech-to-text build: brain=POST /api/coach-reply (Nemotron, NVIDIA free tier) agents=12 (5 female + 7 male), preferred=" + (preferredAgent || "(none)") + " / " + (preferredVoice ? voiceName(preferredVoice) : "(no preferred voice — flow decides)") +
     " (browser speech-to-text, server brain, twelve-agent voice clips) signedIn=" + (!!authSession));
   dbg("ENV", "UA=" + navigator.userAgent);
   dbg("ENV", "secureContext=" + window.isSecureContext + " online=" + navigator.onLine +
