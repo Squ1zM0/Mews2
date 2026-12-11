@@ -1,16 +1,16 @@
 {
   "clip": "https://afmeq-2a04-4e41-4c-5b24--78d3-db24.run.pinggy-free.link/clip",
   "health": "https://afmeq-2a04-4e41-4c-5b24--78d3-db24.run.pinggy-free.link/health",
-  "twin": "https://hrdqy-2a04-4e41-4c-5b24--78d3-db24.free.pinggy.net/clip",
+  "twin": "https://wqupj-87-81-236-15.free.pinggy.net/clip",
   "endpoints": [
     {
       "url": "https://afmeq-2a04-4e41-4c-5b24--78d3-db24.run.pinggy-free.link/clip",
       "provider": "pinggy"
     },
     {
-      "url": "https://djpjv-87-81-243-33.run.pinggy-free.link/clip",
+      "url": "https://aiwfw-87-81-236-15.run.pinggy-free.link/clip",
       "provider": "pinggy2"
     }
   ],
-  "updated_at": "2026-12-11T23:25:35Z"
+  "updated_at": "2026-12-11T23:25:53Z"
 }
