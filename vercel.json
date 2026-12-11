@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "bash scripts/vercel-build.sh",
-  "ignoreCommand": "sh -c 'base=\"${VERCEL_GIT_PREVIOUS_SHA:-}\"; if [ -n \"$base\" ] && git cat-file -e \"${base}^{commit}\" 2>/dev/null; then git diff --quiet \"$base\" HEAD -- . \":(exclude)ui/app/clip-tunnel.json\"; else git diff --quiet HEAD^ HEAD -- . \":(exclude)ui/app/clip-tunnel.json\"; fi'",
+  "ignoreCommand": "bash scripts/vercel-ignore.sh",
   "framework": null,
   "functions": {
     "api/*.rs": {
