@@ -653,6 +653,343 @@ async function callNemotron(key, messages) {
   if (!content) return { error: "empty" };
   return { content: content };
 }
+// ---------- Streaming brain (Freddy, Dec 11, 2026) ----------
+// Streaming is the high-impact piece: the page used to wait for the
+// full JSON reply, then render the voice clip — two waits in series.
+// Now the provider streams tokens, this function forwards turn/text/
+// sentence events as they become certain, and the page shows words and
+// starts the first sentence's clip while the rest is still generating.
+// Structure preserved: same instruction, same JSON reply format, same
+// parse/reconcile/persist path as the authority at the end. Streaming
+// is opt-in per request (body.stream); every failure before the first
+// event answers with the same JSON errors as the non-streaming path.
+
+// Incremental extractor over the brain's streaming JSON. Fed content
+// deltas in any chunking; emits events through `emit`:
+//   {type:"turn", index, agent, voice}     identity known (resolved
+//                                          the same way reconcileTurn
+//                                          resolves: voice wins)
+//   {type:"text", index, delta}            new unescaped reply chars
+//   {type:"sentence", index, agent, voice, text}
+//                                          a complete sentence, ready
+//                                          to render as a voice clip
+// Text/sentence events wait until the turn's identity is known, so a
+// bubble never wears the wrong name. A tool_call reply has an empty
+// turns array, so nothing is emitted for it. Malformed or truncated
+// JSON simply emits less; the final parse stays authoritative.
+function makeTurnStreamExtractor(emit) {
+  var buf = "";
+  var pos = 0;              // scan pointer into buf
+  var thinkChecked = false; // leading <think> block handled
+  var inTurns = false;      // inside the "turns" array
+  var turnsDepth = -1;      // bracket depth of the turns array itself
+  var depth = 0;            // {} / [] nesting outside strings
+  var turnIndex = -1;       // current turn object index
+  var turnDepth = -1;       // depth of the current turn object
+  var cur = null;           // {agent, voice, identitySent, textBuf, sentBuf, pendingText}
+  var state = "scan";       // scan | string | afterKey | valueString
+  var stringBuf = "";       // current string being read (unescaped)
+  var stringRaw = "";       // raw chars of current string (for key match)
+  var pendingKey = null;    // last completed key awaiting its value
+  var escapeNext = false;
+  var unicodeLeft = 0;
+  var unicodeHex = "";
+
+  function flushPending() {
+    if (!cur || !cur.identitySent) return;
+    if (cur.pendingText) {
+      emit({ type: "text", index: turnIndex, delta: cur.pendingText });
+      cur.pendingText = "";
+    }
+    emitSentences(false);
+  }
+  function emitSentences(flushAll) {
+    if (!cur || !cur.identitySent) return;
+    var s = cur.sentBuf;
+    var start = 0;
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i);
+      if ((ch === "." || ch === "!" || ch === "?") &&
+          i - start >= 9 &&
+          (i + 1 >= s.length ? flushAll : /\s/.test(s.charAt(i + 1)))) {
+        var sentence = s.slice(start, i + 1).replace(/^\s+|\s+$/g, "");
+        if (sentence) {
+          emit({ type: "sentence", index: turnIndex, agent: cur.agent, voice: cur.voice, text: sentence });
+        }
+        start = i + 1;
+      }
+    }
+    cur.sentBuf = s.slice(start);
+    if (flushAll) {
+      var rest = cur.sentBuf.replace(/^\s+|\s+$/g, "");
+      if (rest) {
+        emit({ type: "sentence", index: turnIndex, agent: cur.agent, voice: cur.voice, text: rest });
+      }
+      cur.sentBuf = "";
+    }
+  }
+  function maybeIdentity() {
+    if (!cur || cur.identitySent) return;
+    if (cur.agent == null || cur.voice == null) return;
+    var info = voiceInfo(cur.voice) || voiceInfo(cur.agent);
+    if (info) {
+      cur.agent = info.name;
+      cur.voice = info.id;
+    }
+    cur.identitySent = true;
+    emit({ type: "turn", index: turnIndex, agent: cur.agent, voice: cur.voice });
+    flushPending();
+  }
+  function feedTextChars(chars) {
+    if (!cur || !chars) return;
+    cur.pendingText += chars;
+    cur.sentBuf += chars;
+    // Flushed once per feed() call, not per char.
+  }
+  function endTurnObject() {
+    if (cur) {
+      maybeIdentity();
+      if (cur.identitySent) {
+        flushPending();
+        emitSentences(true);
+      }
+    }
+    cur = null;
+    turnDepth = -1;
+  }
+
+  function feed(delta) {
+    if (!delta) return;
+    buf += delta;
+    if (!thinkChecked) {
+      var head = buf.replace(/^\s+/, "");
+      if (head.length < 7 && "<think>".indexOf(head) === 0 && head.length > 0) {
+        return; // wait to see whether a think block is opening
+      }
+      thinkChecked = true;
+      if (head.indexOf("<think>") === 0) {
+        var close = buf.indexOf("</think>");
+        if (close < 0) { thinkChecked = false; return; }
+        pos = close + "</think>".length;
+      }
+    }
+    while (pos < buf.length) {
+      var ch = buf.charAt(pos);
+      if (state === "string" || state === "valueString") {
+        if (unicodeLeft > 0) {
+          unicodeHex += ch;
+          unicodeLeft--;
+          pos++;
+          if (unicodeLeft === 0) {
+            var code = parseInt(unicodeHex, 16);
+            var decoded = isNaN(code) ? "" : String.fromCharCode(code);
+            stringBuf += decoded;
+            if (state === "valueString" && pendingKey === "text") feedTextChars(decoded);
+            unicodeHex = "";
+          }
+          continue;
+        }
+        if (escapeNext) {
+          escapeNext = false;
+          pos++;
+          if (ch === "u") { unicodeLeft = 4; unicodeHex = ""; continue; }
+          var map = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", "/": "/", "\\": "\\", '"': '"' };
+          var dec = map[ch] != null ? map[ch] : ch;
+          stringBuf += dec;
+          if (state === "valueString" && pendingKey === "text") feedTextChars(dec);
+          continue;
+        }
+        if (ch === "\\") { escapeNext = true; pos++; continue; }
+        if (ch === '"') {
+          pos++;
+          var doneString = stringBuf;
+          stringBuf = "";
+          if (state === "string") {
+            pendingKey = doneString;
+            state = "afterKey";
+          } else {
+            // value string finished
+            if (cur && turnDepth === depth) {
+              if (pendingKey === "agent") cur.agent = doneString;
+              else if (pendingKey === "voice") cur.voice = doneString;
+              else if (pendingKey === "text") { emitSentences(true); }
+              maybeIdentity();
+            }
+            pendingKey = null;
+            state = "scan";
+          }
+          continue;
+        }
+        stringBuf += ch;
+        if (state === "valueString" && pendingKey === "text") feedTextChars(ch);
+        pos++;
+        continue;
+      }
+      // scan / afterKey states
+      if (ch === '"') {
+        stringBuf = "";
+        state = state === "afterKey" ? "valueString" : "string";
+        pos++;
+        continue;
+      }
+      if (state === "afterKey" && ch !== ":" && !/\s/.test(ch)) {
+        // Non-string value (null, number, object, array): the key's
+        // value is structural; drop back to scanning so brackets and
+        // nested keys are tracked. "turns" opens the array next.
+        if (pendingKey === "turns" && ch === "[") {
+          inTurns = true;
+          depth++;
+          turnsDepth = depth;
+          pendingKey = null;
+          state = "scan";
+          pos++;
+          continue;
+        }
+        pendingKey = null;
+        state = "scan";
+        continue; // reprocess ch as structure
+      }
+      if (ch === "{" || ch === "[") {
+        depth++;
+        if (inTurns && ch === "{" && depth === turnsDepth + 1) {
+          turnIndex++;
+          turnDepth = depth;
+          cur = { agent: null, voice: null, identitySent: false, pendingText: "", sentBuf: "" };
+        }
+        pos++;
+        continue;
+      }
+      if (ch === "}" || ch === "]") {
+        if (cur && ch === "}" && depth === turnDepth) endTurnObject();
+        if (inTurns && ch === "]" && depth === turnsDepth) inTurns = false;
+        depth--;
+        pos++;
+        continue;
+      }
+      pos++;
+    }
+    flushPending();
+  }
+  return { feed: feed };
+}
+
+// Streaming twin of callNemotron: same request with stream:true, same
+// error taxonomy. onDelta receives each content delta as it arrives;
+// the return value carries the full content for the authoritative
+// parse. If the provider ignores stream:true and answers plain JSON,
+// that content is delivered as one delta. Errors before any delta are
+// returned exactly like callNemotron's, so the handler can still
+// answer with the usual JSON error.
+async function callNemotronStream(key, messages, onDelta) {
+  var controller = null;
+  var timer = null;
+  try {
+    controller = new AbortController();
+    timer = setTimeout(function () { controller.abort(); }, FETCH_TIMEOUT_MS);
+  } catch (e) {
+    controller = null;
+  }
+  var r;
+  try {
+    r = await fetch(NVIDIA_URL, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + key,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: MODEL,
+        messages: messages,
+        max_tokens: MAX_TOKENS,
+        temperature: 0.7,
+        stream: true,
+        chat_template_kwargs: { thinking: false },
+      }),
+      signal: controller ? controller.signal : undefined,
+    });
+  } catch (e) {
+    if (timer) clearTimeout(timer);
+    var aborted = e && e.name === "AbortError";
+    return { error: aborted ? "timeout" : "unreachable" };
+  }
+  if (!r.ok) {
+    if (timer) clearTimeout(timer);
+    try { await r.text(); } catch (e) {}
+    if (r.status === 401 || r.status === 403) return { error: "key_rejected", status: r.status };
+    if (r.status === 429) return { error: "rate_limit", status: r.status };
+    return { error: "brain_error", status: r.status };
+  }
+  var contentType = "";
+  try { contentType = r.headers.get("content-type") || ""; } catch (e) {}
+  var content = "";
+  var firstTokenAt = 0;
+  var startedAt = Date.now();
+  try {
+    if (contentType.indexOf("text/event-stream") < 0 || !r.body || !r.body.getReader) {
+      var data = null;
+      try { data = await r.json(); } catch (e) { data = null; }
+      var choice = data && data.choices && data.choices[0] ? data.choices[0] : null;
+      content = choice && choice.message && typeof choice.message.content === "string"
+        ? choice.message.content
+        : "";
+      if (content) {
+        firstTokenAt = Date.now();
+        if (onDelta) onDelta(content);
+      }
+    } else {
+      var reader = r.body.getReader();
+      var decoder = new TextDecoder();
+      var pending = "";
+      for (;;) {
+        var chunk = await reader.read();
+        if (chunk.done) break;
+        pending += decoder.decode(chunk.value, { stream: true });
+        var lines = pending.split("\n");
+        pending = lines.pop();
+        for (var i = 0; i < lines.length; i++) {
+          var line = lines[i].replace(/\r$/, "");
+          if (line.indexOf("data:") !== 0) continue;
+          var payload = line.slice(5).replace(/^\s+/, "");
+          if (!payload || payload === "[DONE]") continue;
+          var parsedChunk = null;
+          try { parsedChunk = JSON.parse(payload); } catch (e) { continue; }
+          var delta = parsedChunk && parsedChunk.choices && parsedChunk.choices[0] &&
+            parsedChunk.choices[0].delta && typeof parsedChunk.choices[0].delta.content === "string"
+            ? parsedChunk.choices[0].delta.content
+            : "";
+          if (delta) {
+            if (!firstTokenAt) firstTokenAt = Date.now();
+            content += delta;
+            if (onDelta) onDelta(delta);
+          }
+        }
+      }
+    }
+  } catch (e) {
+    if (timer) clearTimeout(timer);
+    var wasAbort = e && e.name === "AbortError";
+    if (content) {
+      // Partial content already streamed to the page: return it so the
+      // authoritative parse can salvage the turn instead of erroring
+      // after words were shown.
+      return {
+        content: stripThink(content),
+        partial: true,
+        firstTokenMs: firstTokenAt ? firstTokenAt - startedAt : null,
+        totalMs: Date.now() - startedAt,
+      };
+    }
+    return { error: wasAbort ? "timeout" : "unreachable" };
+  }
+  if (timer) clearTimeout(timer);
+  content = stripThink(content);
+  if (!content) return { error: "empty" };
+  return {
+    content: content,
+    firstTokenMs: firstTokenAt ? firstTokenAt - startedAt : null,
+    totalMs: Date.now() - startedAt,
+  };
+}
 // Write assistant/tool turns to coach_turns before responding. seqs are
 // max(existing seq for the session) + 1, + 2 …; on a 409 (a retry raced
 // us) re-read and retry once. A failure returns {persisted:false} and
@@ -842,6 +1179,7 @@ export default async function handler(req, res) {
   }
   body = body || {};
 
+  var wantStream = body.stream === true;
   var transcript = cleanText(body.transcript);
   var toolResult = body.tool_result != null ? String(body.tool_result).slice(0, 4000) : "";
   if (!transcript && !toolResult) {
@@ -922,9 +1260,41 @@ export default async function handler(req, res) {
     messages.push({ role: "user", content: transcript + "\n" + note });
   }
 
-  // One brain call (callNemotron helper — same timeout, same errors).
-  var brain = await callNemotron(key, messages);
+  // Streaming (opt-in): SSE events flow as the brain generates. The
+  // stream opens on the first provider delta; an error before that
+  // still answers with the plain JSON errors below, so the page can
+  // fall back exactly as before.
+  var speech = speechForEnergy(energy);
+  var sseOpen = false;
+  function sseEmit(ev) {
+    if (!wantStream) return;
+    if (!sseOpen) {
+      sseOpen = true;
+      res.status(200);
+      res.setHeader("Content-Type", "text/event-stream");
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Connection", "keep-alive");
+      res.setHeader("X-Accel-Buffering", "no");
+      try { res.write("data: " + JSON.stringify({ type: "start", speech: speech }) + "\n\n"); } catch (e) {}
+    }
+    try { res.write("data: " + JSON.stringify(ev) + "\n\n"); } catch (e) {}
+  }
+  var extractor = wantStream ? makeTurnStreamExtractor(sseEmit) : null;
+  function onBrainDelta(d) {
+    if (!sseOpen) sseEmit({ type: "token" });
+    extractor.feed(d);
+  }
+  // One brain call (same timeout, same errors; streaming twin when
+  // the page asked for it).
+  var brain = wantStream
+    ? await callNemotronStream(key, messages, onBrainDelta)
+    : await callNemotron(key, messages);
   if (brain.error) {
+    if (sseOpen) {
+      sseEmit({ type: "error", error: "The coach brain stopped mid-reply. Try again." });
+      try { res.end(); } catch (e) {}
+      return;
+    }
     if (brain.error === "key_rejected") {
       return json(res, 502, { error: "The coach brain's key was rejected by NVIDIA. The key needs replacing on the server." });
     }
@@ -941,7 +1311,6 @@ export default async function handler(req, res) {
   }
   var content = brain.content;
 
-  var speech = speechForEnergy(energy);
   var parsed = extractReplyJson(content);
   // Helper: persist assistant/tool turns, then answer. A write failure
   // never silences the coach — persistAssistantTurns swallows it and
@@ -959,6 +1328,17 @@ export default async function handler(req, res) {
           }
         });
       } catch (e) { /* persistence never fails the turn */ }
+    }
+    if (wantStream) {
+      var doneEv = { type: "done", ok: true, speech: speech };
+      if (toolCall) doneEv.tool_call = toolCall;
+      else doneEv.turns = turns;
+      if (brain.firstTokenMs != null || brain.totalMs != null) {
+        doneEv.timing = { provider_first_token_ms: brain.firstTokenMs, provider_total_ms: brain.totalMs };
+      }
+      sseEmit(doneEv);
+      try { res.end(); } catch (e) {}
+      return;
     }
     if (toolCall) {
       return json(res, 200, { ok: true, tool_call: toolCall, speech: speech });
@@ -997,7 +1377,13 @@ export default async function handler(req, res) {
         { role: "assistant", content: JSON.stringify({ turns: [], tool_call: parsed.tool_call }) },
         { role: "user", content: cardNote + "\nAnswer the client's last message now, teaching the concept briefly if one was found." },
       ]);
-      var follow = await callNemotron(key, followMessages);
+      var followExtractor = wantStream ? makeTurnStreamExtractor(sseEmit) : null;
+      var follow = wantStream
+        ? await callNemotronStream(key, followMessages, function (d) {
+            if (!sseOpen) sseEmit({ type: "token" });
+            followExtractor.feed(d);
+          })
+        : await callNemotron(key, followMessages);
       if (follow.error || !follow.content) {
         // The lookup happened but the follow-up failed: answer plainly
         // instead of failing the turn — the card is already recorded

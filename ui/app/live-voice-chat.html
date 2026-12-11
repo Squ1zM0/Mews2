@@ -4591,8 +4591,62 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var ah = authHeaders(); for (var k in ah) brainHeaders[k] = ah[k];
     var ctrl = ("AbortController" in window) ? new AbortController() : null;
     var timer = null;
-    if (ctrl) timer = setTimeout(function(){ ctrl.abort(); }, BRAIN_FETCH_TIMEOUT_MS);
+    function armTimer(){
+      if (!ctrl) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(function(){ ctrl.abort(); }, BRAIN_FETCH_TIMEOUT_MS);
+    }
+    armTimer();
     return fetch(COACH_REPLY_URL, { method: "POST", headers: brainHeaders, body: JSON.stringify(payload), signal: ctrl ? ctrl.signal : undefined }).then(function(res){
+      var contentType = "";
+      try { contentType = res.headers.get("content-type") || ""; } catch (e) {}
+      // Streaming reply: SSE events drive the speaker as they land;
+      // the done event carries the same final payload the JSON path
+      // returns, so every caller downstream is unchanged.
+      if (payload.stream && contentType.indexOf("text/event-stream") >= 0 && res.body && res.body.getReader) {
+        var reader = res.body.getReader();
+        var decoder = new TextDecoder();
+        var pending = "";
+        var sawEvent = false;
+        var doneData = null;
+        var streamError = null;
+        function handleLine(line){
+          if (line.indexOf("data:") !== 0) return;
+          var raw = line.slice(5).replace(/^\s+/, "");
+          if (!raw) return;
+          var ev = null;
+          try { ev = JSON.parse(raw); } catch (e) { return; }
+          sawEvent = true;
+          armTimer(); // idle ceiling, not a whole-stream ceiling
+          if (ev.type === "done") doneData = ev;
+          else if (ev.type === "error") streamError = ev.error || "The coach brain stopped mid-reply. Try again.";
+          if (payload.onEvent) { try { payload.onEvent(ev); } catch (e) {} }
+        }
+        function readMore(){
+          return reader.read().then(function(chunk){
+            if (chunk.done) {
+              if (pending) handleLine(pending.replace(/\r$/, ""));
+              if (timer) clearTimeout(timer);
+              if (doneData) return { status: 200, data: doneData, streamed: true };
+              if (streamError) return { status: 502, data: { error: streamError }, streamed: true, streamError: true, sawEvent: sawEvent };
+              return { status: 502, data: { error: "Could not reach the coach brain. Try again." }, streamed: true, streamError: true, sawEvent: sawEvent };
+            }
+            pending += decoder.decode(chunk.value, { stream: true });
+            var lines = pending.split("\n");
+            pending = lines.pop();
+            lines.forEach(function(l){ handleLine(l.replace(/\r$/, "")); });
+            return readMore();
+          });
+        }
+        return readMore().catch(function(e){
+          if (timer) clearTimeout(timer);
+          if (!sawEvent && !retried) {
+            dbg("COACH", "Brain stream failed before first event — retrying once after " + BRAIN_RETRY_DELAY_MS + "ms");
+            return new Promise(function(resolve){ setTimeout(resolve, BRAIN_RETRY_DELAY_MS); }).then(function(){ return postBrain(payload, true); });
+          }
+          return { status: 502, data: { error: "Could not reach the coach brain. Try again." }, streamed: true, streamError: true, sawEvent: sawEvent };
+        });
+      }
       // A function killed by Vercel at the 10s platform limit answers
       // with a non-JSON 504 page, not the endpoint's JSON 502 — res.json()
       // would reject and the turn would fail as a network error. Parse
@@ -4607,6 +4661,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         return { status: res.status, data: data, nonJson: !t || t.charAt(0) !== "{" };
       });
     }).then(function(r){
+      if (r.streamed) return r; // stream errors already decided retry above
       if ((r.status === 502 || r.status === 504 || r.nonJson) && !retried) {
         dbg("COACH", "Brain answered " + r.status + (r.nonJson ? " (non-JSON — function killed at the platform limit?)" : "") + " — retrying once after " + BRAIN_RETRY_DELAY_MS + "ms");
         return new Promise(function(resolve){ setTimeout(resolve, BRAIN_RETRY_DELAY_MS); }).then(function(){ return postBrain(payload, true); });
@@ -4689,36 +4744,252 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   // Plain speech-to-text: no energy profile any more, so the page-side
   // fallback for a missing server speech block is plain normal volume.
   var DEFAULT_SPEECH = { rate: 1, pitch: 1, volume: 1 };
+  // ---------- Streaming brain reply (Freddy, Dec 11, 2026) ----------
+  // The brain streams turn/text/sentence events while it generates.
+  // Words land in the bubble as they arrive and the first sentence's
+  // clip starts rendering before the reply is finished — the two
+  // waits (brain, then voice) overlap instead of stacking. Structure
+  // preserved: same turn chain, same clip pipeline (playChunkNow),
+  // same final turns as the authority. If the stream never opens, the
+  // old JSON path answers exactly as before and this speaker simply
+  // never handles the turn.
+  function makeStreamSpeaker(userText){
+    var myToken = speakToken;
+    var bubbles = {};       // turn index -> {obj, agent, voiceId, text}
+    var queue = [];         // sentence clips waiting: {text, agent, voiceId, bubble}
+    var playing = false;
+    var streamDone = false;
+    var spoke = false;      // at least one sentence clip queued
+    var textOnly = false;   // reflective silence / silenced: words only
+    var suppressed = false; // shush-line echo: hand back to re-ask path
+    var failed = false;     // a sentence clip failed: drain silently
+    var finished = false;
+    var speech = DEFAULT_SPEECH;
+    var sentAt = Date.now();
+    var firstTokenLogged = false;
+    var firstSentenceLogged = false;
+    var resolveHandled;
+    var handledPromise = new Promise(function(resolve){ resolveHandled = resolve; });
+
+    function tokenDead(){ return myToken !== speakToken; }
+    function ensureBubble(index, agent, voice){
+      if (bubbles[index]) return bubbles[index];
+      var rv = resolveTurnVoice(agent, voice);
+      var obj = addBubble("bot", "", undefined, false, rv.agent, rv.voice);
+      bubbles[index] = { obj: obj, agent: rv.agent, voiceId: rv.voice, text: "" };
+      return bubbles[index];
+    }
+    function removeBubble(index){
+      var b = bubbles[index];
+      if (!b) return;
+      if (b.obj.wrap && b.obj.wrap.parentNode) b.obj.wrap.parentNode.removeChild(b.obj.wrap);
+      var ci = conversation.indexOf(b.obj.record);
+      if (ci >= 0) conversation.splice(ci, 1);
+      delete bubbles[index];
+      saveSession();
+    }
+    function beginSpeaking(agent, voiceId, firstText){
+      if (spoke) return;
+      spoke = true;
+      speakingNow = true;
+      activeSpeakKey = agent + "|" + voiceId + "|" + firstText;
+      speakingAgent = agent; lastSpeakingAgent = agent;
+      speakingVoice = voiceId; lastSpeakingVoice = voiceId;
+      var info = agentInfo(voiceId); if (info) lastVoiceBySex[info.sex] = voiceId;
+      setAgentDisc(agent, true);
+      stopReveal(); // streamed words are the reveal; no pacing interval
+      speakDone = function(){ resolveHandled(true); };
+      if (currentUserBubble) currentUserBubble = null;
+      thinkingSince = Date.now();
+    }
+    function pump(){
+      if (playing || finished) return;
+      if (tokenDead()) { finish(); return; }
+      if (!queue.length) {
+        if (streamDone) finish();
+        return;
+      }
+      var item = queue.shift();
+      playing = true;
+      speakingAgent = item.agent; lastSpeakingAgent = item.agent;
+      speakingVoice = item.voiceId; lastSpeakingVoice = item.voiceId;
+      setAgentDisc(item.agent, true);
+      dbg("CLIP", "Playing streamed sentence clip (" + item.agent + ", " + item.text.length + " chars)");
+      playChunkNow(item.text, item.voiceId, speech, item.bubble.obj, myToken, {
+        fullText: item.bubble.text || item.text,
+        onClipEnd: function(){ playing = false; pump(); },
+        onClipFail: function(reason){
+          playing = false;
+          failed = true;
+          queue = [];
+          dbg("CLIP", "Streamed sentence clip failed (" + reason + ") — rest of reply shown as text, no device voice");
+          pump();
+        }
+      });
+      // Prefetch the next sentence while this one plays.
+      if (queue.length && typeof startStreamPrefetch === "function") {
+        try { startStreamPrefetch(queue[0].text, queue[0].voiceId, myToken); } catch(e) {}
+      }
+    }
+    function finish(){
+      if (finished) return;
+      finished = true;
+      if (spoke && !tokenDead()) {
+        // finishSpeakNow resolves speakDone, which resolves handled.
+        finishSpeakNow();
+      } else {
+        resolveHandled(spoke || textOnly);
+      }
+    }
+    function onEvent(ev){
+      if (!ev || finished) return;
+      if (ev.type === "start") {
+        if (ev.speech) speech = ev.speech;
+        return;
+      }
+      if (ev.type === "token") {
+        if (!firstTokenLogged) {
+          firstTokenLogged = true;
+          dbg("STREAM", "Brain first token " + (Date.now() - sentAt) + "ms after send");
+        }
+        return;
+      }
+      if (suppressed && ev.type !== "done" && ev.type !== "error") return;
+      if (ev.type === "turn") {
+        ensureBubble(ev.index, ev.agent, ev.voice);
+        return;
+      }
+      if (ev.type === "text") {
+        var b = bubbles[ev.index];
+        if (!b) return;
+        b.text += ev.delta;
+        b.obj.textEl.textContent = b.text;
+        b.obj.record.text = b.text;
+        followChat(false);
+        return;
+      }
+      if (ev.type === "sentence") {
+        if (!firstSentenceLogged) {
+          firstSentenceLogged = true;
+          dbg("STREAM", "Brain first sentence " + (Date.now() - sentAt) + "ms after send");
+        }
+        var sb = ensureBubble(ev.index, ev.agent, ev.voice);
+        // Echo guard, streaming edition: the brain answering a normal
+        // question with the reflective line must not speak it. Suppress
+        // before any clip queues and hand the turn back to the re-ask
+        // path, exactly as the non-streaming guard does.
+        if (!spoke && ev.index === 0 && isShushLine(ev.text) &&
+            !reflectiveSilence && !isStopRequest(userText)) {
+          suppressed = true;
+          removeBubble(ev.index);
+          dbg("COACH", "Brain echoed the stop line to a normal question (streamed) — suppressing, re-asking once");
+          return;
+        }
+        if (reflectiveSilence || isSilenced()) { textOnly = true; return; }
+        if (failed || tokenDead()) return;
+        beginSpeaking(sb.agent, sb.voiceId, ev.text);
+        var parts = ev.text.length > CLIP_MAX_CHARS ? splitReplyIntoChunks(ev.text) : [ev.text];
+        parts.forEach(function(part){
+          queue.push({ text: part, agent: sb.agent, voiceId: sb.voiceId, bubble: sb });
+        });
+        pump();
+        return;
+      }
+      if (ev.type === "error") {
+        streamDone = true;
+        pump();
+        return;
+      }
+      if (ev.type === "done") {
+        streamDone = true;
+        if (ev.speech) speech = ev.speech;
+        if (ev.timing) {
+          dbg("STREAM", "Provider first token " + ev.timing.provider_first_token_ms + "ms, total " + ev.timing.provider_total_ms + "ms");
+        }
+        // Final turns are authoritative for bubble text and labels.
+        if (Array.isArray(ev.turns)) {
+          ev.turns.forEach(function(t, i){
+            var fb = bubbles[i];
+            if (!fb) return;
+            var clean = cleanTurnText(t.text);
+            if (clean) {
+              fb.text = clean;
+              fb.obj.textEl.textContent = clean;
+              fb.obj.record.text = clean;
+            }
+            var rv = resolveTurnVoice(t.agent, t.voice);
+            if (rv.agent !== fb.agent) {
+              fb.agent = rv.agent;
+              fb.obj.record.agent = rv.agent;
+              var whoEl = fb.obj.wrap ? fb.obj.wrap.querySelector(".who") : null;
+              if (whoEl) whoEl.textContent = agentName(rv.agent);
+            }
+            if (typeof recentSpokenTexts !== "undefined" && clean) {
+              recentSpokenTexts.push({ text: clean, at: Date.now() });
+              if (recentSpokenTexts.length > 6) recentSpokenTexts.shift();
+            }
+          });
+          saveSession();
+        }
+        pump();
+        return;
+      }
+    }
+    return {
+      onEvent: onEvent,
+      handledPromise: handledPromise,
+      // Tool round: the follow-up reply streams as fresh turn indices.
+      resetForToolFollowup: function(){
+        bubbles = {};
+        streamDone = false;
+        suppressed = false;
+        firstSentenceLogged = false;
+      },
+      // Stream died or never opened: settle so the chain never hangs.
+      settle: function(){
+        streamDone = true;
+        pump();
+        if (!spoke && !playing) finish();
+      },
+      wasSuppressed: function(){ return suppressed; }
+    };
+  }
   function callBrain(transcript){
-    var payload = { transcript: transcript, history: coachHistory(), preferredAgent: preferredAgent, preferredVoice: preferredVoice, session_id: memorySessionId, profile_block: memoryProfileBlock };
+    var speaker = makeStreamSpeaker(transcript);
+    var payload = { transcript: transcript, history: coachHistory(), preferredAgent: preferredAgent, preferredVoice: preferredVoice, session_id: memorySessionId, profile_block: memoryProfileBlock, stream: true, onEvent: speaker.onEvent };
     dbg("COACH", "POST /api/coach-reply (" + transcript.length + " chars, preferred=" + (preferredAgent ? agentName(preferredAgent) : "(no preferred agent)") + " / " + (preferredVoice ? voiceName(preferredVoice) : "(no preferred voice)") + ")");
     return postBrain(payload).then(function(r){
       if (r.status === 503 && r.data && r.data.setup){
+        speaker.settle();
         showSetupBanner("coach brain key missing");
         addBubble("sys", "The coach brain isn't set up yet — the server is missing its key, so I can't answer out loud right now.");
         return null;
       }
       if (r.status === 401) {
+        speaker.settle();
         requireSignIn("Your sign-in expired — sign in again to keep talking.");
         return null;
       }
       if (r.status !== 200 || !r.data || !r.data.ok){
+        speaker.settle();
         addBubble("sys", (r.data && r.data.error) || ("The coach brain didn't answer (HTTP " + r.status + ")."));
         return null;
       }
       if (r.data.tool_call){
         return handleCoachTool(r.data.tool_call.name, r.data.tool_call.args || {}).then(function(result){
           postMemoryTurn("tool", typeof result === "string" ? result : JSON.stringify(result));
-          return postBrain({ transcript: "", history: coachHistory(), preferredAgent: preferredAgent, preferredVoice: preferredVoice, session_id: memorySessionId, profile_block: memoryProfileBlock, tool_result: typeof result === "string" ? result : JSON.stringify(result) });
+          speaker.resetForToolFollowup();
+          return postBrain({ transcript: "", history: coachHistory(), preferredAgent: preferredAgent, preferredVoice: preferredVoice, session_id: memorySessionId, profile_block: memoryProfileBlock, tool_result: typeof result === "string" ? result : JSON.stringify(result), stream: true, onEvent: speaker.onEvent });
         }).then(function(r2){
           if (!r2 || r2.status !== 200 || !r2.data || !r2.data.ok || !turnsFromResponse(r2.data).length){
+            speaker.settle();
             addBubble("sys", "The tool ran, but the coach didn't answer after it. Try asking again.");
             return null;
           }
-          return { turns: turnsFromResponse(r2.data), speech: r2.data.speech || DEFAULT_SPEECH };
+          return { turns: turnsFromResponse(r2.data), speech: r2.data.speech || DEFAULT_SPEECH, streamHandled: speaker.handledPromise };
         });
       }
-      return { turns: turnsFromResponse(r.data), speech: r.data.speech || DEFAULT_SPEECH };
+      return { turns: turnsFromResponse(r.data), speech: r.data.speech || DEFAULT_SPEECH, streamHandled: speaker.handledPromise };
     });
   }
   function runCoachTurn(text, opts){
@@ -4754,6 +5025,23 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       // looping. Skipped when the reply will only be shown as text
       // anyway (a stop landed mid-thought), and a real stop request
       // is exempt — there the line is the right answer.
+      if (out.streamHandled) {
+        return out.streamHandled.then(function(handled){
+          if (handled) { lastSpeechParams = out.speech; return; }
+          // Stream suppressed (shush echo) or never opened: the
+          // existing echo guard / speak path below decides.
+          return finishCoachTurn(out, text);
+        });
+      }
+      return finishCoachTurn(out, text);
+    }).catch(function(e){
+      addBubble("sys", "Couldn't reach the coach brain. Try again.");
+      dbg("COACH", "Coach reply error: " + (e && e.message ? e.message : e));
+    }).then(function(){
+      thinking = false;
+    });
+  }
+  function finishCoachTurn(out, text){
       var echoesShush = out.turns.some(function(t){ return isShushLine(t.text); });
       if (!reflectiveSilence && !isStopRequest(text) && echoesShush) {
         dbg("COACH", "Brain echoed the stop line to a normal question — re-asking once");
@@ -4765,12 +5053,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }
       lastSpeechParams = out.speech;
       return speakTurnsAsync(out.turns, out.speech);
-    }).catch(function(e){
-      addBubble("sys", "Couldn't reach the coach brain. Try again.");
-      dbg("COACH", "Coach reply error: " + (e && e.message ? e.message : e));
-    }).then(function(){
-      thinking = false;
-    });
   }
     function sendGreeting(){
       thinking = true; thinkingSince = Date.now(); firstAudioPending = true;
