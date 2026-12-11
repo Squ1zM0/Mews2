@@ -239,31 +239,36 @@
         <h2>Sign in to your life coach</h2>
       </div>
       <div class="modal-body">
-        <p class="voicenote">One profile, one memory per person. Sign in with your email — no password. Your coach remembers you across visits.</p>
+        <p class="voicenote">One profile, one memory per person. Sign in with your email. Your coach remembers you across visits.</p>
         <div id="authStepEmail">
           <button class="smallbtn authwide" id="authPasskeyBtn" type="button">Sign in with a passkey</button>
-          <p class="voicenote" id="authPasskeyNote">Face ID, no code — if you added a passkey on this device.</p>
+          <p class="voicenote" id="authPasskeyNote">Face ID — if you added a passkey on this device.</p>
           <div class="auth-or" aria-hidden="true"><span></span>or<span></span></div>
           <form id="authEmailForm">
             <label class="sr-only" for="authEmail">Email</label>
             <input type="email" id="authEmail" autocomplete="username webauthn" required placeholder="Email address">
-            <button class="smallbtn authwide" type="submit" id="authEmailBtn">Email me a code</button>
+            <button class="smallbtn authwide" type="submit" id="authEmailBtn">Email me a sign-in link</button>
+          </form>
+          <div class="auth-or" aria-hidden="true"><span></span>or<span></span></div>
+          <button class="smallbtn authwide" id="authPwToggleBtn" type="button">Sign in with a password</button>
+          <form id="authPwForm" hidden>
+            <label class="sr-only" for="authPwEmail">Email</label>
+            <input type="email" id="authPwEmail" autocomplete="username" required placeholder="Email address">
+            <label class="sr-only" for="authPwPassword">Password</label>
+            <input type="password" id="authPwPassword" autocomplete="current-password" required placeholder="Password">
+            <button class="smallbtn authwide" type="submit" id="authPwBtn">Sign in</button>
           </form>
         </div>
         <div id="authStepCode" hidden>
-          <p class="voicenote" id="authCodeNote">We emailed a 6-digit code.</p>
-          <form id="authCodeForm">
-            <label class="sr-only" for="authCode">6-digit code</label>
-            <input type="text" id="authCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="000000">
-            <button class="smallbtn authwide" type="submit" id="authCodeBtn">Sign in</button>
-          </form>
+          <p class="voicenote" id="authCodeNote">We emailed you a sign-in link.</p>
+          
           <div class="authrow">
-            <button class="smallbtn" id="authResendBtn" type="button">Resend code</button>
+            <button class="smallbtn" id="authResendBtn" type="button">Resend link</button>
             <button class="smallbtn" id="authBackBtn" type="button">Use a different email</button>
           </div>
         </div>
         <div id="authStepPasskey" hidden>
-          <p class="voicenote">You're in. Add a passkey to this device so next time it's just Face ID — no code, no email.</p>
+          <p class="voicenote">You're in. Add a passkey to this device so next time it's just Face ID — no email link needed.</p>
           <div class="authrow">
             <button class="smallbtn" id="authAddPasskeyBtn" type="button">Add a passkey</button>
             <button class="smallbtn" id="authSkipPasskeyBtn" type="button">Not now</button>
@@ -658,7 +663,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   var authBarEl = document.getElementById("authBar");
   var authWhoEl = document.getElementById("authWho");
   var authEmailEl = document.getElementById("authEmail");
-  var authCodeEl = document.getElementById("authCode");
   var authErrorEl = document.getElementById("authError");
   var authNoticeEl = document.getElementById("authNotice");
   var authStepEmailEl = document.getElementById("authStepEmail");
@@ -887,31 +891,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       // back to the Site URL when emailRedirectTo is absent.
       options: { shouldCreateUser: true, emailRedirectTo: "https://mews2-eight.vercel.app/live-voice-chat.html" }
     }).then(function(res){
-      if (res.error) return { error: res.error.message || "Could not send that code. Please try again." };
+      if (res.error) return { error: res.error.message || "Could not send that link. Please try again." };
       return {};
     }).catch(function(){
-      return { error: "Could not send that code. Please try again." };
-    });
-  }
-  function verifyEmailCode(email, code){
-    return authClient.auth.verifyOtp({
-      email: email.trim().toLowerCase(),
-      token: code.trim(),
-      type: "email"
-    }).then(function(res){
-      if (res.error) {
-        var lower = (res.error.message || "").toLowerCase();
-        if (lower.indexOf("token has expired") !== -1 || lower.indexOf("otp expired") !== -1) {
-          return { error: "That code expired. Ask for a fresh one and try again." };
-        }
-        if (lower.indexOf("invalid") !== -1 && (lower.indexOf("token") !== -1 || lower.indexOf("otp") !== -1)) {
-          return { error: "That code is not right. Check the email and try again." };
-        }
-        return { error: res.error.message || "That code didn't work. Try again." };
-      }
-      return {};
-    }).catch(function(){
-      return { error: "That code didn't work. Try again." };
+      return { error: "Could not send that link. Please try again." };
     });
   }
 
@@ -1439,7 +1422,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     function tick(){
       var left = Math.max(0, Math.ceil((authCodeCooldownUntil - Date.now()) / 1000));
       btn.disabled = left > 0;
-      btn.textContent = left > 0 ? ("Resend code in " + left + "s") : "Resend code";
+      btn.textContent = left > 0 ? ("Resend link in " + left + "s") : "Resend link";
       if (left <= 0 && authCodeTimer) { clearInterval(authCodeTimer); authCodeTimer = null; }
     }
     tick();
@@ -1472,45 +1455,63 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       btn.textContent = "Sending…";
       requestEmailCode(email).then(function(r){
         btn.disabled = false;
-        btn.textContent = "Email me a code";
+        btn.textContent = "Email me a sign-in link";
         if (r.error) { authShowError(r.error); return; }
-        authCodeNoteEl.textContent = "We emailed a 6-digit code to " + email.trim().toLowerCase() + ".";
+        authCodeNoteEl.textContent = "We emailed a sign-in link to " + email.trim().toLowerCase() + ". Tap it and you will land back here signed in.";
         authShowStep("code");
-        authShowNotice("Code sent — check your email.");
+        authShowNotice("Link sent — check your email.");
         authStartCodeCooldown();
-        authCodeEl.focus();
       });
     });
-    document.getElementById("authCodeForm").addEventListener("submit", function(e){
+    // Password sign-in (Dec 11, 2026, Freddy): the email carries a
+    // link, not a code, and template editing needs custom SMTP, so
+    // password sign-in is the route Cobalt's test account uses in the
+    // live browser. Additive: link and passkey sign-in unchanged.
+    document.getElementById("authPwToggleBtn").addEventListener("click", function(){
+      var form = document.getElementById("authPwForm");
+      form.hidden = !form.hidden;
+      if (!form.hidden) {
+        var pwEmail = document.getElementById("authPwEmail");
+        if (!pwEmail.value && authEmailEl.value) pwEmail.value = authEmailEl.value;
+        pwEmail.focus();
+      }
+    });
+    document.getElementById("authPwForm").addEventListener("submit", function(e){
       e.preventDefault();
-      var email = authEmailEl.value || "";
-      var code = (authCodeEl.value || "").replace(/\D/g, "").slice(0, 6);
-      if (code.length !== 6) { authShowError("Enter the 6-digit code."); return; }
-      var btn = document.getElementById("authCodeBtn");
+      var email = document.getElementById("authPwEmail").value || "";
+      var password = document.getElementById("authPwPassword").value || "";
+      if (!email || email.indexOf("@") === -1) { authShowError("Enter your email address."); return; }
+      if (!password) { authShowError("Enter your password."); return; }
+      var btn = document.getElementById("authPwBtn");
       btn.disabled = true;
       btn.textContent = "Signing in…";
-      verifyEmailCode(email, code).then(function(r){
+      authClient.auth.signInWithPassword({
+        email: email.trim().toLowerCase(),
+        password: password
+      }).then(function(res){
         btn.disabled = false;
         btn.textContent = "Sign in";
-        if (r.error) { authShowError(r.error); return; }
-        // Signed in by code: offer the passkey once, then enter.
-        // (A passkey sign-in never reaches this step.) Open the gate
-        // on the passkey step — merely toggling the step leaves the
-        // offer invisible, because the SIGNED_IN event already closed
-        // the gate (see setAuthSession).
+        if (res.error) {
+          authShowError(res.error.message || "That email and password didn't work. Try again.");
+          return;
+        }
+        document.getElementById("authPwPassword").value = "";
         showAuthGate("passkey");
+      }).catch(function(){
+        btn.disabled = false;
+        btn.textContent = "Sign in";
+        authShowError("That email and password didn't work. Try again.");
       });
     });
     document.getElementById("authResendBtn").addEventListener("click", function(){
       var email = authEmailEl.value || "";
       requestEmailCode(email).then(function(r){
         if (r.error) { authShowError(r.error); return; }
-        authShowNotice("A fresh code is on its way.");
+        authShowNotice("A fresh link is on its way.");
         authStartCodeCooldown();
       });
     });
     document.getElementById("authBackBtn").addEventListener("click", function(){
-      authCodeEl.value = "";
       authShowStep("email");
     });
     // The one-time passkey offer after a code sign-in.
