@@ -1,16 +1,16 @@
 {
-  "clip": "https://uxcgh-2a04-4e41-8-4220--8996-4220.run.pinggy-free.link/clip",
-  "health": "https://uxcgh-2a04-4e41-8-4220--8996-4220.run.pinggy-free.link/health",
-  "twin": "https://jtfdk-2a04-4e41-8-4220--8996-4220.free.pinggy.net/clip",
+  "clip": "https://efomf-2a04-4e41-4-5c1d--ac8d-dc1d.run.pinggy-free.link/clip",
+  "health": "https://efomf-2a04-4e41-4-5c1d--ac8d-dc1d.run.pinggy-free.link/health",
+  "twin": "https://pbldh-2a04-4e41-4-5c1d--ac8d-dc1d.free.pinggy.net/clip",
   "endpoints": [
+    {
+      "url": "https://efomf-2a04-4e41-4-5c1d--ac8d-dc1d.run.pinggy-free.link/clip",
+      "provider": "pinggy2"
+    },
     {
       "url": "https://uxcgh-2a04-4e41-8-4220--8996-4220.run.pinggy-free.link/clip",
       "provider": "pinggy"
-    },
-    {
-      "url": "https://amjvy-2a04-4e41-20-20bb--8cc0-a0bb.run.pinggy-free.link/clip",
-      "provider": "pinggy2"
     }
   ],
-  "updated_at": "2026-12-12T17:24:01Z"
+  "updated_at": "2026-12-12T17:25:21Z"
 }
