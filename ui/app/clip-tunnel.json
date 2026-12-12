@@ -1,10 +1,10 @@
 {
-  "clip": "https://ehiwm-87-81-236-64.run.pinggy-free.link/clip",
-  "health": "https://ehiwm-87-81-236-64.run.pinggy-free.link/health",
-  "twin": "https://vvdhv-87-81-236-64.free.pinggy.net/clip",
+  "clip": "https://mecwk-87-81-235-49.run.pinggy-free.link/clip",
+  "health": "https://mecwk-87-81-235-49.run.pinggy-free.link/health",
+  "twin": "https://zachy-87-81-235-49.free.pinggy.net/clip",
   "endpoints": [
     {
-      "url": "https://ehiwm-87-81-236-64.run.pinggy-free.link/clip",
+      "url": "https://mecwk-87-81-235-49.run.pinggy-free.link/clip",
       "provider": "pinggy"
     },
     {
@@ -12,5 +12,5 @@
       "provider": "pinggy2"
     }
   ],
-  "updated_at": "2026-12-12T05:40:25Z"
+  "updated_at": "2026-12-12T06:34:54Z"
 }
