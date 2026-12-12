@@ -4753,9 +4753,23 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   // same final turns as the authority. If the stream never opens, the
   // old JSON path answers exactly as before and this speaker simply
   // never handles the turn.
+  //
+  // Pacing (Freddy, Dec 11, 2026 evening): a proper buffer at the
+  // beginning so words don't come out cut up. The reveal holds until
+  // a cushion of text exists, then ramps: pace eases up while behind
+  // the stream, catching up gradually until the reveal runs live with
+  // the stream. Display advances on word boundaries only. The first
+  // sentence clip renders immediately but starts playing only once
+  // something is behind it (second sentence, stream done, or a short
+  // hold), so sentences don't gap.
+  var STREAM_BUFFER_CHARS = 24;    // cushion before words start showing
+  var STREAM_BUFFER_MAX_MS = 300;  // ...or this long after first text
+  var STREAM_BASE_CPS = 30;        // reveal pace when live with stream
+  var STREAM_MAX_CPS = 110;        // catch-up ceiling
+  var STREAM_FIRST_CLIP_HOLD_MS = 500; // max hold for clip buffer
   function makeStreamSpeaker(userText){
     var myToken = speakToken;
-    var bubbles = {};       // turn index -> {obj, agent, voiceId, text}
+    var bubbles = {};       // turn index -> {obj, agent, voiceId, text, shown, firstTextAt}
     var queue = [];         // sentence clips waiting: {text, agent, voiceId, bubble}
     var playing = false;
     var streamDone = false;
@@ -4768,6 +4782,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var sentAt = Date.now();
     var firstTokenLogged = false;
     var firstSentenceLogged = false;
+    var firstSentenceAt = 0;
+    var sentencesQueued = 0;
+    var holdTimer = 0;
+    var pacerTimer = 0;
+    var pacerRate = STREAM_BASE_CPS;
+    var pacerCarry = 0;
+    var pacerLastTick = 0;
     var resolveHandled;
     var handledPromise = new Promise(function(resolve){ resolveHandled = resolve; });
 
@@ -4776,7 +4797,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       if (bubbles[index]) return bubbles[index];
       var rv = resolveTurnVoice(agent, voice);
       var obj = addBubble("bot", "", undefined, false, rv.agent, rv.voice);
-      bubbles[index] = { obj: obj, agent: rv.agent, voiceId: rv.voice, text: "" };
+      bubbles[index] = { obj: obj, agent: rv.agent, voiceId: rv.voice, text: "", shown: 0, firstTextAt: 0 };
       return bubbles[index];
     }
     function removeBubble(index){
@@ -4787,6 +4808,76 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       if (ci >= 0) conversation.splice(ci, 1);
       delete bubbles[index];
       saveSession();
+    }
+    // --- Paced reveal ---
+    function bubbleSettled(b){
+      return b.shown >= b.text.length;
+    }
+    function allSettled(){
+      for (var k in bubbles) if (!bubbleSettled(bubbles[k])) return false;
+      return true;
+    }
+    function pacerTick(){
+      var now = Date.now();
+      var dt = pacerLastTick ? (now - pacerLastTick) / 1000 : 0.04;
+      pacerLastTick = now;
+      if (tokenDead()) { stopPacer(); maybeFinish(); return; }
+      // Backlog across bubbles drives the catch-up ramp: the further
+      // behind the stream, the faster the reveal eases up; as the
+      // backlog drains the pace settles back to live speed.
+      var backlog = 0;
+      for (var k in bubbles) backlog += Math.max(0, bubbles[k].text.length - bubbles[k].shown);
+      var target = Math.min(STREAM_MAX_CPS, STREAM_BASE_CPS + backlog * 1.2);
+      pacerRate += (target - pacerRate) * 0.25; // ramp, never jump
+      // Word-token pacing: budget accrues at the ramped rate and is
+      // spent whole words at a time, so a word only appears complete,
+      // never cut up. A word still arriving from the stream (no space
+      // after it yet) waits until it is whole or the stream ends.
+      pacerCarry += pacerRate * dt;
+      for (var idx in bubbles) {
+        var b = bubbles[idx];
+        if (bubbleSettled(b)) continue;
+        // Initial buffer: hold until a cushion exists, a short wait
+        // passes, or the stream is done — words never start cut up.
+        var buffered = b.text.length - b.shown;
+        var waited = b.firstTextAt ? now - b.firstTextAt : 0;
+        if (b.shown === 0 && !streamDone &&
+            buffered < STREAM_BUFFER_CHARS && waited < STREAM_BUFFER_MAX_MS) {
+          continue;
+        }
+        var changed = false;
+        while (b.shown < b.text.length) {
+          var rest = b.text.slice(b.shown);
+          var m = /^\s*\S+/.exec(rest);
+          if (!m) { b.shown = b.text.length; changed = true; break; }
+          var wordEnd = b.shown + m[0].length;
+          var wordComplete = wordEnd >= b.text.length
+            ? streamDone
+            : /\s/.test(b.text.charAt(wordEnd));
+          if (!wordComplete) break;
+          var cost = m[0].length + 1;
+          if (cost > pacerCarry && b.shown > 0) break;
+          pacerCarry = Math.max(0, pacerCarry - cost);
+          b.shown = wordEnd;
+          changed = true;
+        }
+        if (changed) {
+          b.obj.textEl.textContent = b.text.slice(0, b.shown).replace(/\s+$/, "");
+          followChat(false);
+        }
+      }
+      if (streamDone && allSettled()) stopPacer();
+      maybeFinish();
+    }
+    function startPacer(){
+      if (pacerTimer) return;
+      pacerLastTick = 0;
+      pacerRate = STREAM_BASE_CPS;
+      pacerCarry = 0;
+      pacerTimer = setInterval(pacerTick, 40);
+    }
+    function stopPacer(){
+      if (pacerTimer) { clearInterval(pacerTimer); pacerTimer = 0; }
     }
     function beginSpeaking(agent, voiceId, firstText){
       if (spoke) return;
@@ -4804,9 +4895,17 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
     function pump(){
       if (playing || finished) return;
-      if (tokenDead()) { finish(); return; }
-      if (!queue.length) {
-        if (streamDone) finish();
+      if (tokenDead()) { maybeFinish(); return; }
+      if (!queue.length) { maybeFinish(); return; }
+      // First-clip buffer: render starts at queue time (prefetch), but
+      // playback waits until something is behind it — a second
+      // sentence, the stream finishing, or the short hold expiring.
+      if (sentencesQueued === 1 && !streamDone && queue.length === 1 &&
+          Date.now() - firstSentenceAt < STREAM_FIRST_CLIP_HOLD_MS) {
+        if (!holdTimer) {
+          holdTimer = setTimeout(function(){ holdTimer = 0; pump(); },
+            STREAM_FIRST_CLIP_HOLD_MS - (Date.now() - firstSentenceAt));
+        }
         return;
       }
       var item = queue.shift();
@@ -4831,9 +4930,18 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         try { startStreamPrefetch(queue[0].text, queue[0].voiceId, myToken); } catch(e) {}
       }
     }
+    function maybeFinish(){
+      if (finished) return;
+      if (tokenDead()) { finish(); return; }
+      if (!streamDone || playing || queue.length) return;
+      if (!allSettled()) return; // words still catching up
+      finish();
+    }
     function finish(){
       if (finished) return;
       finished = true;
+      stopPacer();
+      if (holdTimer) { clearTimeout(holdTimer); holdTimer = 0; }
       if (spoke && !tokenDead()) {
         // finishSpeakNow resolves speakDone, which resolves handled.
         finishSpeakNow();
@@ -4862,16 +4970,17 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       if (ev.type === "text") {
         var b = bubbles[ev.index];
         if (!b) return;
+        if (!b.firstTextAt) b.firstTextAt = Date.now();
         b.text += ev.delta;
-        b.obj.textEl.textContent = b.text;
         b.obj.record.text = b.text;
-        followChat(false);
+        startPacer();
         return;
       }
       if (ev.type === "sentence") {
         if (!firstSentenceLogged) {
           firstSentenceLogged = true;
-          dbg("STREAM", "Brain first sentence " + (Date.now() - sentAt) + "ms after send");
+          firstSentenceAt = Date.now();
+          dbg("STREAM", "Brain first sentence " + (firstSentenceAt - sentAt) + "ms after send");
         }
         var sb = ensureBubble(ev.index, ev.agent, ev.voice);
         // Echo guard, streaming edition: the brain answering a normal
@@ -4891,6 +5000,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         var parts = ev.text.length > CLIP_MAX_CHARS ? splitReplyIntoChunks(ev.text) : [ev.text];
         parts.forEach(function(part){
           queue.push({ text: part, agent: sb.agent, voiceId: sb.voiceId, bubble: sb });
+          sentencesQueued++;
+          // Render the first sentence during the buffer hold so the
+          // hold costs no render time.
+          if (sentencesQueued === 1 && typeof startStreamPrefetch === "function") {
+            try { startStreamPrefetch(part, sb.voiceId, myToken); } catch(e) {}
+          }
         });
         pump();
         return;
@@ -4898,6 +5013,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       if (ev.type === "error") {
         streamDone = true;
         pump();
+        maybeFinish();
         return;
       }
       if (ev.type === "done") {
@@ -4906,7 +5022,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         if (ev.timing) {
           dbg("STREAM", "Provider first token " + ev.timing.provider_first_token_ms + "ms, total " + ev.timing.provider_total_ms + "ms");
         }
-        // Final turns are authoritative for bubble text and labels.
+        // Final turns are authoritative for bubble text and labels;
+        // the pacer reveals up to the final text, never past it.
         if (Array.isArray(ev.turns)) {
           ev.turns.forEach(function(t, i){
             var fb = bubbles[i];
@@ -4914,8 +5031,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
             var clean = cleanTurnText(t.text);
             if (clean) {
               fb.text = clean;
-              fb.obj.textEl.textContent = clean;
+              if (fb.shown > clean.length) fb.shown = clean.length;
               fb.obj.record.text = clean;
+              if (fb.shown >= clean.length) fb.obj.textEl.textContent = clean;
             }
             var rv = resolveTurnVoice(t.agent, t.voice);
             if (rv.agent !== fb.agent) {
@@ -4931,7 +5049,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           });
           saveSession();
         }
+        startPacer();
         pump();
+        maybeFinish();
         return;
       }
     }
@@ -4944,12 +5064,15 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         streamDone = false;
         suppressed = false;
         firstSentenceLogged = false;
+        firstSentenceAt = 0;
+        sentencesQueued = 0;
       },
       // Stream died or never opened: settle so the chain never hangs.
       settle: function(){
         streamDone = true;
         pump();
-        if (!spoke && !playing) finish();
+        maybeFinish();
+        if (!spoke && !playing && allSettled()) finish();
       },
       wasSuppressed: function(){ return suppressed; }
     };
